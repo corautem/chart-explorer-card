@@ -62,6 +62,19 @@ function luminance([r, g, b]: [number, number, number]): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
+/** The text colour or the background, whichever contrasts more on a colour; the text colour on a tie or an unreadable colour. */
+export function inkOn(color: string, text: string, background: string): string {
+  const base = toRgb(color);
+  const a = toRgb(text);
+  const b = toRgb(background);
+  if (!base || !a || !b) return text;
+  const ratio = (rgb: [number, number, number]) => {
+    const [hi, lo] = [luminance(rgb), luminance(base)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  return ratio(b) > ratio(a) ? background : text;
+}
+
 /**
  * The colour, mixed with the text colour in 1 % steps only as far as needed to read at 4.5:1
  * on the background: text needs that (WCAG 1.4.3), and the series colours are chosen for lines.

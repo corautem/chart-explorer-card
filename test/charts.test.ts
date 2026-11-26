@@ -6,7 +6,7 @@ import { isOnState, stateColor } from '../src/chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments } from '../src/chart/timeline';
 import { placeBars, timelineHeight } from '../src/chart/timeseries';
 import { heatColor } from '../src/chart/heatmap';
-import { readableColor, seriesColor } from '../src/chart/theme';
+import { inkOn, readableColor, seriesColor } from '../src/chart/theme';
 import {
   accumulators,
   addRaw,
@@ -343,6 +343,20 @@ describe('chart settings', () => {
     expect(() => normalizeConfig({ entities: ['sensor.a'], chart_type: 'radar' as never })).toThrow(/chart_type/);
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', type: 'dots' as never }] })).toThrow(/type/);
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', state_colors: ['red'] as never }] })).toThrow(/state_colors/);
+  });
+});
+
+describe('ink on a capsule', () => {
+  it('takes the text colour or the background, whichever contrasts more', () => {
+    expect(inkOn('#202020', '#212121', '#ffffff')).toBe('#ffffff');
+    expect(inkOn('#f0f0f0', '#e1e1e1', '#1c1c1c')).toBe('#1c1c1c');
+    expect(inkOn('#e0e0e0', '#212121', '#ffffff')).toBe('#212121');
+  });
+
+  it('takes the better of two colours that both miss 4.5:1', () => {
+    // #7c7c7c: #212121 gives 3.86:1, white 4.17:1.
+    expect(inkOn('#7c7c7c', '#212121', '#ffffff')).toBe('#ffffff');
+    expect(inkOn('#6a6a6a', '#e1e1e1', '#1c1c1c')).toBe('#e1e1e1');
   });
 });
 

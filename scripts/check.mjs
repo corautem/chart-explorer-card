@@ -406,6 +406,8 @@ try {
     const fromVar = await read({ toolbar_color: 'var(--accent-color)' }, false, bgAndLabel, true);
     check('toolbar_color: var() gives the theme colour, with dark text on it',
       fromVar[0] === 'rgb(255, 152, 0)' && channels(fromVar[1]).every((c) => c < 80), fromVar.join(' | '));
+    const grey = channels(await read({ toolbar_color: '#7c7c7c' }, false, labelColour));
+    check('toolbar_color: on a mid grey the label takes the ink that contrasts more', grey.every((v) => v > 240), grey.join());
     const plain = await read({}, false, bgAndLabel);
     const typo = await read({ toolbar_color: 'oragne' }, false, bgAndLabel);
     check('toolbar_color: a misspelt colour leaves the default capsule', typo.join() === plain.join(), typo.join(' | '));

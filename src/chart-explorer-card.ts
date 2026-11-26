@@ -46,7 +46,7 @@ import { buildPieOption, donutTotal, pieCentre, type PlotPie } from './chart/pie
 import { buildHeatmapOption, heatColor, valueRange, type HeatCell } from './chart/heatmap';
 import { isMissingState, isOnState, isQuietState, stateColor } from './chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments, type PeriodStates } from './chart/timeline';
-import { readableColor, readTheme, seriesColor, shadeColor, withAlpha, type Theme } from './chart/theme';
+import { inkOn, readableColor, readTheme, seriesColor, shadeColor, withAlpha, type Theme } from './chart/theme';
 import { InteractionController, type InteractionHost } from './chart/interaction';
 import { isStateKind, kindSettled, rowKind, type RowKind } from './rows';
 import { buildCsv, buildPieCsv, type CsvColumn, type CsvSlice } from './export/csv';
@@ -2228,8 +2228,7 @@ export class ChartExplorerCard extends LitElement {
     const selectionColor = this._resolveColor(config.selectionColor);
     if (config.toolbarBackground && toolbarColor) {
       const theme = this._theme ?? readTheme(this, this._dark);
-      // The theme's text colour if it reads on the capsule, otherwise the card background.
-      const ink = readableColor(theme.text, theme.background, toolbarColor) === theme.text ? theme.text : theme.background;
+      const ink = inkOn(toolbarColor, theme.text, theme.background);
       parts.push(`background:${toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
     }
     if (selectionColor) {

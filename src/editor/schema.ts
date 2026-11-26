@@ -546,16 +546,21 @@ const box = (options: { value: string; label: string }[], columns: number) => ({
   select: { mode: 'box', box_max_columns: columns, options },
 });
 
-export function chartTypeSchema(narrow: boolean): unknown[] {
-  const options: Option[] = [
+// The sketches are built once, when the module loads, not on every render.
+const CHART_TYPES = boxOptions(
+  [
     ['line', 'Lines'],
     ['area', 'Areas'],
     ['bar', 'Bars'],
     ['pie', 'Pie'],
     ['donut', 'Donut'],
     ['heatmap', 'Heatmap'],
-  ];
-  return [{ name: 'chart_type', selector: box(boxOptions(options, chartThumb), narrow ? 2 : 3) }];
+  ],
+  chartThumb,
+);
+
+export function chartTypeSchema(narrow: boolean): unknown[] {
+  return [{ name: 'chart_type', selector: box(CHART_TYPES, narrow ? 2 : 3) }];
 }
 
 export function startSchema(form: FormData): unknown[] {
@@ -600,27 +605,27 @@ export const LAYOUT_SCHEMA: unknown[] = [
   { name: 'show_download', selector: { boolean: {} } },
 ];
 
-const VALUE_POSITIONS: Option[] = [
+const VALUE_POSITIONS = boxOptions([
   ['above', 'Above'],
   ['below', 'Below'],
   ['left', 'Left'],
   ['right', 'Right'],
-];
-const VALUES_COLORS: Option[] = [
+], (v, d) => valuesThumb('position', v, d));
+const VALUES_COLORS = boxOptions([
   ['value', 'Value'],
   ['name', 'Name'],
   ['both', 'Both'],
   ['dot', 'Dot'],
   ['line', 'Line'],
   ['bar_bottom', 'Bar'],
-];
-const VALUES_ALIGNS: Option[] = [
+], (v, d) => valuesThumb('color', v, d));
+const VALUES_ALIGNS = boxOptions([
   ['left', 'Left'],
   ['center', 'Centre'],
   ['right', 'Right'],
   ['spread', 'Spread'],
   ['even', 'Even'],
-];
+], (v, d) => valuesThumb('align', v, d));
 
 export function valuesSchema(form: FormData, narrow: boolean): unknown[] {
   const names = form.show_names !== false;
@@ -628,12 +633,12 @@ export function valuesSchema(form: FormData, narrow: boolean): unknown[] {
   return [
     { name: 'values_placement', selector: select([['above', 'Above the chart'], ['below', 'Below the chart']]) },
     { name: 'show_names', selector: { boolean: {} } },
-    ...(names ? [{ name: 'value_position', selector: box(boxOptions(VALUE_POSITIONS, (v, d) => valuesThumb('position', v, d)), narrow ? 2 : 4) }] : []),
+    ...(names ? [{ name: 'value_position', selector: box(VALUE_POSITIONS, narrow ? 2 : 4) }] : []),
     ...(names && stacked
       ? [{ name: 'name_align', selector: select([['left', 'Left'], ['center', 'Centred'], ['right', 'Right']]) }]
       : []),
-    { name: 'values_color', selector: box(boxOptions(VALUES_COLORS, (v, d) => valuesThumb('color', v, d)), 3) },
-    { name: 'values_align', selector: box(boxOptions(VALUES_ALIGNS, (v, d) => valuesThumb('align', v, d)), 3) },
+    { name: 'values_color', selector: box(VALUES_COLORS, 3) },
+    { name: 'values_align', selector: box(VALUES_ALIGNS, 3) },
     grid({ name: 'value_size', selector: number(10, 64, 1, 'px') }, { name: 'name_size', selector: number(8, 40, 1, 'px') }),
     { name: 'values_gap', selector: number(0, 120, 2, 'px') },
   ];

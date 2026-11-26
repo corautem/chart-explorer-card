@@ -123,7 +123,8 @@ export const cardStyles = css`
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 0 6px 0 12px;
+    padding-block: 0;
+    padding-inline: 12px 6px;
   }
   /* A dot on Now: filled while the window runs up to the present and follows it,
      hollow otherwise, so the button keeps one width. */
@@ -208,7 +209,7 @@ export const cardStyles = css`
   .popover {
     position: absolute;
     top: calc(100% + 6px);
-    right: 0;
+    inset-inline-end: 0;
     z-index: 8;
     background: var(--cec-surface);
     color: var(--primary-text-color);
@@ -286,7 +287,7 @@ export const cardStyles = css`
     box-shadow: none;
   }
   .menu-list svg {
-    margin-left: auto;
+    margin-inline-start: auto;
     width: 18px;
     height: 18px;
   }
@@ -320,7 +321,7 @@ export const cardStyles = css`
   .menu .chips svg {
     width: 16px;
     height: 16px;
-    margin-left: -4px;
+    margin-inline-start: -4px;
   }
   .menu hr {
     border: 0;
@@ -441,7 +442,7 @@ export const cardStyles = css`
   .pie-total b small {
     font-size: 0.6em;
     font-weight: 500;
-    margin-left: 0.15em;
+    margin-inline-start: 0.15em;
     letter-spacing: 0;
   }
   .pie-total span {

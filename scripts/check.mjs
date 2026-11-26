@@ -340,6 +340,24 @@ try {
     await context.close();
   }
   {
+    // The Presets menu names its two parts for screen readers, and the chosen quick range says so.
+    const { page, context } = await open('?only=1&live=0');
+    await page.waitForTimeout(800);
+    await page.locator(`${card()} .with-icon`).click();
+    const quick = page.locator(card()).getByRole('group', { name: 'Quick ranges' });
+    const presets = page.locator(card()).getByRole('group', { name: 'Presets' });
+    const chosen = quick.getByRole('menuitemradio', { checked: true });
+    const seen = {
+      quick: await quick.count(),
+      presets: await presets.count(),
+      chosen: await chosen.count(),
+      sameAsMarked: (await chosen.count()) === 1 && (await chosen.textContent()).trim() === (await page.locator(`${card()} .menu .chips button.active`).textContent()).trim(),
+    };
+    check('the Presets menu has a Quick ranges group and a Presets group, and the chosen quick range is checked',
+      seen.quick === 1 && seen.presets === 1 && seen.chosen === 1 && seen.sameAsMarked, JSON.stringify(seen));
+    await context.close();
+  }
+  {
     // After a good first load, later loads fail: dragging must not start a request loop.
     const { page, context } = await open('?only=1&live=0&delay=50');
     await instrument(page);

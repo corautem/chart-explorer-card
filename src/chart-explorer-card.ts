@@ -2294,10 +2294,10 @@ export class ChartExplorerCard extends LitElement {
         ${config.toolbar.quickRanges && config.quickRanges.length
           ? html`<div class="menu-top">
               <div class="section">${t('quick_ranges')}</div>
-              <div class="chips">${config.quickRanges.map((item) => this._renderButton(item))}</div>
+              <div class="chips" role="group" aria-label=${t('quick_ranges')}>${config.quickRanges.map((item) => this._renderButton(item))}</div>
             </div>`
           : nothing}
-        <div class="menu-list">
+        <div class="menu-list" role="group" aria-label=${t('presets')}>
           ${config.presets.map(
             (item) => {
               const active = this._isActive(item);

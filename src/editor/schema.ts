@@ -349,6 +349,22 @@ export function resetEntity(item: EntityItem, names: string[]): EntityItem {
   return Object.keys(e).length === 1 ? item.entity : (e as unknown as EntityConfigInput);
 }
 
+// What Reset all keeps: what the card shows, and Home Assistant's own keys.
+const KEEP_CARD = ['type', 'title', 'entities', 'grid_options', 'view_layout', 'layout_options', 'visibility'];
+const KEEP_ENTITY = ['entity', 'name', 'attribute', 'statistic', 'unit', 'multiply', 'divide_by', 'add', 'min_divisor', 'time_shift'];
+const pick = (from: object, keys: string[]) => Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)));
+
+/** The card with every setting at its default; the entities keep what picks their data. */
+export function resetAll(config: CardConfigInput): CardConfigInput {
+  const card = pick(config, KEEP_CARD) as CardConfigInput;
+  card.entities &&= card.entities.map((item) => {
+    if (typeof item === 'string') return item;
+    const e = pick(item, KEEP_ENTITY) as unknown as EntityConfigInput;
+    return Object.keys(e).length === 1 ? e.entity : e;
+  });
+  return card;
+}
+
 /** Form data for one entity, with its current (or default) colour as RGB. */
 export function entityToForm(item: EntityItem, defaultColor: string, lineWidth = 2): FormData {
   const e: EntityConfigInput = typeof item === 'string' ? { entity: item } : item;

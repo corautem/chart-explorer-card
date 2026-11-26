@@ -482,4 +482,55 @@ describe('editor resets', () => {
     expect(schemas.resetEntity({ entity: 'sensor.a', name: 'A' }, ['name'])).toBe('sensor.a');
     expect(schemas.resetEntity({ entity: 'sensor.a', attribute: { name: 'forecast', values: [{ key: 'v' }] } }, ['attribute_values'])).toEqual({ entity: 'sensor.a', attribute: 'forecast' });
   });
+  it("Reset all keeps the title, the entities with their data and Home Assistant's keys, and drops every other setting", () => {
+    const ha = {
+      grid_options: { columns: 12, rows: 4 },
+      view_layout: { position: 'main' },
+      layout_options: { grid_columns: 4 },
+      visibility: [{ condition: 'screen', media_query: '(min-width: 0px)' }],
+    };
+    const kept = {
+      entity: 'sensor.a',
+      name: 'A',
+      attribute: { name: 'forecast', time: 'when', values: [{ key: 'v', color: '#111111', width: 3 }] },
+      statistic: 'max',
+      unit: 'W',
+      multiply: 2,
+      divide_by: 'sensor.b',
+      add: ['sensor.c'],
+      min_divisor: 1,
+      time_shift: '1d',
+    };
+    const looks = {
+      color: '#123456',
+      type: 'bar',
+      on_states: ['on'],
+      curve: 'step',
+      line_style: 'dashed',
+      width: 3,
+      fill: true,
+      fill_opacity: 0.3,
+      show_in_chart: false,
+      show_in_header: false,
+      show_name: false,
+      show_unit: false,
+      decimals: 1,
+      y_axis: 'right',
+      faded: true,
+      state_colors: { on: '#00ff00' },
+    };
+    const config = {
+      ...everyKeySet(),
+      ...ha,
+      title: 'Heating',
+      now_offset: '30m',
+      grid_style: 'dashed',
+      statistic: 'max',
+      y_axes: [{ id: 'right', min: 0 }],
+      entities: [{ ...kept, ...looks }, { entity: 'sensor.d', color: '#222222' }, 'sensor.e'],
+    } as CardConfigInput;
+    const copy = structuredClone(config);
+    expect(schemas.resetAll(config)).toStrictEqual({ type: 'custom:chart-explorer-card', title: 'Heating', ...ha, entities: [kept, 'sensor.d', 'sensor.e'] });
+    expect(config).toStrictEqual(copy);
+  });
 });

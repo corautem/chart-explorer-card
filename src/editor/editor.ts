@@ -36,6 +36,7 @@ import {
   pickedColor,
   rangeLabel,
   resetEntity,
+  resetAll,
   resetKeys,
   SHARED_RESETS,
   stateColorSchema,
@@ -178,6 +179,8 @@ class ChartExplorerCardEditor extends LitElement {
   private _drag?: Drag;
   private _focusHandle?: number;
   private _focusTab = false;
+  /** The config before Reset all, until the next change in the editor. */
+  private _undo?: CardConfigInput;
   /** What gets focus after the next render: the field a reset put back. */
   private _focusAfter?: string;
   /** Editor narrower than 400px: two columns of picture boxes. */
@@ -257,7 +260,19 @@ class ChartExplorerCardEditor extends LitElement {
   /** Saves the form and entity list as the card config and tells Home Assistant. */
   private _commit(entities: EntityItem[] = this._entities): void {
     if (!this._config) return;
-    const config = fromForm(this._form, this._config, entities);
+    this._undo = undefined;
+    this._save(fromForm(this._form, this._config, entities));
+  }
+
+  /** Reset all at once, or Undo right after it; one button, so focus stays on it. */
+  private _resetAllOrUndo(): void {
+    if (!this._config) return;
+    const before = this._config;
+    this._save(this._undo ?? resetAll(before));
+    this._undo = this._undo ? undefined : before;
+  }
+
+  private _save(config: CardConfigInput): void {
     this._config = config;
     this._form = toForm(config);
     this.dispatchEvent(new CustomEvent('config-changed', { detail: { config }, bubbles: true, composed: true }));
@@ -374,7 +389,9 @@ class ChartExplorerCardEditor extends LitElement {
     }
     this._changedKeys = new Set(Object.keys(fromForm(this._form, this._config, this._entities)));
     const searching = this._query.trim().length >= 2;
+    const resettable = this._undo || JSON.stringify(resetAll(this._config)) !== JSON.stringify(this._config);
     return html`
+      <div class="search-row">
       <div class="search" role="search">
         ${icon('magnify')}
         <input
@@ -393,6 +410,10 @@ class ChartExplorerCardEditor extends LitElement {
             this.requestUpdate();
           }}
         />
+      </div>
+      ${resettable
+        ? html`<button class="reset-all" @click=${() => this._resetAllOrUndo()}>${t(this._undo ? 'undo' : 'reset_all')}</button>`
+        : nothing}
       </div>
       <div class="tabs" role="tablist" aria-label="Settings">
         ${TABS.map((tab, index) => {
@@ -417,7 +438,7 @@ class ChartExplorerCardEditor extends LitElement {
           </button>`;
         })}
       </div>
-      <div class="live" role="status">${searching ? this._foundText() : ''}</div>
+      <div class="live" role="status">${searching ? this._foundText() : this._undo ? t('reset_all_done') : ''}</div>
       <div class="panel" id="panel" role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
         ${searching ? this._renderSearch() : this._renderTab()}
       </div>
@@ -1305,10 +1326,31 @@ class ChartExplorerCardEditor extends LitElement {
       flex: none;
     }
 
-    /* Search */
+    /* Search, with Reset all beside it */
+    .search-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: var(--ha-space-3, 12px);
+    }
     .search {
       position: relative;
-      margin-bottom: var(--ha-space-3, 12px);
+      flex: 1;
+      min-width: 0;
+    }
+    .reset-all {
+      flex: none;
+      height: 40px;
+      padding: 0 16px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--primary-text-color);
+      background: none;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--cec-pill);
+      cursor: pointer;
+    }
+    .reset-all:hover {
+      background: var(--cec-hover);
     }
     .search svg {
       position: absolute;

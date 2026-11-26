@@ -1153,6 +1153,44 @@ try {
     await context.close();
   }
 
+  // ---- Editor Reset all, and Undo ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context, errors } = await open(`?editor=1&only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify({ height: 320, grid_options: { rows: 4 } }))}`, { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const saved = async () => JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    const button = page.locator(`${ed} .reset-all`);
+    const pick = (from, keys) => Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)));
+    const keptOnly = (c) => ({
+      ...pick(c, ['type', 'title', 'entities', 'grid_options', 'view_layout', 'layout_options', 'visibility']),
+      entities: c.entities.map((e) => {
+        if (typeof e === 'string') return e;
+        const kept = pick(e, ['entity', 'name', 'attribute', 'statistic', 'unit', 'multiply', 'divide_by', 'add', 'min_divisor', 'time_shift']);
+        return Object.keys(kept).length === 1 ? kept.entity : kept;
+      }),
+    });
+    const before = await saved();
+    await button.click();
+    await page.waitForTimeout(300);
+    const after = await saved();
+    check('Reset all leaves only the kept keys', before.height === 320 && isDeepStrictEqual(after, keptOnly(before)) && after.grid_options?.rows === 4, JSON.stringify(after));
+    check('and turns into Undo, with focus on it', (await button.textContent()).trim() === 'Undo' &&
+      (await page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.className, ed)) === 'reset-all');
+    await button.click();
+    await page.waitForTimeout(300);
+    check('Undo gives back the config read just before Reset all', isDeepStrictEqual(await saved(), before), JSON.stringify(await saved()));
+    await button.click();
+    await page.waitForTimeout(300);
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${ed} .group[data-group="values"] .group-head`).click();
+    await page.waitForTimeout(200);
+    await page.locator(`${ed} [data-field="value_position"] label.opt`, { hasText: 'Below' }).click();
+    await page.waitForTimeout(300);
+    check('a change after Reset all removes Undo', (await saved()).value_position === 'below' && (await button.textContent()).trim() === 'Reset all');
+    check('no page errors in Reset all', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
   // ---- Pinch to zoom (touch) ----
   {
     const { page, context } = await open('?only=1&live=0&delay=50', { width: 820, height: 700 }, { hasTouch: true });

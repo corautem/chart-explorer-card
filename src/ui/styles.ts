@@ -97,7 +97,8 @@ export const cardStyles = css`
   .toolbar.no-track {
     background: none;
   }
-  .toolbar.no-ring button.active {
+  .toolbar.no-ring button.active,
+  .menu.no-ring .chips button.active {
     box-shadow: none;
   }
   button:disabled {

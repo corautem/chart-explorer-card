@@ -415,6 +415,36 @@ try {
     check('selection_color: var() colours the ring', ringVar.includes('rgba(255, 152, 0, 0.6)'), ringVar);
   }
   {
+    // The Presets menu follows selection_color and selection_outline; the custom range popover keeps the theme's.
+    const menuStyle = async (settings, open_) => {
+      const { page, context } = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify(settings))}`);
+      await page.waitForTimeout(800);
+      await page.locator(`${card()} ${open_ === 'custom' ? '.label' : '.with-icon'}`).click();
+      await page.waitForTimeout(300);
+      const read = (sel) => page.locator(`${card()} ${sel}`).first().evaluate((el) => { const s = getComputedStyle(el); return s.backgroundColor + ' | ' + s.boxShadow; });
+      const out = open_ === 'custom'
+        ? { apply: await read('.popover .actions button') }
+        : { chip: await read('.menu .chips button.active') };
+      if (open_ !== 'custom') {
+        // Choose a preset row, so that the list has a chosen row.
+        await page.locator(`${card()} .menu-list button`).first().click();
+        await page.waitForTimeout(500);
+        await page.locator(`${card()} .with-icon`).click();
+        await page.waitForTimeout(300);
+        out.row = await read('.menu-list button.active');
+      }
+      await context.close();
+      return out;
+    };
+    const red = await menuStyle({ selection_color: '#ff0000' });
+    check('selection_color tints the chosen chip and row in the Presets menu and rings the chip',
+      red.chip.includes('rgba(255, 0, 0, 0.2)') && red.chip.includes('rgba(255, 0, 0, 0.6)') && red.row.includes('rgba(255, 0, 0, 0.2)'), JSON.stringify(red));
+    const bare = await menuStyle({ selection_color: '#ff0000', selection_outline: false });
+    check('selection_outline: false leaves the chosen chip in the Presets menu without a ring', bare.chip.endsWith('| none') && bare.chip.includes('rgba(255, 0, 0, 0.2)'), JSON.stringify(bare));
+    const popover = await menuStyle({ selection_color: '#ff0000' }, 'custom');
+    check('selection_color leaves the custom range popover on the theme colours', !popover.apply.includes('255, 0, 0'), JSON.stringify(popover));
+  }
+  {
     // Line focus, in lightweight mode (the default): one opacity patch, no full draw.
     const lines = (page) => page.locator(card()).evaluate((el) =>
       el._chart.getOption().series.filter((s) => s.type === 'line' && !String(s.id).includes(':live') && !String(s.id).startsWith('__now')).map((s) => s.lineStyle.opacity));

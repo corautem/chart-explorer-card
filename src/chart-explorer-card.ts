@@ -2221,20 +2221,22 @@ export class ChartExplorerCard extends LitElement {
     return getComputedStyle(this).getPropertyValue('--cec-probe').trim() || undefined;
   }
 
-  /** toolbar_color and selection_color, on the toolbar alone so the menu and the drag selection keep the theme's. */
+  /** selection_color as the chosen button's tint and ring; on the toolbar and the Presets menu, not the drag selection or the custom range popover. */
+  private _selectionStyle(config: CardConfig): string[] {
+    const color = this._resolveColor(config.selectionColor);
+    return color ? [`--cec-tint:${withAlpha(color, 0.2)}`, `--cec-ring:${withAlpha(color, 0.6)}`] : [];
+  }
+
+  /** toolbar_color on the toolbar alone, with selection_color. */
   private _toolbarStyle(config: CardConfig): string {
     const parts: string[] = [];
     const toolbarColor = this._resolveColor(config.toolbarColor);
-    const selectionColor = this._resolveColor(config.selectionColor);
     if (config.toolbarBackground && toolbarColor) {
       const theme = this._theme ?? readTheme(this, this._dark);
       const ink = inkOn(toolbarColor, theme.text, theme.background);
       parts.push(`background:${toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
     }
-    if (selectionColor) {
-      parts.push(`--cec-tint:${withAlpha(selectionColor, 0.2)}`, `--cec-ring:${withAlpha(selectionColor, 0.6)}`);
-    }
-    return parts.join(';');
+    return [...parts, ...this._selectionStyle(config)].join(';');
   }
 
   private _renderToolbar(config: CardConfig) {
@@ -2326,8 +2328,9 @@ export class ChartExplorerCard extends LitElement {
   }
 
   private _renderPresetMenu(config: CardConfig) {
+    // _fitMenu sets max-height on this element after each update, so a changed style string is rewritten in the same update.
     return html`
-      <div class="menu" role="menu">
+      <div class="menu${config.selectionOutline ? '' : ' no-ring'}" role="menu" style=${this._selectionStyle(config).join(';')}>
         ${config.toolbar.quickRanges && config.quickRanges.length
           ? html`<div class="menu-top">
               <div class="section">${t('quick_ranges')}</div>

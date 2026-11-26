@@ -781,11 +781,27 @@ try {
       await page.waitForTimeout(250);
     };
     const tab = (label) => page.locator(`${ed} .tabs button`, { hasText: label }).click();
+    // Select boxes are radio groups: pick an option by the label it shows.
+    const box = async (field, label) => {
+      await page.locator(`${ed} [data-field="${field}"] label.opt`, { hasText: label }).click();
+      await page.waitForTimeout(300);
+    };
+    // The toolbar parts are buttons in a picture of the toolbar, named as in the card.
+    const PARTS = { show_arrows: 'Previous and next arrows', show_now_button: 'Now button', show_range_label: 'Dates and times', show_presets_menu: 'Presets menu', show_download: 'Download button' };
+    const part = (field) => page.locator(PARTS[field] ? `${ed} .mock button[aria-label="${PARTS[field]}"]` : `${ed} [data-field="${field}"]`);
     const group = async (id) => {
       await page.locator(`${ed} .group[data-group="${id}"] .group-head`).click();
       await page.waitForTimeout(150);
     };
-    const option = (key) => page.evaluate(([sel, k]) => document.querySelector(sel)._chart.getOption()[k], [card(), key]);
+    // The editor is taller than the window, and the card draws only while it is on screen.
+    const seeCard = async () => {
+      await page.locator(card()).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+    };
+    const option = async (key) => {
+      await seeCard();
+      return page.evaluate(([sel, k]) => document.querySelector(sel)._chart.getOption()[k], [card(), key]);
+    };
 
     check('editor shows four tabs', (await page.locator(`${ed} .tabs button`).count()) === 4);
     const addFirst = await page.evaluate((sel) => {
@@ -820,14 +836,17 @@ try {
     await page.waitForTimeout(300);
     check('arrow keys on the handle move an entity', (await names())[0] === 'Flow');
 
-    await page.locator(`${ed} .row`).first().locator('button[title="Edit"]').click();
+    await page.locator(`${ed} .row`).first().locator('.row-text').click();
+    await group('e-data');
     check('the entity page is one scroll: scale and long-window value show straight away',
       (await page.locator(`${ed} [data-field="y_axis"]`).count()) === 1 && (await page.locator(`${ed} [data-field="statistic"]`).count()) === 1);
     await change(`${ed} [data-field="name"]`, 'Flow temp');
     await change(`${ed} [data-field="color"]`, '#ff0000');
+    await group('e-line');
     await change(`${ed} [data-field="width"]`, 3);
     await page.locator(`${ed} [data-field="line_style"]`).selectOption('dotted');
     await page.waitForTimeout(250);
+    await group('e-number');
     await page.locator(`${ed} [data-field="show_unit"]`).click();
     await page.waitForTimeout(400);
     const first = (await saved()).entities[0];
@@ -836,12 +855,12 @@ try {
       JSON.stringify(first));
     check('the unit disappears from the value', (await page.locator(`${card()} .item`).first().locator('.unit').count()) === 0);
     await page.screenshot({ path: `${OUT}/editor-entity.png`, fullPage: true });
-    await page.locator(`${ed} .back`).click();
+    await page.locator(`${ed} button[aria-label="All entities"]`).click();
     await page.locator(`${ed} .row`).last().locator('button[title="Remove"]').click();
     await page.waitForTimeout(250);
     check('removing an entity', (await saved()).entities.length === 4);
 
-    await tab('General');
+    await tab('Time');
     check('groups start folded', (await page.locator(`${ed} .group-body`).count()) === 0);
     await group('toolbar-buttons');
     await group('menu-entries');
@@ -907,8 +926,7 @@ try {
       (await page.locator(`${ed} [data-field="drag_action"]`).count()) === 1 &&
         (await page.locator(`${ed} .group [data-field="drag_action"]`).count()) === 0);
     const labelWidth = await page.evaluate((sel) => Math.round(document.querySelector(sel).shadowRoot.querySelector('.toolbar .label').getBoundingClientRect().width), card());
-    await group('toolbar');
-    await page.locator(`${ed} [data-field="show_range_label"]`).click();
+    await part('show_range_label').click();
     await page.waitForTimeout(400);
     check('the dates and times can be hidden', (await page.locator(`${card()} .toolbar .label:not(.placeholder)`).count()) === 0);
     const gap = await page.evaluate((sel) => {
@@ -919,10 +937,10 @@ try {
     // The quick ranges go into the menu too, so the empty space is at least as wide as the dates were.
     check('without them their space stays, empty', gap && gap.hidden === 'hidden' && gap.width >= labelWidth, JSON.stringify(gap) + ` label was ${labelWidth}`);
     await page.screenshot({ path: `${OUT}/no-label-toolbar.png` });
-    await page.locator(`${ed} [data-field="show_range_label"]`).click();
+    await part('show_range_label').click();
     await page.waitForTimeout(300);
     for (const field of ['show_arrows', 'show_now_button', 'show_download']) {
-      await page.locator(`${ed} [data-field="${field}"]`).click();
+      await part(field).click();
       await page.waitForTimeout(200);
     }
     const controls = await page.evaluate((sel) => {
@@ -935,23 +953,21 @@ try {
     }, card());
     check('arrows, Now and download can each be hidden', controls.arrows === 0 && controls.now === 0 && controls.download === 0, JSON.stringify(controls));
     for (const field of ['show_range_label', 'show_quick_ranges', 'show_presets_menu']) {
-      await page.locator(`${ed} [data-field="${field}"]`).click();
+      await part(field).click();
       await page.waitForTimeout(200);
     }
     check('with every control off the toolbar row goes', (await page.locator(`${card()} .toolbar-wrap`).count()) === 0);
     await page.screenshot({ path: `${OUT}/no-toolbar.png` });
     for (const field of ['show_arrows', 'show_now_button', 'show_download', 'show_range_label', 'show_quick_ranges', 'show_presets_menu']) {
-      await page.locator(`${ed} [data-field="${field}"]`).click();
+      await part(field).click();
       await page.waitForTimeout(150);
     }
     check('and comes back', (await page.locator(`${card()} .toolbar .now`).count()) === 1);
-    await page.locator(`${ed} [data-field="toolbar_position"]`).selectOption('off');
-    await page.waitForTimeout(300);
+    await box('toolbar_position', 'Off');
     check('toolbar position Off removes the toolbar', (await page.locator(`${card()} .toolbar-wrap`).count()) === 0);
-    await page.locator(`${ed} [data-field="toolbar_position"]`).selectOption('top');
-    await page.waitForTimeout(300);
+    await box('toolbar_position', 'Top');
 
-    await tab('Visual');
+    await tab('Style');
     await group('values');
     await change(`${ed} [data-field="name_size"]`, 15);
     const nameSize = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel).shadowRoot.querySelector('.item .name')).fontSize, card());
@@ -969,7 +985,7 @@ try {
     await page.waitForTimeout(300);
     const nameAlign = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel).shadowRoot.querySelector('.item')).alignItems, card());
     check('names can be centred on their values', nameAlign === 'center', nameAlign);
-    await page.locator(`${ed} [data-field="values_align"]`).selectOption('spread');
+    await box('values_align', 'Spread');
     await change(`${ed} [data-field="values_gap"]`, 30);
     const layout = await page.evaluate((sel) => {
       const style = getComputedStyle(document.querySelector(sel).shadowRoot.querySelector('.values'));
@@ -978,7 +994,7 @@ try {
     check('values spread to both edges with the chosen gap', layout === 'space-between 30px', layout);
     await group('chart');
     await page.locator(`${ed} [data-field="tooltip"]`).click();
-    await page.waitForTimeout(400);
+    await seeCard();
     const chartBox = await page.locator(`${card()} .chart-wrap`).boundingBox();
     const live = await page.locator(`${card()} .values`).innerText();
     await page.mouse.move(chartBox.x + chartBox.width * 0.3, chartBox.y + chartBox.height * 0.5);
@@ -998,15 +1014,15 @@ try {
     check('space after the end puts the now line inside the chart', xAxis.max > Date.now());
     check('the now line is drawn on a rolling window', (await option('series')).some((s) => s.id === '__now'));
     await change(`${ed} [data-field="y_padding_top"]`, 0);
+    await seeCard();
     const top = await page.evaluate((sel) => document.querySelector(sel)._chart.getOption().yAxis[0].max({ min: 20, max: 40 }), card());
     check('0 space above puts the highest value on the edge', top === 40, String(top));
-    await group('x-axis');
+    await group('axes');
     await page.locator(`${ed} [data-field="x_axis_grid"]`).selectOption('solid');
     await page.waitForTimeout(400);
     check('vertical grid lines for the time axis', (await option('xAxis'))[0].splitLine.show === true);
-    await group('y-axis');
     await page.locator(`${ed} [data-field="y_axis_units"]`).click();
-    await page.waitForTimeout(500);
+    await seeCard();
     const units = await page.evaluate((sel) => {
       const root = document.querySelector(sel).shadowRoot;
       const wrap = root.querySelector('.chart-wrap').getBoundingClientRect();
@@ -1036,20 +1052,20 @@ try {
       .map((s) => ({ id: s.id, width: s.lineStyle.width, expected: ownWidth(Number(s.id.split(':')[0])) ?? 4 }));
     check('lines take the card width unless their entity sets one',
       lineWidths.length > 1 && lineWidths.some((l) => l.expected !== 4) && lineWidths.every((l) => l.width === l.expected), JSON.stringify(lineWidths));
-    await tab('Entities');
+    await tab('Chart');
     const plain = wide.entities.findIndex((e) => typeof e === 'string' || e.width === undefined);
-    await page.locator(`${ed} .row`).nth(plain).locator('button[title="Edit"]').click();
+    await page.locator(`${ed} .row`).nth(plain).locator('.row-text').click();
     const startWidth = await page.locator(`${ed} [data-field="width"]`).first().inputValue();
     await change(`${ed} [data-field="name"]`, 'Card width');
     const renamed = (await saved()).entities[plain];
     check("an entity page starts at the card width and saves no width of its own", startWidth === '4' && renamed.name === 'Card width' && !('width' in renamed),
       `${startWidth} ${JSON.stringify(renamed)}`);
-    await page.locator(`${ed} .back`).click();
-    await tab('Visual');
+    await page.locator(`${ed} button[aria-label="All entities"]`).click();
+    await tab('Style');
     await change(`${ed} [data-field="line_width"]`, 2);
     check('a card line width of 2 is not saved', !('line_width' in (await saved())));
 
-    await tab('Advanced');
+    await tab('Data');
     for (const id of ['performance', 'data', 'csv']) await group(id);
     const helpers = await page.locator(`${ed} [data-helper]`).count();
     check('every Advanced setting has an explanation', helpers === 10, `${helpers} of 10`);
@@ -1097,7 +1113,7 @@ try {
     const { page, context, errors } = await open('?editor=1&only=5&live=0&delay=50', { width: 1400, height: 1000 });
     await page.waitForTimeout(1200);
     const ed = 'chart-explorer-card-editor';
-    await page.locator(`${ed} .tabs button`, { hasText: 'Visual' }).click();
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
     await page.locator(`${ed} .group[data-group="values"] .group-head`).click();
     await page.waitForTimeout(200);
     await page.locator(`${ed} [data-field="show_names"]`).first().click();
@@ -1353,18 +1369,16 @@ try {
     const ed = 'chart-explorer-card-editor';
     await page.locator(`${ed} .row .row-text`).nth(1).click();
     await page.waitForTimeout(400);
-    const fields = await page.evaluate((sel) => {
-      const root = document.querySelector(sel).shadowRoot;
-      const has = (name) => Boolean(root.querySelector(`[data-field="${name}"]`));
-      return {
-        section: Boolean(root.querySelector('.group[data-group="attribute-values"] .group-body')),
-        switches: ['pv_estimate', 'pv_estimate10', 'pv_estimate90'].map((key) => has(`on:${key}`)),
-        colour: has('color:pv_estimate'),
-        offColour: has('color:pv_estimate10'),
-        lineOnMain: has('line_style'),
-        type: has('type'),
-      };
-    }, ed);
+    // Locators reach into the form's shadow root, as Home Assistant's ha-form has one.
+    const has = async (name) => (await page.locator(`${ed} [data-field="${name}"]`).count()) > 0;
+    const fields = {
+      section: (await page.locator(`${ed} .group[data-group="attribute-values"] .group-body`).count()) > 0,
+      switches: [await has('on:pv_estimate'), await has('on:pv_estimate10'), await has('on:pv_estimate90')],
+      colour: await has('color:pv_estimate'),
+      offColour: await has('color:pv_estimate10'),
+      lineOnMain: await has('line_style'),
+      type: await has('type'),
+    };
     check('the Values to draw section lists the numbers in the items', fields.section && fields.switches.every(Boolean), JSON.stringify(fields));
     check('a switched-on value has its own colour; a switched-off one shows none', fields.colour && !fields.offColour, JSON.stringify(fields));
     check('line type and fill move from the main form to each value', !fields.lineOnMain && !fields.type, JSON.stringify(fields));
@@ -1372,7 +1386,7 @@ try {
     await page.waitForTimeout(400);
     const savedValues = JSON.parse((await page.locator('#saved-config').textContent()) || '{}').entities?.[1]?.attribute?.values ?? [];
     check('switching a value on adds it to the saved values', savedValues.map((v) => v.key).join(',') === 'pv_estimate,pv_estimate10,pv_estimate90', JSON.stringify(savedValues));
-    const added = await page.evaluate((sel) => Boolean(document.querySelector(sel).shadowRoot.querySelector('[data-field="color:pv_estimate10"]')), ed);
+    const added = await has('color:pv_estimate10');
     check('the switched-on value shows its colour, line type and fill', added);
     check('editor forecast page loads without errors', errors.length === 0, errors.join(' | '));
     await context.close();
@@ -1461,17 +1475,16 @@ try {
     await page.waitForTimeout(1200);
     const ed = 'chart-explorer-card-editor';
     await page.locator(`${ed} .row .row-text`).nth(2).click();
+    await page.locator(`${ed} .group[data-group="e-data"] .group-head`).click();
     await page.waitForTimeout(400);
-    const fields = await page.evaluate((sel) => {
-      const root = document.querySelector(sel).shadowRoot;
-      const field = (name) => root.querySelector(`[data-field="${name}"]`);
-      return {
-        divideBy: field('divide_by')?.value ?? null,
-        add: field('add')?.value ?? null,
-        min: Boolean(field('min_divisor')),
-        statistic: Boolean(field('statistic')),
-      };
-    }, ed);
+    const field = (name) => page.locator(`${ed} [data-field="${name}"]`).first();
+    const value = async (name) => ((await field(name).count()) ? field(name).evaluate((el) => el.value ?? null) : null);
+    const fields = {
+      divideBy: await value('divide_by'),
+      add: await value('add'),
+      min: (await field('min_divisor').count()) > 0,
+      statistic: (await field('statistic').count()) > 0,
+    };
     check('the editor shows the divisors and the meters added', /electricity_space_heating, .*electricity_hot_water/.test(fields.divideBy ?? '') && /heat_hot_water/.test(fields.add ?? ''), JSON.stringify(fields));
     check('a ratio shows the smallest divisor and no long-window statistic', fields.min && !fields.statistic, JSON.stringify(fields));
     await page.locator(`${ed} [data-field="min_divisor"]`).fill('0.3');
@@ -1489,7 +1502,7 @@ try {
     const ed = 'chart-explorer-card-editor';
     await page.locator(`${ed} .row .row-text`).nth(1).click();
     await page.waitForTimeout(400);
-    const offered = await page.evaluate((sel) => [...document.querySelector(sel).shadowRoot.querySelectorAll('[data-field="attribute_name"] option')].map((o) => o.value), ed);
+    const offered = await page.locator(`${ed} [data-field="attribute_name"] option`).evaluateAll((options) => options.map((o) => o.value));
     check('the editor offers a map of times as a list', offered.includes('results'), offered.join(' '));
     await page.evaluate((sel) => {
       document.querySelector(sel).setConfig({
@@ -1613,16 +1626,21 @@ try {
     const ed = 'chart-explorer-card-editor';
     await page.locator(`${ed} .row .row-text`).nth(1).click();
     await page.waitForTimeout(400);
-    const offered = await page.evaluate((sel) => [...document.querySelector(sel).shadowRoot.querySelectorAll('[data-field="attribute_name"] option')].map((o) => o.textContent.trim()), ed);
-    const fields = await page.evaluate((sel) => {
-      const root = document.querySelector(sel).shadowRoot;
-      return { lineStyle: Boolean(root.querySelector('[data-field="line_style"]')), values: Boolean(root.querySelector('.group[data-group="attribute-values"]')), shift: Boolean(root.querySelector('[data-field="time_shift"]')), chart: Boolean(root.querySelector('[data-field="show_in_chart"]')) };
-    }, ed);
+    const offered = await page.locator(`${ed} [data-field="attribute_name"] option`).evaluateAll((options) => options.map((o) => o.textContent.trim()));
+    for (const id of ['e-line', 'e-show', 'e-data']) await page.locator(`${ed} .group[data-group="${id}"] .group-head`).click();
+    await page.waitForTimeout(300);
+    const count = async (selector) => (await page.locator(`${ed} ${selector}`).count()) > 0;
+    const fields = {
+      lineStyle: await count('[data-field="line_style"]'),
+      values: await count('.group[data-group="attribute-values"]'),
+      shift: await count('[data-field="time_shift"]'),
+      chart: await count('[data-field="show_in_chart"]'),
+    };
     check('Draw from offers single-number attributes', offered.includes('Attribute: threshold (its history)'), offered.join(' | '));
     check('a single-number attribute keeps the line settings, without a value list', fields.lineStyle && !fields.values && fields.shift && fields.chart, JSON.stringify(fields));
-    await page.locator(`${ed} .back`).click();
+    await page.locator(`${ed} button[aria-label="All entities"]`).click();
     await page.waitForTimeout(300);
-    await page.locator(`${ed} [role="tab"]`, { hasText: 'General' }).click();
+    await page.locator(`${ed} [role="tab"]`, { hasText: 'Time' }).click();
     await page.waitForTimeout(300);
     await page.locator(`${ed} .group[data-group="menu-entries"] .group-head`).click();
     await page.waitForTimeout(300);

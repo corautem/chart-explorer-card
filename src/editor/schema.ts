@@ -11,6 +11,7 @@ import {
 } from '../config';
 import { shadeColor, toHex, toRgb } from '../chart/theme';
 import { menuLabel } from '../localize';
+import { boxOptions, chartThumb, toolbarThumb, valuesThumb } from './thumbs';
 import { PRESET_IDS, parseRangeItem, rangeItemId, sortRangeItems, type RangeItem } from '../time/range';
 
 export type FormData = Record<string, unknown>;
@@ -390,7 +391,7 @@ export const LABELS: Record<string, string> = {
   default_range: 'Starting window',
   toolbar_position: 'Toolbar position',
   height: 'Chart height',
-  values_placement: 'Values row',
+  values_placement: 'Row position',
   value_position: 'Value position',
   values_color: 'Entity colour',
   name_align: 'Name alignment',
@@ -402,7 +403,7 @@ export const LABELS: Record<string, string> = {
   show_arrows: 'Previous and next arrows',
   show_now_button: 'Now button',
   show_range_label: 'Dates and times',
-  show_quick_ranges: 'Quick ranges (1h, 6h…)',
+  show_quick_ranges: 'Show quick ranges',
   show_presets_menu: 'Presets menu',
   show_download: 'Download button',
   drag_action: 'Dragging the chart',
@@ -459,20 +460,19 @@ export const LABELS: Record<string, string> = {
 
 export const HELPERS: Record<string, string> = {
   chart_type:
-    'Lines and bars share the time axis with a timeline strip for each entity with text or on/off states. A pie shows each entity\'s total (meters) or average over the window, and for an entity with states the time spent in each. A heatmap shows the first entity that is not faded, hour by hour (tap names to choose): numbers by value, states by the state that held longest in each hour.',
+    'Text and on/off entities draw as strips under lines and bars. Pie and donut show totals for meters, averages for the rest. A heatmap shows one entity hour by hour; tap a name to switch it.',
   stacked: 'Bars on the same scale stand on top of each other instead of side by side.',
   period: 'Automatic uses hours for windows up to two days, then days, weeks (up to about six months) and months. Meters show how much they rose in each bar; other entities their average.',
   timeline_row_height: 'Height of each strip in pixels.',
   timeline_names: 'The entity name above each strip, so strips can be told apart.',
   timeline_labels: 'The state, such as Standby, inside each part of a strip that is wide enough.',
-  type: 'Automatic draws numbers as lines (bars in a bar chart) and text or on/off states, such as a heat pump status, as a timeline strip under the chart. A band shades the chart behind the lines while the entity is on.',
+  type: 'Automatic: numbers as lines, text and on/off states as a strip. A band shades the chart while the entity is on.',
   on_states: 'Leave empty to shade every state except off, idle, standby and the like.',
   default_range: 'The window the card opens with: any quick range, menu entry or preset.',
   toolbar_position: 'Where the time controls and the download button sit.',
   height: 'Height of the chart area in pixels, without the toolbar and values.',
   values_placement: 'Above or below the chart.',
-  value_position: 'Where each value sits relative to its entity name.',
-  values_color: "Where each entity's colour shows in the values row. Text in the colour is made darker or lighter where the plain colour would be hard to read.",
+  values_color: 'Coloured text is darkened or lightened where needed to stay readable.',
   name_align: 'How each name lines up with its value when one sits above the other.',
   line_width: "For every line on the card. A width set on an entity's page applies to that entity instead.",
   faded_opacity: 'How visible a line stays after you tap its name.',
@@ -480,10 +480,9 @@ export const HELPERS: Record<string, string> = {
   show_quick_ranges: 'At the top of the Presets menu.',
   show_presets_menu: 'Holds the quick ranges (1h, 6h…), the menu entries and Custom…; turned off, none of them are shown.',
   show_download: 'CSV and PNG export.',
-  drag_action: 'Pinch, or Ctrl + mouse wheel, zooms either way, and Shift + drag selects a part. Double-click or double-tap goes back to the window picked in the toolbar.',
-  values_align: 'How the entities spread across the card. Spread puts the first and last at the edges; evenly spaced leaves the same room around each.',
-  values_gap: 'Gap in pixels between one entity and the next.',
-  show_names: 'The entity names with the values. Tapping a name fades its entity, so without names an entity cannot be faded by tapping; hovering a value still shows whose it is.',
+  drag_action: 'Pinch or Ctrl + wheel zooms; Shift + drag selects a part; double-tap goes back.',
+  values_gap: 'Between one entity and the next.',
+  show_names: 'Tapping a name on the card fades its entity.',
   show_name: 'Turned off, only the value or state shows. Tapping the name is what fades the entity, so it cannot be faded by tapping without it.',
   y_padding_top: 'A share of the value range left empty at the top. 0 puts the highest value on the top edge.',
   y_padding_bottom: 'A share of the value range left empty at the bottom. 0 puts the lowest value on the bottom edge.',
@@ -497,10 +496,10 @@ export const HELPERS: Record<string, string> = {
   y_axis_zero: 'Each axis starts at zero instead of fitting the values closely.',
   lightweight: 'No animations, and live updates redraw the chart at most every 10 seconds. Saves processor time and battery on tablets and phones.',
   animation: 'Smooth transitions when the chart changes. Follows lightweight mode unless you change it here.',
-  data_source: 'Automatic uses every recorded change for short windows and averages for long ones. Always raw history shows every change but loads more data; always statistics loads less but averages each period.',
-  raw_max_hours: 'Longer windows switch to averages. Higher values show more detail and load more data from Home Assistant.',
-  five_minute_max_days: 'Home Assistant keeps 5-minute averages only as long as raw history; older parts use hourly averages.',
-  hourly_max_days: 'Longer windows use daily averages, and weekly averages beyond three years.',
+  data_source: 'Automatic: every change for short windows, averages for long ones. Raw history loads more; statistics load less.',
+  raw_max_hours: 'In Automatic, longer windows switch to averages. An attribute\'s history loads only this far back.',
+  five_minute_max_days: 'Kept only as long as raw history; older parts use hourly averages.',
+  hourly_max_days: 'Longer windows use daily, then weekly, averages.',
   csv_separator: 'Comma suits most programs; Excel set up for European formats expects a semicolon.',
   csv_decimal: 'Use a comma with the semicolon separator for European Excel.',
   csv_fill: 'Blank keeps only the recorded points. Repeat fills each empty cell with that entity\'s last value, which suits Excel charts and formulas.',
@@ -517,13 +516,13 @@ export const HELPERS: Record<string, string> = {
   multiply:
     'Multiplies every value of this entity, for a unit the card cannot convert, such as 1000 to show a sensor in kW as W; set the unit to match. W and kW, Wh and kWh are converted without it. Leave empty for none.',
   divide_by:
-    'Makes this meter a ratio: its rise in each period divided by the rise of these meters, added together. A heat pump\'s heat delivered divided by its electricity used gives its COP. Wh and kWh convert; the ratio has no unit unless you set one, such as COP.',
+    'Draws this meter\'s rise divided by theirs, added together: heat delivered over electricity used gives a COP. Wh and kWh convert; no unit unless you set one.',
   add: 'Meters whose rise is added to this one\'s before dividing, such as hot water to space heating.',
   min_divisor:
     'Periods where the divisor rose less than this, in its unit, stay empty, so a nearly idle day shows no absurd ratio. Leave empty for 50 Wh (0.05 kWh); other units count anything above zero.',
   attribute_time: 'The key holding each item\'s time. It is found automatically when it is called period_start, start, datetime, time and the like.',
-  y_axis: 'Entities with different units cannot share one scale: 1,500 W would squash a 20 °C line flat. Automatic puts the first unit on the left-hand scale and the second on the right-hand scale. Choose Left or Right to put this entity on that scale yourself.',
-  statistic: 'For every entity: windows longer than 24 hours keep one point per 5 minutes, hour or day, with its average, lowest and highest value. Highest keeps short peaks visible; lowest shows the dips. Energy and water meters always show their reading. An entity can choose differently in its own Advanced section.',
+  y_axis: 'Automatic gives the first unit the left scale and the second the right, so 1,500 W does not flatten a 20 °C line.',
+  statistic: 'Long windows draw one point per 5 minutes, hour or day. Highest keeps short peaks, lowest keeps dips; meters always show their reading.',
 };
 
 type Option = [value: string, label: string];
@@ -541,93 +540,103 @@ const number = (min: number, max: number, step: number, unit?: string, mode = 'b
   number: { min, max, step, mode, ...(unit ? { unit_of_measurement: unit } : {}) },
 });
 
-export function generalSchema(form: FormData): unknown[] {
+const box = (options: { value: string; label: string }[], columns: number) => ({
+  select: { mode: 'box', box_max_columns: columns, options },
+});
+
+export function chartTypeSchema(narrow: boolean): unknown[] {
+  const options: Option[] = [
+    ['line', 'Lines'],
+    ['area', 'Areas'],
+    ['bar', 'Bars'],
+    ['pie', 'Pie'],
+    ['donut', 'Donut'],
+    ['heatmap', 'Heatmap'],
+  ];
+  return [{ name: 'chart_type', selector: box(boxOptions(options, chartThumb), narrow ? 2 : 3) }];
+}
+
+export function startSchema(form: FormData): unknown[] {
   // The starting window may be any entry, or a span written in YAML that is in neither list.
   const ids = [
     ...new Set([...tidyRangeItems(form.quick_ranges), ...tidyRangeItems(form.presets), ...PRESET_IDS, ...tidyRangeItems([form.default_range])]),
   ];
-  return [
-    { name: 'title', selector: { text: {} } },
-    {
-      name: 'chart_type',
-      selector: select([
-        ['line', 'Lines'],
-        ['area', 'Stacked areas'],
-        ['bar', 'Bars'],
-        ['pie', 'Pie'],
-        ['donut', 'Donut'],
-        ['heatmap', 'Heatmap (hour by day)'],
-      ]),
-    },
-    { name: 'default_range', selector: select(ids.map((id): Option => [id, rangeLabel(id)])) },
-    {
-      name: 'drag_action',
-      selector: select([
-        ['pan', 'Moves the time window'],
-        ['zoom', 'Selects a part to zoom into'],
-      ]),
-    },
-  ];
+  return [{ name: 'default_range', selector: select(ids.map((id): Option => [id, rangeLabel(id)])) }];
 }
 
-export const LAYOUT_SCHEMA: unknown[] = [
+export const DRAG_SCHEMA: unknown[] = [
   {
-    name: 'toolbar_position',
+    name: 'drag_action',
     selector: select([
-      ['top', 'Top of the card'],
-      ['bottom', 'Bottom of the card'],
-      ['off', 'Off (no toolbar)'],
+      ['pan', 'Moves the time window'],
+      ['zoom', 'Selects a part to zoom into'],
     ]),
   },
+];
+
+export const TITLE_SCHEMA: unknown[] = [{ name: 'title', selector: { text: {} } }];
+
+// shortcut: kept for test/editor.test.ts, which lists the old schemas; drop when the tests move to GROUPS.
+export const generalSchema = (form: FormData) => [...TITLE_SCHEMA, ...chartTypeSchema(false), ...startSchema(form), ...DRAG_SCHEMA];
+
+export const TOOLBAR_POSITIONS: Option[] = [
+  ['top', 'Top'],
+  ['bottom', 'Bottom'],
+  ['off', 'Off'],
+];
+
+export const TOOLBAR_POSITION_SCHEMA: unknown[] = [
+  { name: 'toolbar_position', selector: box(boxOptions(TOOLBAR_POSITIONS, toolbarThumb), 3) },
+];
+
+export const LAYOUT_SCHEMA: unknown[] = [
+  ...TOOLBAR_POSITION_SCHEMA,
   { name: 'show_arrows', selector: { boolean: {} } },
   { name: 'show_now_button', selector: { boolean: {} } },
   { name: 'show_range_label', selector: { boolean: {} } },
-  { name: 'show_quick_ranges', selector: { boolean: {} } },
   { name: 'show_presets_menu', selector: { boolean: {} } },
   { name: 'show_download', selector: { boolean: {} } },
 ];
 
-export const VALUES_SCHEMA: unknown[] = [
-  grid(
-    { name: 'values_placement', selector: select([['above', 'Above the chart'], ['below', 'Below the chart']]) },
-    {
-      name: 'values_align',
-      selector: select([
-        ['left', 'Left'],
-        ['center', 'Centred'],
-        ['right', 'Right'],
-        ['spread', 'Spread to both edges'],
-        ['even', 'Evenly spaced'],
-      ]),
-    },
-  ),
-  grid(
-    {
-      name: 'value_position',
-      selector: select([
-        ['above', 'Above the name'],
-        ['below', 'Below the name'],
-        ['left', 'Left of the name'],
-        ['right', 'Right of the name'],
-      ]),
-    },
-    { name: 'name_align', selector: select([['left', 'Left'], ['center', 'Centred'], ['right', 'Right']]) },
-  ),
-  {
-    name: 'values_color',
-    selector: select([
-      ['value', 'On the value'],
-      ['name', 'On the name'],
-      ['both', 'On the value and the name'],
-      ['dot', 'Dot before the name'],
-      ['line', 'Line before the name'],
-      ['bar_bottom', 'Bar underneath'],
-    ]),
-  },
-  grid({ name: 'value_size', selector: number(10, 64, 1, 'px') }, { name: 'name_size', selector: number(8, 40, 1, 'px') }),
-  { name: 'values_gap', selector: number(0, 120, 2, 'px') },
-  { name: 'show_names', selector: { boolean: {} } },
+const VALUE_POSITIONS: Option[] = [
+  ['above', 'Above'],
+  ['below', 'Below'],
+  ['left', 'Left'],
+  ['right', 'Right'],
 ];
+const VALUES_COLORS: Option[] = [
+  ['value', 'Value'],
+  ['name', 'Name'],
+  ['both', 'Both'],
+  ['dot', 'Dot'],
+  ['line', 'Line'],
+  ['bar_bottom', 'Bar'],
+];
+const VALUES_ALIGNS: Option[] = [
+  ['left', 'Left'],
+  ['center', 'Centre'],
+  ['right', 'Right'],
+  ['spread', 'Spread'],
+  ['even', 'Even'],
+];
+
+export function valuesSchema(form: FormData, narrow: boolean): unknown[] {
+  const names = form.show_names !== false;
+  const stacked = form.value_position === 'above' || form.value_position === 'below';
+  return [
+    { name: 'values_placement', selector: select([['above', 'Above the chart'], ['below', 'Below the chart']]) },
+    { name: 'show_names', selector: { boolean: {} } },
+    ...(names ? [{ name: 'value_position', selector: box(boxOptions(VALUE_POSITIONS, (v, d) => valuesThumb('position', v, d)), narrow ? 2 : 4) }] : []),
+    ...(names && stacked
+      ? [{ name: 'name_align', selector: select([['left', 'Left'], ['center', 'Centred'], ['right', 'Right']]) }]
+      : []),
+    { name: 'values_color', selector: box(boxOptions(VALUES_COLORS, (v, d) => valuesThumb('color', v, d)), 3) },
+    { name: 'values_align', selector: box(boxOptions(VALUES_ALIGNS, (v, d) => valuesThumb('align', v, d)), 3) },
+    grid({ name: 'value_size', selector: number(10, 64, 1, 'px') }, { name: 'name_size', selector: number(8, 40, 1, 'px') }),
+    { name: 'values_gap', selector: number(0, 120, 2, 'px') },
+  ];
+}
+
 
 const GRID_OPTIONS: Option[] = [
   ['dashed', 'Dashed'],
@@ -690,19 +699,27 @@ export const PERFORMANCE_SCHEMA: unknown[] = [
   { name: 'animation', selector: { boolean: {} } },
 ];
 
-export const DATA_SCHEMA: unknown[] = [
-  {
-    name: 'data_source',
-    selector: select([
-      ['auto', 'Automatic'],
-      ['history', 'Always raw history'],
-      ['statistics', 'Always statistics'],
-    ]),
-  },
-  { name: 'raw_max_hours', selector: number(1, 24 * 60, 1, 'hours') },
-  { name: 'five_minute_max_days', selector: number(1, 60, 1, 'days') },
-  { name: 'hourly_max_days', selector: number(1, 3650, 1, 'days') },
-];
+export function dataSchema(form: FormData): unknown[] {
+  return [
+    {
+      name: 'data_source',
+      selector: select([
+        ['auto', 'Automatic'],
+        ['history', 'Always raw history'],
+        ['statistics', 'Always statistics'],
+      ]),
+    },
+    { name: 'raw_max_hours', selector: number(1, 24 * 60, 1, 'hours') },
+    // Always raw history reads no day limit (resolution.ts), so they show only where they apply.
+    ...(form.data_source === 'history'
+      ? []
+      : [
+          { name: 'five_minute_max_days', selector: number(1, 60, 1, 'days') },
+          { name: 'hourly_max_days', selector: number(1, 3650, 1, 'days') },
+        ]),
+  ];
+}
+
 
 export const STATISTIC_SCHEMA: unknown[] = [
   {
@@ -728,18 +745,13 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 
 /** Explanations on the entity page where they differ from the card-wide ones. */
 export const ENTITY_HELPERS: Record<string, string> = {
-  width: "Starts at the card's line width (Visual tab, Chart). A different width here applies to this entity only.",
+  width: "Starts at the card's line width (Style tab, Lines and tooltip). A different width here applies to this entity only.",
   statistic:
-    'Same as the card follows the Advanced tab. Highest keeps short peaks visible on long windows; lowest shows the dips. Meter reading is for energy and water meters only; lowest and highest are for measurements only.',
+    'Same as the card follows the Data tab. Meter reading works for energy and water meters only, lowest and highest for measurements only.',
 };
 
 const KIND_NAMES: Record<string, string> = { line: 'line', bar: 'bars', timeline: 'timeline strip', band: 'band' };
 
-/**
- * The entity page: what every row has, then the settings for how it is drawn.
- * `autoKind` is what Automatic means for this entity; `states` are its known
- * states, offered for bands.
- */
 /** The entity's attributes that hold lists, and what the editor needs to know about the chosen one. */
 export interface ListSource {
   attributes: string[];
@@ -869,13 +881,24 @@ export function valueFieldLabel(name: string): string {
   return labels[field as (typeof VALUE_FIELDS)[number]] ?? name;
 }
 
-export function entitySchema(
+export interface EntitySection {
+  id: 'e-line' | 'e-show' | 'e-number' | 'e-data';
+  title: string;
+  schema: unknown[];
+}
+
+/**
+ * The entity page: the fields that decide what the entity is, open, then the
+ * refinements in folded sections. `autoKind` is what Automatic means for this
+ * entity; `states` are its known states, offered for bands.
+ */
+export function entityParts(
   kind = 'line',
   autoKind = 'line',
   states: string[] = [],
   list: ListSource = { attributes: [], keys: [], chosen: '' },
   ratio = false,
-): unknown[] {
+): { open: unknown[]; sections: EntitySection[] } {
   const numeric = kind === 'line' || kind === 'bar';
   const numbers = (list.numbers ?? []).filter((name) => !list.attributes.includes(name));
   const known = [...list.attributes, ...numbers];
@@ -883,17 +906,9 @@ export function entitySchema(
   // A list is drawn through its values; a single-number attribute is drawn like an entity.
   const asList = Boolean(list.chosen) && !list.history;
   const keyOptions = (first: [string, string]) => select([first, ...list.keys.map((key): [string, string] => [key, key])]);
-  const schema: unknown[] = [
-    { name: 'entity', required: true, selector: { entity: {} } },
-    grid({ name: 'name', selector: { text: {} } }, { name: 'color', selector: { color_rgb: {} } }),
-  ];
-  // A meter can become a ratio; a list from an attribute cannot.
-  if (!list.chosen && numeric) {
-    schema.push({ name: 'divide_by', selector: { entity: { multiple: true } } });
-    if (ratio) schema.push({ name: 'add', selector: { entity: { multiple: true } } }, { name: 'min_divisor', selector: number(0, 1_000_000, 0.01) });
-  }
+  const open: unknown[] = [{ name: 'entity', required: true, selector: { entity: {} } }];
   if (names.length && !ratio) {
-    schema.push({
+    open.push({
       name: 'attribute_name',
       selector: select([
         ['', 'Recorded history'],
@@ -901,10 +916,11 @@ export function entitySchema(
       ]),
     });
   }
+  open.push(grid({ name: 'name', selector: { text: {} } }, { name: 'color', selector: { color_rgb: {} } }));
   if (asList) {
-    if (list.showTime) schema.push({ name: 'attribute_time', selector: keyOptions(['auto', 'Automatic']) });
+    if (list.showTime) open.push({ name: 'attribute_time', selector: keyOptions(['auto', 'Automatic']) });
   } else if (!list.chosen) {
-    schema.push({
+    open.push({
       name: 'type',
       selector: select([
         ['auto', `Automatic (${KIND_NAMES[autoKind] ?? autoKind})`],
@@ -919,62 +935,312 @@ export function entitySchema(
       ]),
     });
   }
-  const curve = { name: 'curve', selector: select([['smooth', 'Smooth'], ['straight', 'Straight'], ['step', 'Steps']]) };
-  if (kind === 'line' && asList) {
-    // Each value of the list has its own line type and fill, in the Values to draw section.
-    schema.push(curve, { name: 'width', selector: number(0.5, 8, 0.5, 'px', 'slider') });
-  } else if (kind === 'line') {
-    schema.push(
-      grid(curve, {
-        name: 'line_style',
-        selector: select([['auto', 'Automatic'], ['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['none', 'None']]),
-      }),
-      { name: 'width', selector: number(0.5, 8, 0.5, 'px', 'slider') },
-      { name: 'fill', selector: { boolean: {} } },
-      { name: 'fill_opacity', selector: number(0, 100, 5, '%') },
-    );
-  }
   if (kind === 'band') {
-    schema.push({
+    open.push({
       name: 'on_states',
       selector: { select: { multiple: true, mode: 'list', options: states.map((state) => ({ value: state, label: state })) } },
     });
   }
-  schema.push(
-    { name: 'show_in_chart', selector: { boolean: {} } },
-    { name: 'show_in_header', selector: { boolean: {} } },
-    { name: 'show_name', selector: { boolean: {} } },
-  );
-  // A ratio's meters are read over the window as it is, so it cannot be shifted.
-  if (!ratio) schema.push({ name: 'time_shift', selector: { text: {} } });
-  if (numeric) {
-    schema.push(
-      { name: 'show_unit', selector: { boolean: {} } },
-      grid({ name: 'unit', selector: { text: {} } }, { name: 'decimals', selector: number(0, 6, 1) }),
-      { name: 'multiply', selector: number(-1_000_000, 1_000_000, 0.001) },
-      {
-        name: 'y_axis',
-        selector: select([['auto', 'Automatic (by unit)'], ['left', 'Left scale'], ['right', 'Right scale']]),
-      },
-    );
-    // A list or attribute is drawn as it is, and a ratio divides rises, so the choice for long windows does not apply.
-    if (!list.chosen && !ratio) {
-      schema.push({
-        name: 'statistic',
-        selector: select([
-          ['auto', 'Same as the card (Advanced tab)'],
-          ['mean', 'Average in each period'],
-          ['min', 'Lowest in each period'],
-          ['max', 'Highest in each period'],
-          ['state', 'Meter reading'],
-        ]),
-      });
-    }
+
+  const sections: EntitySection[] = [];
+  const curve = { name: 'curve', selector: select([['smooth', 'Smooth'], ['straight', 'Straight'], ['step', 'Steps']]) };
+  const width = { name: 'width', selector: number(0.5, 8, 0.5, 'px', 'slider') };
+  if (kind === 'line') {
+    // Each value of a list has its own line type and fill, in the Values to draw section.
+    sections.push({
+      id: 'e-line',
+      title: 'Line',
+      schema: asList
+        ? [curve, width]
+        : [
+            grid(curve, {
+              name: 'line_style',
+              selector: select([['auto', 'Automatic'], ['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted'], ['none', 'None']]),
+            }),
+            width,
+            { name: 'fill', selector: { boolean: {} } },
+            { name: 'fill_opacity', selector: number(0, 100, 5, '%') },
+          ],
+    });
   }
-  return schema;
+  sections.push({
+    id: 'e-show',
+    title: 'Where it shows',
+    schema: [
+      { name: 'show_in_chart', selector: { boolean: {} } },
+      { name: 'show_in_header', selector: { boolean: {} } },
+      { name: 'show_name', selector: { boolean: {} } },
+    ],
+  });
+  if (numeric) {
+    sections.push({
+      id: 'e-number',
+      title: 'Number and unit',
+      schema: [
+        { name: 'show_unit', selector: { boolean: {} } },
+        grid({ name: 'unit', selector: { text: {} } }, { name: 'decimals', selector: number(0, 6, 1) }),
+        { name: 'multiply', selector: number(-1_000_000, 1_000_000, 0.001) },
+      ],
+    });
+  }
+  const data: unknown[] = [];
+  if (numeric) data.push({ name: 'y_axis', selector: select([['auto', 'Automatic (by unit)'], ['left', 'Left scale'], ['right', 'Right scale']]) });
+  // A list or attribute is drawn as it is, and a ratio divides rises, so the choice for long windows does not apply.
+  if (numeric && !list.chosen && !ratio) {
+    data.push({
+      name: 'statistic',
+      selector: select([
+        ['auto', 'Same as the card (Data tab)'],
+        ['mean', 'Average in each period'],
+        ['min', 'Lowest in each period'],
+        ['max', 'Highest in each period'],
+        ['state', 'Meter reading'],
+      ]),
+    });
+  }
+  // A ratio's meters are read over the window as it is, so it cannot be shifted.
+  if (!ratio) data.push({ name: 'time_shift', selector: { text: {} } });
+  // A meter can become a ratio; a list from an attribute cannot.
+  if (!list.chosen && numeric) {
+    data.push({ name: 'divide_by', selector: { entity: { multiple: true } } });
+    if (ratio) data.push({ name: 'add', selector: { entity: { multiple: true } } }, { name: 'min_divisor', selector: number(0, 1_000_000, 0.01) });
+  }
+  sections.push({ id: 'e-data', title: 'Scale and data', schema: data });
+  return { open, sections };
 }
+
+export function entitySchema(...args: Parameters<typeof entityParts>): unknown[] {
+  const { open, sections } = entityParts(...args);
+  return [...open, ...sections.flatMap((section) => section.schema)];
+}
+
 
 /** One colour picker per known state; `state:` keeps them apart from other settings. */
 export function stateColorSchema(states: string[]): unknown[] {
   return states.map((state) => ({ name: `state:${state}`, selector: { color_rgb: {} } }));
 }
+
+// ---- Groups: one table for the tabs, summaries, changed counts, reset and search ----
+
+export type TabId = 'chart' | 'time' | 'style' | 'data';
+
+export interface Field {
+  name: string;
+  type?: string;
+  schema?: Field[];
+  selector?: { select?: { options: { value: string; label: string }[] }; number?: { unit_of_measurement?: string }; boolean?: unknown };
+}
+
+export interface Group {
+  tab: TabId;
+  id: string;
+  title: string;
+  /** Folds away behind its title and summary; the others are always open. */
+  fold?: boolean;
+  schema(form: FormData, narrow: boolean): unknown[];
+  /** Saved keys the group edits outside ha-form, such as the range lists. */
+  extra?: string[];
+  summary?(form: FormData): string;
+}
+
+/** The form of a card with nothing set: every default. */
+export const BASE_FORM = toForm({});
+
+/** The fields of a schema, with grid rows opened up. */
+export const fieldsOf = (schema: unknown[]): Field[] =>
+  (schema as Field[]).flatMap((field) => (field.type === 'grid' ? fieldsOf(field.schema ?? []) : [field]));
+
+/** A value as its field shows it: an option's label, a number with its unit, on or off. */
+export function describe(field: Field | undefined, value: unknown): string {
+  const selector = field?.selector ?? {};
+  if ('boolean' in selector) return value ? 'on' : 'off';
+  const option = selector.select?.options.find((o) => o.value === value);
+  if (option) return option.label;
+  const unit = selector.number?.unit_of_measurement;
+  return unit ? `${value} ${unit}` : String(value ?? '');
+}
+
+const label = (schema: unknown[], name: string, form: FormData) => describe(fieldsOf(schema).find((f) => f.name === name), form[name]);
+const menuHidden = (f: FormData) => f.show_presets_menu === false;
+
+const VALUE_ORDER: Record<string, string> = {
+  above: 'value over name',
+  below: 'name over value',
+  left: 'value left of name',
+  right: 'value right of name',
+};
+const COLOUR_ON: Record<string, string> = {
+  value: 'colour on the value',
+  name: 'colour on the name',
+  both: 'colour on both',
+  dot: 'colour dot',
+  line: 'colour line',
+  bar_bottom: 'colour bar',
+};
+const axis = (f: FormData, x: 'x' | 'y') =>
+  f[`${x}_axis_show`] === false
+    ? 'hidden'
+    : `${f[`${x}_axis_label_size`]} px, ${f[`${x}_axis_grid`] === 'none' ? 'no grid' : `${String(f[`${x}_axis_grid`])} grid`}` +
+      (x === 'y' && f.y_axis_units ? ', units' : '') +
+      (x === 'y' && f.y_axis_zero ? ', from zero' : '');
+
+export const GROUPS: Group[] = [
+  { tab: 'chart', id: 'chart-type', title: 'Chart type', schema: (_f, narrow) => chartTypeSchema(narrow) },
+  {
+    tab: 'chart',
+    id: 'bars',
+    title: 'Bars',
+    fold: true,
+    schema: () => BARS_SCHEMA,
+    summary: (f) =>
+      `${f.period === 'auto' ? 'Automatic length' : `${label(BARS_SCHEMA, 'period', f)} each`} · ${f.stacked ? 'stacked' : 'side by side'}`,
+  },
+  { tab: 'chart', id: 'title', title: 'Title', schema: () => TITLE_SCHEMA },
+
+  { tab: 'time', id: 'start', title: 'Starting window', schema: (f) => startSchema(f) },
+  { tab: 'time', id: 'toolbar', title: 'Toolbar', schema: () => LAYOUT_SCHEMA },
+  { tab: 'time', id: 'drag', title: 'Dragging', schema: () => DRAG_SCHEMA },
+  {
+    tab: 'time',
+    id: 'toolbar-buttons',
+    title: 'Quick ranges',
+    fold: true,
+    schema: () => [{ name: 'show_quick_ranges', selector: { boolean: {} } }],
+    extra: ['quick_ranges', 'unused_quick_ranges'],
+    summary: (f) => (menuHidden(f) ? 'Hidden with the Presets menu' : f.show_quick_ranges === false ? 'Off' : tidyRangeItems(f.quick_ranges).join(' · ') || 'None'),
+  },
+  {
+    tab: 'time',
+    id: 'menu-entries',
+    title: 'Menu entries',
+    fold: true,
+    schema: () => [],
+    extra: ['presets', 'unused_presets'],
+    summary: (f) => {
+      if (menuHidden(f)) return 'Hidden with the Presets menu';
+      const items = tidyMenuItems(f.presets).map(rangeLabel);
+      return items.length ? items.slice(0, 3).join(' · ') + (items.length > 3 ? ` +${items.length - 3}` : '') : 'None';
+    },
+  },
+
+  {
+    tab: 'style',
+    id: 'values',
+    title: 'Values row',
+    fold: true,
+    schema: valuesSchema,
+    summary: (f) =>
+      [
+        label(valuesSchema(f, false), 'values_placement', f),
+        f.show_names === false ? 'no names' : VALUE_ORDER[String(f.value_position)],
+        COLOUR_ON[String(f.values_color)],
+        ...(f.values_align === 'left' ? [] : [label(valuesSchema(f, false), 'values_align', f).toLowerCase()]),
+        `${f.value_size}/${f.name_size} px`,
+      ].join(' · '),
+  },
+  {
+    tab: 'style',
+    id: 'space',
+    title: 'Height and spacing',
+    fold: true,
+    schema: () => SPACE_SCHEMA,
+    summary: (f) =>
+      `${f.height} px · ` +
+      (f.y_padding_top === f.y_padding_bottom ? `${f.y_padding_top} % top and bottom` : `${f.y_padding_top} % top, ${f.y_padding_bottom} % bottom`) +
+      (f.x_padding_left || f.x_padding_right ? ` · ${f.x_padding_left} % before, ${f.x_padding_right} % after` : ''),
+  },
+  {
+    tab: 'style',
+    id: 'chart',
+    title: 'Lines and tooltip',
+    fold: true,
+    schema: () => CHART_SCHEMA,
+    summary: (f) =>
+      `${f.line_width} px · faded ${f.faded_opacity} % · ${f.show_now_line ? 'now line' : 'no now line'} · ${f.tooltip ? 'tooltip' : 'no tooltip'}` +
+      (f.fade_rescale ? ' · rescales' : ''),
+  },
+  {
+    tab: 'style',
+    id: 'axes',
+    title: 'Axes',
+    fold: true,
+    schema: () => [...X_AXIS_SCHEMA, ...Y_AXIS_SCHEMA],
+    summary: (f) => `Time: ${axis(f, 'x')} · Values: ${axis(f, 'y')}`,
+  },
+  {
+    tab: 'style',
+    id: 'timeline',
+    title: 'Timeline strips',
+    fold: true,
+    schema: () => TIMELINE_SCHEMA,
+    summary: (f) =>
+      `${f.timeline_row_height} px · ` +
+      (f.timeline_names && f.timeline_labels ? 'names and states' : f.timeline_names ? 'names' : f.timeline_labels ? 'states' : 'plain strips'),
+  },
+
+  { tab: 'data', id: 'statistic', title: 'Long windows', schema: () => STATISTIC_SCHEMA },
+  {
+    tab: 'data',
+    id: 'data',
+    title: 'Data source',
+    fold: true,
+    schema: (f) => dataSchema(f),
+    summary: (f) =>
+      f.data_source === 'history'
+        ? `Raw history · attributes ≤ ${f.raw_max_hours} h`
+        : `${f.data_source === 'auto' ? `Automatic · raw ≤ ${f.raw_max_hours} h` : 'Statistics'} · 5-min ≤ ${f.five_minute_max_days} d · hourly ≤ ${f.hourly_max_days} d`,
+  },
+  {
+    tab: 'data',
+    id: 'performance',
+    title: 'Performance',
+    fold: true,
+    schema: () => PERFORMANCE_SCHEMA,
+    summary: (f) => `${f.lightweight ? 'Lightweight' : 'Full redraws'} · ${f.animation ? 'animation' : 'no animation'}`,
+  },
+  {
+    tab: 'data',
+    id: 'csv',
+    title: 'CSV export',
+    fold: true,
+    schema: () => CSV_SCHEMA,
+    summary: (f) =>
+      `${label(CSV_SCHEMA, 'csv_separator', f).replace(/ \(.*/, '')} · ${label(CSV_SCHEMA, 'csv_decimal', f).replace(/ \(.*/, '').toLowerCase()} · ` +
+      (f.csv_fill === 'blank' ? 'blank cells' : 'last value repeated'),
+  },
+];
+
+/** The saved keys each group edits, read from its fields at the defaults. */
+export const groupKeys = (group: Group): string[] => [...fieldsOf(group.schema(BASE_FORM, false)).map((f) => f.name), ...(group.extra ?? [])];
+
+export interface Hit {
+  field: Field;
+  group?: Group;
+  /** For a field on each entity's page: the folded section that holds it, if any. */
+  entity?: { section?: EntitySection };
+}
+
+const ENTITY_PARTS = entityParts();
+
+/** Settings whose label, helper text, key or option labels hold every word typed; at most 12. */
+export function findSettings(query: string, form: FormData, narrow: boolean): Hit[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (field: Field, helper?: string) => {
+    const text = [LABELS[field.name], helper, field.name, ...(field.selector?.select?.options ?? []).map((o) => o.label)].join(' ').toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+  const hits: Hit[] = [];
+  for (const group of GROUPS) {
+    for (const field of fieldsOf(group.schema(form, narrow))) if (matches(field, HELPERS[field.name])) hits.push({ field, group });
+  }
+  const onEntity = (field: Field) => matches(field, ENTITY_HELPERS[field.name] ?? HELPERS[field.name]);
+  for (const field of fieldsOf(ENTITY_PARTS.open)) if (onEntity(field)) hits.push({ field, entity: {} });
+  for (const section of ENTITY_PARTS.sections) {
+    for (const field of fieldsOf(section.schema)) if (onEntity(field)) hits.push({ field, entity: { section } });
+  }
+  return hits.slice(0, 12);
+}
+
+// shortcut: kept for test/editor.test.ts, which lists the old schemas; drop when the tests move to GROUPS.
+export const VALUES_SCHEMA = valuesSchema(BASE_FORM, false);
+export const DATA_SCHEMA = dataSchema(BASE_FORM);

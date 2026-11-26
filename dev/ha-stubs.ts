@@ -1,6 +1,7 @@
-// Stand-ins for Home Assistant's ha-form and entity picker on the test page,
-// so the visual editor can be clicked through. Plain inputs, each marked with
-// data-field="<name>"; the real elements look and behave like Home Assistant.
+// Stand-ins for Home Assistant's ha-form and entity picker on the test page, drawn the way
+// Home Assistant draws them (filled fields with the label inside, switch rows, sliders with
+// a number box, 24 px between fields), so editor pictures look like the real editor.
+// Same behaviour as dev/ha-stubs.ts: inputs carry data-field="<name>".
 
 type Schema = {
   name: string;
@@ -8,7 +9,7 @@ type Schema = {
   schema?: Schema[];
   selector?: Record<string, Record<string, unknown>>;
 };
-type Option = string | { value: string; label: string };
+type Option = string | { value: string; label: string; image?: string | { src: string; src_dark?: string } };
 
 const hex = (rgb: unknown) =>
   Array.isArray(rgb) ? `#${rgb.map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : '#000000';
@@ -16,20 +17,80 @@ const rgb = (value: string) => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 
 const optionValue = (o: Option) => (typeof o === 'string' ? o : o.value);
 const optionLabel = (o: Option) => (typeof o === 'string' ? o : o.label);
 
+const FORM_CSS = `
+:host { display: block; font-family: inherit; }
+.root > *:not(:last-child) { margin-bottom: 24px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 24px 8px; }
+.field { position: relative; display: block; }
+.box { position: relative; display: flex; align-items: center; min-height: 56px; box-sizing: border-box;
+  background: rgba(var(--rgb-primary-text-color), 0.05); border-radius: 4px 4px 0 0;
+  border-bottom: 1px solid rgba(var(--rgb-primary-text-color), 0.42); padding: 18px 12px 0 16px; }
+.box .lab { position: absolute; left: 16px; top: 7px; font-size: 12px; color: var(--secondary-text-color);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; right: 12px; }
+.box input, .box select { all: unset; flex: 1; min-width: 0; font-size: 16px; height: 30px; color: var(--primary-text-color); }
+.box select { appearance: none; cursor: pointer; }
+.box.select::after { content: ''; border: 5px solid transparent; border-top-color: var(--secondary-text-color); margin: 4px 0 0 8px; }
+.box .unit { font-size: 16px; color: var(--secondary-text-color); margin-left: 4px; }
+.box input[type=color] { width: 40px; flex: 0 0 40px; height: 22px; border-radius: 4px; cursor: pointer; }
+.box input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.box input[type=color]::-webkit-color-swatch { border: none; border-radius: 4px; }
+.help { display: block; font-size: 12px; line-height: 16px; color: var(--secondary-text-color); padding: 4px 16px 0; }
+.bool { display: flex; align-items: center; gap: 16px; min-height: 40px; font-size: 14px; color: var(--primary-text-color); cursor: pointer; }
+.bool .lab { flex: 1; }
+.bool input { appearance: none; position: relative; width: 36px; height: 14px; border-radius: 7px; margin: 0 4px;
+  background: rgba(var(--rgb-primary-text-color), 0.38); cursor: pointer; flex: none; }
+.bool input::after { content: ''; position: absolute; top: -3px; left: -4px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fafafa; box-shadow: 0 1px 3px rgba(0,0,0,.4); transition: left .15s; }
+.bool input:checked { background: rgba(var(--rgb-primary-color), 0.5); }
+.bool input:checked::after { left: 20px; background: var(--primary-color); }
+.slider .lab { display: block; font-size: 14px; color: var(--primary-text-color); margin-bottom: 4px; }
+.slider .row { display: flex; align-items: center; gap: 12px; }
+.slider input[type=range] { flex: 1; accent-color: var(--primary-color); }
+.slider .box { min-height: 40px; padding: 0 8px 0 12px; width: 92px; flex: none; }
+.multi { display: flex; flex-direction: column; gap: 4px; font-size: 14px; color: var(--primary-text-color); }
+.multi .lab { font-size: 12px; color: var(--secondary-text-color); }
+.multi label { display: flex; align-items: center; gap: 8px; }
+.multi input { accent-color: var(--primary-color); width: 18px; height: 18px; }
+/* Select box mode, as ha-select-box draws it. */
+.boxes .lab { display: block; font-size: 14px; color: var(--primary-text-color); margin-bottom: 8px; }
+.boxes .grid-box { display: grid; gap: 12px; }
+.opt { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 12px;
+  border: 1px solid var(--outline-color, var(--divider-color)); cursor: pointer; overflow: hidden; min-width: 0; }
+.opt::before { content: ''; position: absolute; inset: 0; background: var(--primary-color); opacity: 0; pointer-events: none; }
+.opt.on::before { opacity: 0.2; }
+.opt .head { display: flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--primary-text-color); min-width: 0; }
+.opt .head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.opt input { appearance: none; flex: none; width: 20px; height: 20px; margin: 0; border-radius: 50%;
+  border: 2px solid var(--secondary-text-color); box-sizing: border-box; cursor: pointer; }
+.opt input:checked { border-color: var(--primary-color); background: radial-gradient(var(--primary-color) 0 4px, transparent 5px); }
+.opt input:focus-visible { outline: 2px solid var(--primary-text-color); outline-offset: 2px; }
+.opt img { display: block; margin: 0 auto; max-width: var(--ha-select-box-image-size, 96px); max-height: var(--ha-select-box-image-size, 96px); }
+`;
+
 class FakeHaForm extends HTMLElement {
-  hass?: { states: Record<string, unknown> };
+  hass?: { states: Record<string, unknown>; themes?: { darkMode?: boolean } };
   computeLabel?: (s: Schema) => string;
   computeHelper?: (s: Schema) => string | undefined;
   private fields: Schema[] = [];
   private queued = false;
+  private current: Record<string, unknown> = {};
+  // Inputs from an earlier render can still fire "change" when removed; ignore them.
+  private generation = 0;
+  private body?: HTMLElement;
 
-  // Like the real ha-form, a new field list or new data redraws the form.
   set schema(value: Schema[]) {
     this.fields = value ?? [];
     this.queue();
   }
   get schema() {
     return this.fields;
+  }
+  set data(value: Record<string, unknown>) {
+    this.current = value ?? {};
+    this.queue();
+  }
+  get data() {
+    return this.current;
   }
 
   private queue() {
@@ -40,19 +101,16 @@ class FakeHaForm extends HTMLElement {
       this.render();
     });
   }
-  private current: Record<string, unknown> = {};
-  // Inputs from an earlier render can still fire "change" when removed; ignore them.
-  private generation = 0;
-
-  set data(value: Record<string, unknown>) {
-    this.current = value ?? {};
-    this.queue();
-  }
-  get data() {
-    return this.current;
-  }
 
   connectedCallback() {
+    if (!this.shadowRoot) {
+      const root = this.attachShadow({ mode: 'open' });
+      const style = document.createElement('style');
+      style.textContent = FORM_CSS;
+      this.body = document.createElement('div');
+      this.body.className = 'root';
+      root.append(style, this.body);
+    }
     this.render();
   }
 
@@ -63,9 +121,9 @@ class FakeHaForm extends HTMLElement {
   }
 
   private render() {
-    if (!this.isConnected) return;
+    if (!this.isConnected || !this.body) return;
     this.generation++;
-    this.replaceChildren(...this.fields.map((s) => this.field(s)));
+    this.body.replaceChildren(...this.fields.map((s) => this.field(s)));
   }
 
   private field(s: Schema): HTMLElement {
@@ -73,30 +131,93 @@ class FakeHaForm extends HTMLElement {
     const emit = (name: string, value: unknown) => this.emit(name, value, gen);
     if (s.type === 'grid') {
       const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:8px';
+      row.className = 'grid';
       row.append(...(s.schema ?? []).map((c) => this.field(c)));
       return row;
     }
-    const wrap = document.createElement('label');
-    wrap.style.cssText = 'display:flex;flex-direction:column;flex:1;font-size:12px;margin:4px 0;gap:2px';
-    wrap.append(document.createTextNode(this.computeLabel?.(s) ?? s.name));
+    const label = this.computeLabel?.(s) ?? s.name;
     const selector = s.selector ?? {};
     const value = this.current[s.name];
+    const wrap = document.createElement('div');
+    wrap.className = 'field';
+    const lab = document.createElement('span');
+    lab.className = 'lab';
+    lab.textContent = label;
     let input: HTMLElement;
+    const number = selector.number as { mode?: string; unit_of_measurement?: string; min?: number; max?: number; step?: number } | undefined;
     if ('boolean' in selector) {
+      const row = document.createElement('label');
+      row.className = 'bool';
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = Boolean(value);
       box.onchange = () => emit(s.name, box.checked);
+      row.append(lab, box);
+      wrap.append(row);
       input = box;
-    } else if ('number' in selector) {
-      const box = document.createElement('input');
-      box.type = 'number';
-      box.value = value === undefined || value === null ? '' : String(value);
-      box.onchange = () => emit(s.name, box.value === '' ? undefined : Number(box.value));
-      input = box;
+    } else if (number?.mode === 'slider') {
+      wrap.classList.add('slider');
+      const row = document.createElement('div');
+      row.className = 'row';
+      const range = document.createElement('input');
+      range.type = 'range';
+      Object.assign(range, { min: String(number.min ?? 0), max: String(number.max ?? 100), step: String(number.step ?? 1) });
+      range.value = value === undefined || value === null ? String(number.min ?? 0) : String(value);
+      const box = document.createElement('div');
+      box.className = 'box';
+      const text = document.createElement('input');
+      text.value = value === undefined || value === null ? '' : String(value);
+      const unit = document.createElement('span');
+      unit.className = 'unit';
+      unit.textContent = number.unit_of_measurement ?? '';
+      box.append(text, unit);
+      range.oninput = () => (text.value = range.value);
+      range.onchange = () => emit(s.name, Number(range.value));
+      text.onchange = () => emit(s.name, text.value === '' ? undefined : Number(text.value));
+      row.append(range, box);
+      wrap.append(lab, row);
+      input = range;
+    } else if ('select' in selector && selector.select.mode === 'box') {
+      // Columns: min(box_max_columns, options), default 3; the selected box gets a primary overlay, as in Home Assistant.
+      const options = (selector.select.options as Option[]) ?? [];
+      const columns = Math.min(Number(selector.select.box_max_columns ?? 3), options.length);
+      const grid = document.createElement('div');
+      grid.className = 'grid-box';
+      grid.setAttribute('role', 'radiogroup');
+      grid.setAttribute('aria-label', label);
+      grid.style.gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
+      const group = `box-${Math.random().toString(36).slice(2)}`;
+      for (const option of options) {
+        const item = document.createElement('label');
+        const on = optionValue(option) === value;
+        item.className = `opt${on ? ' on' : ''}`;
+        const head = document.createElement('div');
+        head.className = 'head';
+        const radio = document.createElement('input');
+        radio.type = 'radio';
+        radio.name = group;
+        radio.checked = on;
+        radio.onchange = () => emit(s.name, optionValue(option));
+        const text = document.createElement('span');
+        text.textContent = optionLabel(option);
+        head.append(radio, text);
+        item.append(head);
+        const image = typeof option === 'string' ? undefined : option.image;
+        if (image) {
+          const img = document.createElement('img');
+          img.alt = '';
+          img.src = typeof image === 'string' ? image : (this.hass?.themes?.darkMode && image.src_dark) || image.src;
+          item.append(img);
+        }
+        grid.append(item);
+      }
+      wrap.classList.add('boxes');
+      wrap.append(lab, grid);
+      input = grid;
     } else if ('select' in selector && selector.select.multiple) {
       const list = document.createElement('div');
+      list.className = 'multi';
+      list.append(lab);
       const chosen = new Set((value as string[] | undefined) ?? []);
       for (const option of (selector.select.options as Option[]) ?? []) {
         const item = document.createElement('label');
@@ -109,51 +230,63 @@ class FakeHaForm extends HTMLElement {
           else chosen.delete(box.value);
           emit(s.name, [...chosen]);
         };
-        item.append(box, document.createTextNode(` ${optionLabel(option)} `));
+        item.append(box, document.createTextNode(optionLabel(option)));
         list.append(item);
       }
-      input = list;
-    } else if ('select' in selector) {
-      const box = document.createElement('select');
-      const options = (selector.select.options as Option[]) ?? [];
-      for (const option of options) box.add(new Option(optionLabel(option), optionValue(option)));
-      if (value !== undefined && !options.some((o) => optionValue(o) === value)) box.add(new Option(String(value), String(value)));
-      box.value = String(value ?? '');
-      box.onchange = () => emit(s.name, box.value);
-      input = box;
-    } else if ('color_rgb' in selector) {
-      const box = document.createElement('input');
-      box.type = 'color';
-      box.value = hex(value);
-      box.onchange = () => emit(s.name, rgb(box.value));
-      input = box;
-    } else if ('entity' in selector) {
-      const box = document.createElement('input');
-      const list = document.createElement('datalist');
-      list.id = `entities-${Math.random().toString(36).slice(2)}`;
-      for (const id of Object.keys(this.hass?.states ?? {})) list.append(new Option(id, id));
-      box.setAttribute('list', list.id);
-      box.placeholder = 'Search entities';
-      // Several entities, as Home Assistant's picker allows with multiple: here a comma-separated list.
-      const multiple = Boolean((selector.entity as { multiple?: boolean } | null)?.multiple);
-      box.value = multiple ? (Array.isArray(value) ? value.join(', ') : '') : String(value ?? '');
-      box.onchange = () =>
-        emit(s.name, multiple ? box.value.split(',').map((id) => id.trim()).filter(Boolean) : box.value);
       wrap.append(list);
-      input = box;
+      input = list;
     } else {
-      const box = document.createElement('input');
-      box.value = String(value ?? '');
-      box.onchange = () => emit(s.name, box.value);
-      input = box;
+      const box = document.createElement('div');
+      box.className = 'box';
+      box.append(lab);
+      if ('select' in selector) {
+        box.classList.add('select');
+        const sel = document.createElement('select');
+        const options = (selector.select.options as Option[]) ?? [];
+        for (const option of options) sel.add(new Option(optionLabel(option), optionValue(option)));
+        if (value !== undefined && !options.some((o) => optionValue(o) === value)) sel.add(new Option(String(value), String(value)));
+        sel.value = String(value ?? '');
+        sel.onchange = () => emit(s.name, sel.value);
+        input = sel;
+      } else if ('color_rgb' in selector) {
+        const col = document.createElement('input');
+        col.type = 'color';
+        col.value = hex(value);
+        col.onchange = () => emit(s.name, rgb(col.value));
+        input = col;
+      } else if ('entity' in selector) {
+        const ent = document.createElement('input');
+        const list = document.createElement('datalist');
+        list.id = `entities-${Math.random().toString(36).slice(2)}`;
+        for (const id of Object.keys(this.hass?.states ?? {})) list.append(new Option(id, id));
+        ent.setAttribute('list', list.id);
+        const multiple = Boolean((selector.entity as { multiple?: boolean } | null)?.multiple);
+        ent.value = multiple ? (Array.isArray(value) ? value.join(', ') : '') : String(value ?? '');
+        ent.onchange = () => emit(s.name, multiple ? ent.value.split(',').map((id) => id.trim()).filter(Boolean) : ent.value);
+        box.append(list);
+        input = ent;
+      } else {
+        const text = document.createElement('input');
+        if (number) text.type = 'number';
+        text.value = value === undefined || value === null ? '' : String(value);
+        text.onchange = () => emit(s.name, text.value === '' ? undefined : number ? Number(text.value) : text.value);
+        input = text;
+      }
+      box.append(input);
+      if (number?.unit_of_measurement) {
+        const unit = document.createElement('span');
+        unit.className = 'unit';
+        unit.textContent = number.unit_of_measurement;
+        box.append(unit);
+      }
+      wrap.append(box);
     }
     input.dataset.field = s.name;
-    wrap.append(input);
     const help = this.computeHelper?.(s);
     if (help) {
       const small = document.createElement('small');
+      small.className = 'help';
       small.dataset.helper = s.name;
-      small.style.color = 'var(--secondary-text-color)';
       small.textContent = help;
       wrap.append(small);
     }

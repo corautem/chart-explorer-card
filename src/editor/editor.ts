@@ -1,7 +1,7 @@
 import { LitElement, css, html, nothing, svg } from 'lit';
 import type { AttributeSourceInput, CardConfigInput, EntityConfigInput } from '../config';
 import type { HomeAssistant } from '../ha-types';
-import { seriesColor, toRgb } from '../chart/theme';
+import { readTheme, readableColor, seriesColor, toRgb } from '../chart/theme';
 import { isMissingState, stateColor, type StateColorContext } from '../chart/states';
 import { isStateKind, kindSettled, rowKind } from '../rows';
 import { automaticValueKey, hasKnownTimeKey, isListValue, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
@@ -9,27 +9,23 @@ import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
 import {
   ADD_ENTITY_SCHEMA,
-  BARS_SCHEMA,
-  CHART_SCHEMA,
-  CSV_SCHEMA,
-  DATA_SCHEMA,
+  BASE_FORM,
   ENTITY_HELPERS,
+  GROUPS,
   HELPERS,
   LABELS,
-  LAYOUT_SCHEMA,
-  PERFORMANCE_SCHEMA,
-  STATISTIC_SCHEMA,
-  TIMELINE_SCHEMA,
-  VALUES_SCHEMA,
-  SPACE_SCHEMA,
+  TOOLBAR_POSITION_SCHEMA,
   X_AXIS_SCHEMA,
   Y_AXIS_SCHEMA,
+  describe,
   entityFromForm,
   entityId,
-  entitySchema,
+  entityParts,
   entityToForm,
+  fieldsOf,
+  findSettings,
   fromForm,
-  generalSchema,
+  groupKeys,
   pickedColor,
   rangeLabel,
   stateColorSchema,
@@ -37,8 +33,11 @@ import {
   tidyRangeItems,
   toForm,
   type EntityItem,
+  type Field,
   type FormData,
+  type Group,
   type ListSource,
+  type TabId,
   attributeValues,
   attributeValuesSchema,
   valueFieldLabel,
@@ -46,15 +45,8 @@ import {
   valuesToForm,
 } from './schema';
 
-type Tab = 'entities' | 'general' | 'visual' | 'advanced';
 type RangeListKey = 'quick_ranges' | 'presets';
-
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'entities', label: 'Entities' },
-  { id: 'general', label: 'General' },
-  { id: 'visual', label: 'Visual' },
-  { id: 'advanced', label: 'Advanced' },
-];
+type Glyph = 'line' | 'bar' | 'timeline' | 'band' | 'values';
 
 const UNITS: [string, string][] = [
   ['m', 'minutes'],
@@ -67,26 +59,80 @@ const UNITS: [string, string][] = [
 
 // Material Design Icons paths (Apache-2.0).
 const ICONS = {
-  pencil:
-    'M20.71,7.04C21.1,6.65 21.1,6 20.71,5.63L18.37,3.29C18,2.9 17.35,2.9 16.96,3.29L15.12,5.12L18.87,8.87M3,17.25V21H6.75L17.81,9.93L14.06,6.18L3,17.25Z',
+  chart: 'M16,11.78L20.24,4.45L21.97,5.45L16.74,14.5L10.23,10.75L5.46,19H22V21H2V3H4V17.54L9.5,8L16,11.78Z',
+  time: 'M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z',
+  style:
+    'M12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2C17.5,2 22,6 22,11A6,6 0 0,1 16,17H14.2C13.9,17 13.7,17.2 13.7,17.5C13.7,17.6 13.8,17.7 13.8,17.8C14.2,18.3 14.4,18.9 14.4,19.5C14.5,20.9 13.4,22 12,22M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C12.3,20 12.5,19.8 12.5,19.5C12.5,19.3 12.4,19.2 12.4,19.1C12,18.6 11.8,18.1 11.8,17.5C11.8,16.1 12.9,15 14.3,15H16A4,4 0 0,0 20,11C20,7.1 16.4,4 12,4M6.5,10C7.3,10 8,10.7 8,11.5C8,12.3 7.3,13 6.5,13C5.7,13 5,12.3 5,11.5C5,10.7 5.7,10 6.5,10M9.5,6C10.3,6 11,6.7 11,7.5C11,8.3 10.3,9 9.5,9C8.7,9 8,8.3 8,7.5C8,6.7 8.7,6 9.5,6M14.5,6C15.3,6 16,6.7 16,7.5C16,8.3 15.3,9 14.5,9C13.7,9 13,8.3 13,7.5C13,6.7 13.7,6 14.5,6M17.5,10C18.3,10 19,10.7 19,11.5C19,12.3 18.3,13 17.5,13C16.7,13 16,12.3 16,11.5C16,10.7 16.7,10 17.5,10Z',
+  data: 'M12,3C7.58,3 4,4.79 4,7V17C4,19.21 7.59,21 12,21C16.41,21 20,19.21 20,17V7C20,4.79 16.42,3 12,3M18,17C18,17.5 15.87,19 12,19C8.13,19 6,17.5 6,17V14.77C7.61,15.55 9.72,16 12,16C14.28,16 16.39,15.55 18,14.77V17M18,12.45C16.7,13.4 14.42,14 12,14C9.58,14 7.3,13.4 6,12.45V9.64C7.47,10.47 9.61,11 12,11C14.39,11 16.53,10.47 18,9.64V12.45M12,9C8.13,9 6,7.5 6,7C6,6.5 8.13,5 12,5C15.87,5 18,6.5 18,7C18,7.5 15.87,9 12,9Z',
+  magnify:
+    'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
   delete: 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z',
   back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   drag: 'M3,15H21V13H3V15M3,19H21V17H3V19M3,11H21V9H3V11M3,5V7H21V5H3Z',
   expand: 'M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z',
-  collapse: 'M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z',
+  left: 'M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z',
+  right: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
+  download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
+  menuDown: 'M7,10L12,15L17,10H7Z',
   check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
   close:
     'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',
+  // Kinds of row: a line, bars, a timeline strip, a band behind a line, a value only.
+  line: 'M3.5,18.49L9.5,12.48L13.5,16.48L22,6.92L20.59,5.51L13.5,13.48L9.5,9.48L2,16.99L3.5,18.49Z',
+  bar: 'M22,21H2V3H4V19H6V10H10V19H12V6H16V19H18V14H22V21Z',
+  timeline: 'M2,9H8V15H2V9M9.5,9H17V15H9.5V9M18.5,9H22V15H18.5V9Z',
+  band: 'M7,3H15V21H7V3Z',
+  values:
+    'M4,17V9H2V7H6V17H4M22,15C22,16.11 21.1,17 20,17H16V15H20V13H18V11H20V9H16V7H20A2,2 0 0,1 22,9V10.5A1.5,1.5 0 0,1 20.5,12A1.5,1.5 0 0,1 22,13.5V15M14,15V17H8V13C8,11.89 8.9,11 10,11H12V9H8V7H12A2,2 0 0,1 14,9V11C14,12.11 13.1,13 12,13H10V15H14Z',
 };
 
 const icon = (name: keyof typeof ICONS) =>
   svg`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${ICONS[name]}></path></svg>`;
+
+/** A row's kind as a glyph; a band is a shaded block with a line across it. */
+const glyph = (kind: Glyph, color: string) =>
+  kind === 'band'
+    ? svg`<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${color}"><path d=${ICONS.band} opacity="0.35"></path><path d=${ICONS.line}></path></svg>`
+    : svg`<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${color}"><path d=${ICONS[kind]}></path></svg>`;
+
+const TABS: { id: TabId; label: string; icon: keyof typeof ICONS }[] = [
+  { id: 'chart', label: 'Chart', icon: 'chart' },
+  { id: 'time', label: 'Time', icon: 'time' },
+  { id: 'style', label: 'Style', icon: 'style' },
+  { id: 'data', label: 'Data', icon: 'data' },
+];
+
+const GROUP_KEYS = new Map(GROUPS.map((group) => [group.id, groupKeys(group)]));
 
 /** Grey shown in the picker for a state the card draws striped. */
 const STRIPED_SWATCH = '#9e9e9e';
 
 /** The colour the picker shows: the state's colour, or grey for one drawn striped. */
 const shownColor = (state: string, context: StateColorContext) => stateColor(state, context) ?? STRIPED_SWATCH;
+
+/** One line of an entity section, from the entity's form data. */
+function sectionSummary(id: string, d: FormData): string {
+  switch (id) {
+    case 'e-line':
+      return `${describe({ name: 'curve', selector: { select: { options: [{ value: 'smooth', label: 'Smooth' }, { value: 'straight', label: 'Straight' }, { value: 'step', label: 'Steps' }] } } }, d.curve)} · ${d.line_style === 'auto' ? 'Automatic' : String(d.line_style)} · ${d.width} px · ${d.fill ? 'fill' : 'no fill'}`;
+    case 'e-show': {
+      const where = d.show_in_chart && d.show_in_header ? 'Chart and values row' : d.show_in_chart ? 'Chart only' : d.show_in_header ? 'Values row only' : 'Hidden';
+      return `${where} · name ${d.show_name ? 'shown' : 'hidden'}`;
+    }
+    case 'e-number':
+      return (
+        `${d.show_unit ? 'Unit shown' : 'No unit'} · ${d.unit ? String(d.unit) : 'entity unit'} and ${typeof d.decimals === 'number' ? `${d.decimals} decimals` : 'precision'}` +
+        (typeof d.multiply === 'number' && d.multiply !== 1 ? ` · × ${d.multiply}` : '')
+      );
+    default:
+      return [
+        d.y_axis === 'auto' ? 'By unit' : `${String(d.y_axis)} scale`,
+        d.statistic === 'auto' ? 'same as the card' : String(d.statistic),
+        d.time_shift ? `shifted ${String(d.time_shift)}` : 'no shift',
+        ...((d.divide_by as unknown[]).length ? ['ratio'] : []),
+      ].join(' · ');
+  }
+}
 
 interface CardHelpers {
   createCardElement(config: Record<string, unknown>): Promise<HTMLElement>;
@@ -132,13 +178,20 @@ export class ChartExplorerCardEditor extends LitElement {
   declare hass?: HomeAssistant;
   private _config?: CardConfigInput;
   private _form: FormData = {};
-  private _tab: Tab = 'entities';
+  private _tab: TabId = 'chart';
   private _editing?: number;
   private _ready = false;
   private _drag?: Drag;
   private _focusHandle?: number;
-  /** Which foldable groups are open; all start folded. */
-  private readonly _open = new Set<string>(['attribute-values']);  // The values to draw from a list start open: they are what the list is chosen for.
+  private _focusTab = false;
+  /** Editor narrower than 400px: two columns of picture boxes. */
+  private _narrow = false;
+  private _resize?: ResizeObserver;
+  private _query = '';
+  /** Keys the saved config writes, the same call that saves, so counts match the YAML. */
+  private _changedKeys = new Set<string>();
+  /** Which foldable groups are open. Values to draw start open, as the list is chosen for them; Bars too. */
+  private readonly _open = new Set<string>(['attribute-values', 'bars']);
   /** States each entity had in the last 30 days, and states typed in, for the state colours. */
   private readonly _seenStates = new Map<string, string[]>();
   private readonly _addedStates = new Map<string, string[]>();
@@ -159,12 +212,29 @@ export class ChartExplorerCardEditor extends LitElement {
         this.requestUpdate();
       });
     }
+    this._resize ??= new ResizeObserver(([entry]) => {
+      const narrow = entry.contentRect.width < 400;
+      if (narrow !== this._narrow) {
+        this._narrow = narrow;
+        this.requestUpdate();
+      }
+    });
+    this._resize.observe(this);
+  }
+
+  override disconnectedCallback(): void {
+    super.disconnectedCallback();
+    this._resize?.disconnect();
   }
 
   protected override updated(): void {
     if (this._focusHandle !== undefined) {
       this.renderRoot.querySelectorAll<HTMLElement>('.entities .handle')[this._focusHandle]?.focus();
       this._focusHandle = undefined;
+    }
+    if (this._focusTab) {
+      this.renderRoot.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
+      this._focusTab = false;
     }
   }
 
@@ -192,9 +262,32 @@ export class ChartExplorerCardEditor extends LitElement {
     this.requestUpdate();
   }
 
+  private _changed(keys: string[] = []): string[] {
+    return keys.filter((key) => this._changedKeys.has(key));
+  }
+
+  /** Puts a group's keys back to the defaults; fromForm then leaves them out. */
+  private _reset(keys: string[]): void {
+    const next = { ...this._form };
+    for (const key of keys) next[key] = structuredClone(BASE_FORM[key]);
+    this._form = next;
+    this._commit();
+  }
+
+  private _patch(values: FormData): void {
+    this._form = { ...this._form, ...values };
+    this._commit();
+  }
+
   private _label = (schema: { name: string }) => LABELS[schema.name] ?? schema.name;
-  private _helper = (schema: { name: string }) => HELPERS[schema.name];
-  private _entityHelper = (schema: { name: string }) => ENTITY_HELPERS[schema.name] ?? HELPERS[schema.name];
+
+  /** The helper text, led by the default when the saved config sets another value. */
+  private _helper = (schema: Field) => {
+    const help = HELPERS[schema.name];
+    const base = BASE_FORM[schema.name];
+    if (!this._changedKeys.has(schema.name) || base === undefined) return help;
+    return `Default: ${describe(schema, base)}.${help ? ` ${help}` : ''}`;
+  };
 
   private _onSettings = (event: CustomEvent<{ value: FormData }>): void => {
     event.stopPropagation();
@@ -222,10 +315,21 @@ export class ChartExplorerCardEditor extends LitElement {
     ></ha-form>`;
   }
 
-  private _select(tab: Tab): void {
+  private _select(tab: TabId): void {
     this._tab = tab;
     this._editing = undefined;
     this.requestUpdate();
+  }
+
+  /** Left, Right, Home and End move between the tabs (roving tabindex). */
+  private _tabKey(event: KeyboardEvent, index: number): void {
+    const n = TABS.length;
+    const keys: Record<string, number> = { ArrowRight: (index + 1) % n, ArrowLeft: (index + n - 1) % n, Home: 0, End: n - 1 };
+    const to = keys[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    this._focusTab = true;
+    this._select(TABS[to].id);
   }
 
   protected override render() {
@@ -234,84 +338,218 @@ export class ChartExplorerCardEditor extends LitElement {
     if (!customElements.get('ha-form')) {
       return html`<div class="note">This editor needs Home Assistant's form elements. Use the code editor instead.</div>`;
     }
+    this._changedKeys = new Set(Object.keys(fromForm(this._form, this._config, this._entities)));
+    const searching = this._query.trim().length >= 2;
     return html`
-      <div class="tabs" role="tablist">
-        ${TABS.map(
-          (tab) => html`<button
-            role="tab"
-            class=${this._tab === tab.id ? 'active' : ''}
-            aria-selected=${this._tab === tab.id ? 'true' : 'false'}
-            @click=${() => this._select(tab.id)}
-          >
-            ${tab.label}
-          </button>`,
-        )}
+      <div class="search" role="search">
+        ${icon('magnify')}
+        <input
+          type="search"
+          placeholder="Find a setting"
+          aria-label="Find a setting"
+          .value=${this._query}
+          @input=${(event: Event) => {
+            this._query = (event.target as HTMLInputElement).value;
+            this.requestUpdate();
+          }}
+          @keydown=${(event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || !this._query) return;
+            event.stopPropagation();
+            this._query = '';
+            this.requestUpdate();
+          }}
+        />
       </div>
-      <div class="panel" role="tabpanel">${this._renderTab()}</div>
+      <div class="tabs" role="tablist" aria-label="Settings">
+        ${TABS.map((tab, index) => {
+          const selected = this._tab === tab.id && !searching;
+          const count = GROUPS.filter((g) => g.tab === tab.id).reduce((sum, g) => sum + this._changed(GROUP_KEYS.get(g.id)).length, 0);
+          return html`<button
+            role="tab"
+            id="tab-${tab.id}"
+            aria-selected=${selected ? 'true' : 'false'}
+            aria-controls="panel"
+            tabindex=${this._tab === tab.id ? '0' : '-1'}
+            @click=${() => {
+              this._query = '';
+              this._select(tab.id);
+            }}
+            @keydown=${(event: KeyboardEvent) => this._tabKey(event, index)}
+          >
+            ${icon(tab.icon)}<span>${tab.label}</span>${count
+              ? html`<span class="tab-count" aria-label="${count} changed">${count}</span>`
+              : nothing}
+          </button>`;
+        })}
+      </div>
+      <div class="panel" id="panel" role="tabpanel" aria-labelledby="tab-${this._tab}">
+        ${searching ? this._renderSearch() : this._renderTab()}
+      </div>
     `;
   }
 
   private _renderTab() {
-    switch (this._tab) {
-      case 'entities':
-        return this._editing === undefined ? this._renderEntityList() : this._renderEntityEditor(this._editing);
-      case 'general':
-        return html`
-          ${this._settingsForm(generalSchema(this._form))}
-          ${this._form.chart_type === 'bar' || this._entities.some((item) => typeof item !== 'string' && item.type === 'bar')
-            ? this._group('bars', 'Bars', this._settingsForm(BARS_SCHEMA))
-            : nothing}
-          ${this._group('toolbar-buttons', 'Quick ranges', this._renderRangeList('quick_ranges'))}
-          ${this._group('menu-entries', 'Menu entries', this._renderRangeList('presets'))}
-          ${this._group('toolbar', 'Toolbar', this._settingsForm(LAYOUT_SCHEMA))}
-        `;
-      case 'visual':
-        return html`
-          ${this._group('values', 'Values', this._settingsForm(VALUES_SCHEMA))}
-          ${this._group('chart', 'Chart', this._settingsForm(CHART_SCHEMA))}
-          ${this._group('space', 'Height and space inside the chart', this._settingsForm(SPACE_SCHEMA))}
-          ${this._group('timeline', 'Timeline strips', this._settingsForm(TIMELINE_SCHEMA))}
-          ${this._group('x-axis', 'X-axis (time)', this._settingsForm(X_AXIS_SCHEMA))}
-          ${this._group('y-axis', 'Y-axis (values)', this._settingsForm(Y_AXIS_SCHEMA))}
-        `;
-      case 'advanced':
-        return html`
-          ${this._group('performance', 'Performance', this._settingsForm(PERFORMANCE_SCHEMA))}
-          ${this._group(
-            'data',
-            'Data',
-            html`<p class="note">
-                Raw history holds every recorded change, for as long as the recorder keeps it (10 days unless
-                changed). Statistics hold 5-minute and hourly averages for longer. The card uses raw history where it
-                still exists and fills older parts from statistics by itself.
-              </p>
-              ${this._settingsForm(DATA_SCHEMA)}`,
-          )}
-          <h3 class="single">Long windows</h3>
-          ${this._settingsForm(STATISTIC_SCHEMA)}
-          ${this._group('csv', 'CSV export', this._settingsForm(CSV_SCHEMA))}
-        `;
-    }
+    if (this._tab === 'chart' && this._editing !== undefined) return this._renderEntityEditor(this._editing);
+    return GROUPS.filter((group) => group.tab === this._tab).map(
+      (group) => html`${group.id === 'title' ? this._renderEntityList() : nothing}${this._renderGroup(group)}`,
+    );
   }
 
-  /** A group of settings that folds away; it starts folded. */
-  private _group(id: string, title: string, content: unknown) {
+  private _renderGroup(group: Group) {
+    if (group.id === 'bars' && this._form.chart_type !== 'bar' && !this._entities.some((item) => typeof item !== 'string' && item.type === 'bar')) {
+      return nothing;
+    }
+    const form = () => this._settingsForm(group.schema(this._form, this._narrow));
+    let content: unknown;
+    switch (group.id) {
+      case 'toolbar':
+        content = this._renderToolbarPicker();
+        break;
+      case 'toolbar-buttons':
+        content = html`${form()}${this._renderRangeList('quick_ranges')}`;
+        break;
+      case 'menu-entries':
+        content = this._renderRangeList('presets');
+        break;
+      case 'axes':
+        content = html`<h4>Time axis</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>Value axis</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
+        break;
+      case 'data':
+        content = html`<p class="note">
+            Raw history keeps every change, 10 days unless the recorder is set otherwise; statistics keep averages for longer.
+            The card fills older parts from statistics.
+          </p>
+          ${form()}`;
+        break;
+      default:
+        content = form();
+    }
+    if (!group.fold) return html`<div class="block" data-block=${group.id}>${content}</div>`;
+    const keys = GROUP_KEYS.get(group.id) ?? [];
+    return this._group(group.id, group.title, content, group.summary?.(this._form), this._changed(keys).length, () => this._reset(keys));
+  }
+
+  /**
+   * A group of settings that folds away: its title, a line with its current
+   * values and a count of changed settings; inside, a reset for those.
+   */
+  private _group(id: string, title: string, content: unknown, summary?: string, changed = 0, reset?: () => void) {
     const open = this._open.has(id);
     return html`
       <div class="group ${open ? 'open' : ''}" data-group=${id}>
         <button
           class="group-head"
+          id="head-${id}"
           aria-expanded=${open ? 'true' : 'false'}
+          aria-controls="body-${id}"
           @click=${() => {
             if (open) this._open.delete(id);
             else this._open.add(id);
             this.requestUpdate();
           }}
         >
-          <span>${title}</span>${icon(open ? 'collapse' : 'expand')}
+          <span class="group-text">
+            <span class="group-title">${title}</span>
+            ${summary ? html`<span class="group-summary">${summary}</span>` : nothing}
+          </span>
+          ${changed ? html`<span class="pill">${changed} changed</span>` : html`<span></span>`} ${icon('expand')}
         </button>
-        ${open ? html`<div class="group-body">${content}</div>` : nothing}
+        ${open
+          ? html`<div class="group-body" id="body-${id}" role="region" aria-labelledby="head-${id}">
+              ${changed && reset ? html`<button class="reset" @click=${reset}>Reset ${changed} to default</button>` : nothing}
+              ${content}
+            </div>`
+          : nothing}
       </div>
+    `;
+  }
+
+  // ---- Toolbar picker ----
+
+  /**
+   * Toolbar position as pictures, then the toolbar itself in the card's order,
+   * each part switching its setting. Quick ranges live in the Presets menu, so
+   * they never show as buttons here.
+   */
+  private _renderToolbarPicker() {
+    const f = this._form;
+    const off = f.toolbar_position === 'off';
+    const part = (key: string, cls: string, content: unknown, label?: string) => {
+      const shown = f[key] !== false;
+      return html`<button
+        class="part ${cls}"
+        aria-pressed=${shown ? 'true' : 'false'}
+        aria-label=${label ?? nothing}
+        title=${label ? `${label}: ${shown ? 'shown' : 'hidden'}` : nothing}
+        aria-disabled=${off ? 'true' : 'false'}
+        @click=${() => !off && this._patch({ [key]: !shown })}
+      >
+        ${content}
+      </button>`;
+    };
+    const arrows = f.show_arrows !== false;
+    return html`
+      ${this._settingsForm(TOOLBAR_POSITION_SCHEMA)}
+      <div class="mock-title">Toolbar parts</div>
+      <div class="mock ${off ? 'off' : ''}" role="group" aria-label="Toolbar parts">
+        ${part('show_arrows', 'icon-part', icon('left'), 'Previous and next arrows')}
+        ${part('show_now_button', '', 'Now', 'Now button')}
+        <button
+          class="part icon-part"
+          aria-hidden="true"
+          tabindex="-1"
+          aria-pressed=${arrows ? 'true' : 'false'}
+          @click=${() => !off && this._patch({ show_arrows: !arrows })}
+        >
+          ${icon('right')}
+        </button>
+        ${part('show_range_label', 'label', html`<span>Dates and times</span>`, 'Dates and times')}
+        ${part('show_presets_menu', 'presets', html`<span>${rangeLabel(String(f.default_range))}</span>${icon('menuDown')}`, 'Presets menu')}
+        ${part('show_download', 'icon-part', icon('download'), 'Download button')}
+      </div>
+      <div class="caption">${off ? 'Toolbar off' : 'Tap a part to show or hide it.'}</div>
+    `;
+  }
+
+  // ---- Search ----
+
+  private _goTo(group: Group): void {
+    this._query = '';
+    this._tab = group.tab;
+    this._editing = undefined;
+    if (group.fold) this._open.add(group.id);
+    this.requestUpdate();
+  }
+
+  /** An entity setting opens the first entity's page, with the section that holds it unfolded. */
+  private _goToEntity(section?: string): void {
+    this._query = '';
+    this._tab = 'chart';
+    this._editing = 0;
+    if (section) this._open.add(section);
+    this.requestUpdate();
+  }
+
+  private _renderSearch() {
+    const hits = findSettings(this._query, this._form, this._narrow);
+    const tabName = (tab: TabId) => TABS.find((t) => t.id === tab)?.label;
+    return html`
+      <div class="live" aria-live="polite">${hits.length === 1 ? '1 setting' : `${hits.length} settings`}</div>
+      ${hits.map((hit) =>
+        hit.group
+          ? html`<div class="hit">
+              <button class="crumb" @click=${() => this._goTo(hit.group as Group)}>
+                ${tabName(hit.group.tab)} › ${hit.group.title} · <code>${hit.field.name}</code>
+              </button>
+              ${this._settingsForm([hit.field])}
+            </div>`
+          : html`<div class="hit">
+              <button class="crumb" ?disabled=${!this._entities.length} @click=${() => this._goToEntity(hit.entity?.section?.id)}>
+                On each entity's page${hit.entity?.section ? ` › ${hit.entity.section.title}` : ''} · <code>${hit.field.name}</code>
+              </button>
+              <div class="pointer">${this._label(hit.field)}</div>
+            </div>`,
+      )}
     `;
   }
 
@@ -411,10 +649,9 @@ export class ChartExplorerCardEditor extends LitElement {
       <div class="range-list" data-list=${key}>
         <div class="list-help">
           ${key === 'quick_ranges'
-            ? 'Buttons at the top of the Presets menu, each a rolling window that ends now. Tap one to show or hide it.'
-            : 'Entries in the Presets menu, above Custom. Tap one to show or hide it. Next lengths run from now into the future, for forecasts.'}
-          Lengths you add appear after these in a different shade; × deletes them. A span covers the past and the future:
-          -12h+60h starts 12 hours ago and runs 60 hours (to 48 hours ahead), and today+72h starts at midnight and runs 3 days.
+            ? 'Each ends now. Tap one to show or hide it.'
+            : 'Listed in the Presets menu, above Custom…; tap one to show or hide it. Next lengths run into the future.'}
+          Lengths you add follow in their own shade; × deletes them. -12h+60h starts 12 hours ago and runs 60 hours; today+72h starts at midnight.
         </div>
         <div class="chips">${defaults.map((id) => chip(id, false))}${custom.map((id) => chip(id, true))}</div>
         <div class="add-range">
@@ -540,31 +777,71 @@ export class ChartExplorerCardEditor extends LitElement {
     return 'transform:none';
   }
 
+  /** What the entity's current state reads, as Home Assistant shows it, with its unit. */
+  private _reading(id: string): string {
+    const stateObj = this.hass?.states[id];
+    if (!stateObj) return '';
+    const unit = stateObj.attributes.unit_of_measurement;
+    const text = this.hass?.formatEntityState?.(stateObj) ?? stateObj.state;
+    return typeof unit === 'string' && unit && !text.includes(unit) ? `${text} ${unit}` : text;
+  }
+
+  /** The row's kind for its glyph; undefined while it is still only a guess, so the list never loads history. */
+  private _glyphKind(item: EntityItem): Glyph | undefined {
+    const e = typeof item === 'string' ? undefined : item;
+    const stateObj = this.hass?.states[entityId(item)];
+    if (!stateObj) return undefined;
+    if (e?.show_in_chart === false) return 'values';
+    if (e?.attribute) return 'line';
+    const chartType = (this._form.chart_type as CardConfigInput['chart_type']) ?? 'line';
+    const divideBy = e?.divide_by;
+    if (Array.isArray(divideBy) ? divideBy.length : divideBy) return e?.type === 'line' || e?.type === 'bar' ? e.type : chartType === 'bar' ? 'bar' : 'line';
+    const recorded = this._seenStates.get(entityId(item));
+    return kindSettled(e?.type, stateObj, recorded) ? rowKind(e?.type, chartType, stateObj, recorded) : undefined;
+  }
+
+  /** The entity's colour, made readable against the editor background, for glyphs. */
+  private _inkColor(item: EntityItem, index: number, theme = readTheme(this, this._dark)): string {
+    const color = (typeof item === 'string' ? undefined : item.color) ?? seriesColor(index, this._dark).color;
+    return readableColor(color, theme.text, theme.background);
+  }
+
   private _renderEntityList() {
     const entities = this._entities;
+    const theme = readTheme(this, this._dark);
     return html`
-      <div class="add">
-        <ha-form
-          .hass=${this.hass}
-          .data=${{ entity: '' }}
-          .schema=${ADD_ENTITY_SCHEMA}
-          .computeLabel=${() => 'Add an entity'}
-          @value-changed=${this._onAdd}
-        ></ha-form>
+      <div class="block">
+        <h3>Entities</h3>
+        <div class="add">
+          <ha-form
+            .hass=${this.hass}
+            .data=${{ entity: '' }}
+            .schema=${ADD_ENTITY_SCHEMA}
+            .computeLabel=${() => 'Add an entity'}
+            @value-changed=${this._onAdd}
+          ></ha-form>
+        </div>
+        <div class="entities ${this._drag ? 'dragging' : ''}">
+          ${entities.length
+            ? entities.map((item, index) => this._renderEntityRow(item, index, theme))
+            : html`<div class="note">No entities yet. Search for one above.</div>`}
+        </div>
+        ${entities.length > 1 ? html`<p class="note">Drag the handle to reorder, or focus it and use the arrow keys.</p>` : nothing}
       </div>
-      <div class="entities ${this._drag ? 'dragging' : ''}">
-        ${entities.length
-          ? entities.map((item, index) => this._renderEntityRow(item, index))
-          : html`<div class="note">No entities yet. Search for one above.</div>`}
-      </div>
-      ${entities.length > 1 ? html`<p class="note">Drag the handle to reorder, or focus it and use the arrow keys.</p>` : nothing}
     `;
   }
 
-  private _renderEntityRow(item: EntityItem, index: number) {
-    const color = (typeof item === 'string' ? undefined : item.color) ?? seriesColor(index, this._dark).color;
+  private _renderEntityRow(item: EntityItem, index: number, theme: ReturnType<typeof readTheme>) {
+    const e = typeof item === 'string' ? undefined : item;
+    const id = entityId(item);
     const name = this._displayName(item);
     const lifted = this._drag?.from === index;
+    const kind = this._glyphKind(item);
+    const chips = [
+      ...(e?.show_in_chart === false ? [['Values row only', '']] : []),
+      ...(e?.show_in_header === false ? [['Chart only', '']] : []),
+      ...(this.hass && !this.hass.states[id] ? [['Entity not found', 'missing']] : []),
+    ];
     return html`
       <div class="row ${lifted ? 'lifted' : ''}" style=${this._rowShift(index)}>
         <span
@@ -581,30 +858,52 @@ export class ChartExplorerCardEditor extends LitElement {
         >
           ${icon('drag')}
         </span>
-        <span class="swatch" style=${`background:${color}`}></span>
+        <span class="glyph">
+          ${kind
+            ? glyph(kind, this._inkColor(item, index, theme))
+            : html`<span class="swatch" style=${`background:${e?.color ?? seriesColor(index, this._dark).color}`}></span>`}
+        </span>
         <button class="row-text" title="Edit ${name}" @click=${() => this._edit(index)}>
           <span class="row-name">${name}</span>
-          <span class="row-id">${entityId(item)}</span>
+          <span class="row-id">${id}</span>
+          ${chips.length ? html`<span class="row-chips">${chips.map(([text, cls]) => html`<span class="row-chip ${cls}">${text}</span>`)}</span>` : nothing}
         </button>
-        <button class="icon" title="Edit" aria-label="Edit ${name}" @click=${() => this._edit(index)}>
-          ${icon('pencil')}
-        </button>
-        <button class="icon" title="Remove" aria-label="Remove ${name}" @click=${() => this._remove(index)}>
-          ${icon('delete')}
-        </button>
+        <span class="row-value">${this._reading(id)}</span>
+        <button class="icon" title="Remove" aria-label="Remove ${name}" @click=${() => this._remove(index)}>${icon('delete')}</button>
+        <span class="chevron" aria-hidden="true" @click=${() => this._edit(index)}>${icon('right')}</span>
       </div>
     `;
   }
 
-  private _entityForm(schema: unknown[], item: EntityItem, index: number, defaultColor: string) {
+  private _entityForm(schema: unknown[], data: FormData, item: EntityItem, index: number) {
+    const saved = typeof item === 'string' ? {} : item;
+    const base = entityToForm(entityId(item), seriesColor(index, this._dark).color, this._lineWidth);
+    // Changed fields lead with their default, as on the card settings.
+    const helper = (field: Field) => {
+      const help = ENTITY_HELPERS[field.name] ?? HELPERS[field.name];
+      const value = base[field.name];
+      if (field.name === 'entity' || !(field.name in saved) || value === undefined || Array.isArray(value)) return help;
+      return `Default: ${describe(field, value)}.${help ? ` ${help}` : ''}`;
+    };
     return html`<ha-form
       .hass=${this.hass}
-      .data=${entityToForm(item, defaultColor, this._lineWidth)}
+      .data=${data}
       .schema=${schema}
       .computeLabel=${this._label}
-      .computeHelper=${this._entityHelper}
+      .computeHelper=${helper}
       @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onEntity(event, index)}
     ></ha-form>`;
+  }
+
+  /** Drops an entity's saved keys, so they take their defaults again. */
+  private _resetEntity(index: number, keys: string[]): void {
+    const entities = [...this._entities];
+    const item = entities[index];
+    if (typeof item === 'string') return;
+    const e: Record<string, unknown> = { ...item };
+    for (const key of keys) delete e[key];
+    entities[index] = Object.keys(e).length === 1 ? item.entity : (e as unknown as EntityConfigInput);
+    this._commit(entities);
   }
 
   private _renderEntityEditor(index: number) {
@@ -639,14 +938,50 @@ export class ChartExplorerCardEditor extends LitElement {
     const autoKind = rowKind('auto', chartType, stateObj, recorded);
     if (!chosen && !kindSettled('auto', stateObj, recorded) && !this._seenStates.has(id) && !this._fetching.has(id)) this._fetchStates(id);
     const states = isStateKind(kind) ? this._knownStates(item) : [];
+    const { open, sections } = entityParts(kind, ratio ? (chartType === 'bar' ? 'bar' : 'line') : autoKind, states, list, ratio);
+    const data = entityToForm(item, defaultColor, this._lineWidth);
+    const saved = typeof item === 'string' ? {} : item;
+    const name = this._displayName(item);
+    const reading = this._reading(id);
+    const step = (to: number, dir: 'left' | 'right', label: string) => {
+      const other = this._entities[to];
+      return html`<button
+        class="icon"
+        ?disabled=${other === undefined}
+        aria-label=${other === undefined ? label : `${label}: ${this._displayName(other)}`}
+        title=${other === undefined ? label : `${label}: ${this._displayName(other)}`}
+        @click=${() => this._edit(to)}
+      >
+        ${icon(dir)}
+      </button>`;
+    };
+    const glyphKind: Glyph = typeof item !== 'string' && item.show_in_chart === false ? 'values' : kind;
     return html`
       <div class="edit-head">
-        <button class="back" @click=${this._closeEditor}>${icon('back')}<span>All entities</span></button>
-        <span class="edit-title">${this._displayName(item)}</span>
+        <button class="icon" aria-label="All entities" title="All entities" @click=${this._closeEditor}>${icon('back')}</button>
+        <span class="badge">${glyph(glyphKind, this._inkColor(item, index))}</span>
+        <div class="edit-text">
+          <div class="edit-title">${name}</div>
+          <div class="edit-sub">${id}${reading ? ` · ${reading}` : ''}</div>
+        </div>
+        <div class="steppers">${step(index - 1, 'left', 'Previous entity')}${step(index + 1, 'right', 'Next entity')}</div>
       </div>
-      ${this._entityForm(entitySchema(kind, ratio ? (chartType === 'bar' ? 'bar' : 'line') : autoKind, states, list, ratio), item, index, defaultColor)}
-      ${chosen && !history ? this._renderAttributeValues(item, index, raw) : nothing}
-      ${isStateKind(kind) ? this._renderStateColors(item, index, states) : nothing}
+      ${this._entityForm(open, data, item, index)}
+      <div class="sections">
+        ${sections.map((section) => {
+          const keys = fieldsOf(section.schema).map((field) => field.name).filter((key) => key in saved);
+          return this._group(
+            section.id,
+            section.title,
+            this._entityForm(section.schema, data, item, index),
+            sectionSummary(section.id, data),
+            keys.length,
+            () => this._resetEntity(index, keys),
+          );
+        })}
+        ${chosen && !history ? this._renderAttributeValues(item, index, raw) : nothing}
+        ${isStateKind(kind) ? this._renderStateColors(item, index, states) : nothing}
+      </div>
       <div class="edit-actions">
         <button class="danger" @click=${() => this._remove(index)}>${icon('delete')}<span>Remove this entity</span></button>
       </div>
@@ -860,111 +1195,358 @@ export class ChartExplorerCardEditor extends LitElement {
   static override styles = css`
     :host {
       display: block;
+      --cec-tint: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+      --cec-ring: inset 0 0 0 1px rgba(var(--rgb-primary-color, 3, 169, 244), 0.6);
+      --cec-hover: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.07);
+      --cec-track: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.05);
+      --cec-pill: var(--ha-border-radius-pill, 9999px);
+      --cec-fast: var(--ha-animation-duration-fast, 150ms);
+      color: var(--primary-text-color);
     }
-    .tabs {
-      display: flex;
-      border-bottom: 1px solid var(--divider-color);
-      margin-bottom: 12px;
-      overflow-x: auto;
-    }
-    .tabs button {
-      flex: 1;
+    button {
       font: inherit;
-      font-weight: 500;
-      color: var(--secondary-text-color);
-      background: none;
-      border: 0;
-      border-bottom: 2px solid transparent;
-      padding: 10px 12px;
-      cursor: pointer;
-      white-space: nowrap;
-    }
-    .tabs button.active {
-      color: var(--primary-color);
-      border-bottom-color: var(--primary-color);
+      color: inherit;
     }
     button:focus-visible,
     .handle:focus-visible,
     select:focus-visible,
     input:focus-visible {
-      outline: 2px solid var(--primary-color);
-      outline-offset: 1px;
+      outline: 2px solid var(--primary-text-color);
+      outline-offset: 2px;
+    }
+    svg {
+      width: 20px;
+      height: 20px;
+      fill: currentColor;
+      flex: none;
+    }
+
+    /* Search */
+    .search {
+      position: relative;
+      margin-bottom: var(--ha-space-3, 12px);
+    }
+    .search svg {
+      position: absolute;
+      left: 12px;
+      top: 10px;
+      color: var(--secondary-text-color);
+      pointer-events: none;
+    }
+    .search input {
+      box-sizing: border-box;
+      width: 100%;
+      height: 40px;
+      padding: 0 12px 0 40px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--primary-text-color);
+      background: none;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--cec-pill);
+    }
+    .search input::placeholder {
+      color: var(--secondary-text-color);
+    }
+
+    /* Tabs: the card's capsule */
+    .tabs {
+      display: flex;
+      gap: 2px;
+      padding: 2px;
+      margin-bottom: var(--ha-space-4, 16px);
+      border-radius: var(--cec-pill);
+      background: var(--cec-track);
+      container-type: inline-size;
+    }
+    .tabs [role='tab'] {
+      flex: 1 1 0;
+      min-width: 0;
+      height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: var(--ha-space-2, 8px);
+      padding: 0 12px;
+      font-size: var(--ha-font-size-m, 14px);
+      font-weight: 500;
+      line-height: 20px;
+      white-space: nowrap;
+      color: var(--secondary-text-color);
+      background: none;
+      border: 0;
+      border-radius: var(--cec-pill);
+      cursor: pointer;
+    }
+    .tabs [role='tab']:hover {
+      background: var(--cec-hover);
+    }
+    .tabs [role='tab'][aria-selected='true'] {
+      color: var(--primary-text-color);
+      background: var(--cec-tint);
+      box-shadow: var(--cec-ring);
+    }
+    .tabs svg {
+      width: 18px;
+      height: 18px;
+    }
+    .tab-count,
+    .pill {
+      height: 20px;
+      min-width: 20px;
+      box-sizing: border-box;
+      padding: 0 6px;
+      border-radius: var(--cec-pill);
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 20px;
+      text-align: center;
+      color: var(--primary-text-color);
+      background: var(--cec-tint);
+    }
+    .pill {
+      padding: 0 8px;
+      white-space: nowrap;
+    }
+    @container (max-width: 439px) {
+      .tabs svg {
+        display: none;
+      }
+      .tabs [role='tab'] {
+        padding: 0 8px;
+        gap: var(--ha-space-1, 4px);
+      }
+    }
+
+    /* Blocks, headings, notes */
+    .block {
+      margin-bottom: var(--ha-space-4, 16px);
     }
     h3 {
+      margin: 0 0 var(--ha-space-2, 8px);
       font-size: 14px;
       font-weight: 500;
-      margin: 18px 0 4px;
-      color: var(--primary-text-color);
+      line-height: 20px;
     }
-    h3:first-child {
-      margin-top: 0;
+    h4 {
+      margin: 12px 0 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--secondary-text-color);
     }
-    .add-state {
-      display: flex;
-      gap: 8px;
-      margin-top: 8px;
-    }
-    .add-state input {
-      flex: 1;
-      min-width: 0;
-      font: inherit;
-      padding: 6px 8px;
-      border: 1px solid var(--divider-color);
-      border-radius: 4px;
-      background: none;
-      color: var(--primary-text-color);
-    }
-    .add-state button {
-      font: inherit;
-      padding: 6px 14px;
-      border-radius: 16px;
-      border: 1px solid var(--divider-color);
-      background: none;
-      color: var(--primary-color);
-      cursor: pointer;
-    }
-    .reset-colors {
-      font: inherit;
-      font-size: 13px;
-      margin-top: 8px;
-      padding: 6px 12px;
-      border-radius: 16px;
-      border: 1px solid var(--divider-color);
-      background: none;
-      color: var(--primary-color);
-      cursor: pointer;
+    h4:first-child {
+      margin-top: 4px;
     }
     .note,
-    .list-help {
+    .list-help,
+    .caption {
       color: var(--secondary-text-color);
       font-size: 12px;
-      line-height: 1.45;
+      line-height: 16px;
       margin: 4px 0 8px;
     }
+
+    /* Foldable groups */
+    .group {
+      border: 1px solid var(--divider-color);
+      border-radius: var(--ha-border-radius-lg, 12px);
+      margin-bottom: var(--ha-space-2, 8px);
+    }
+    .group-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto 20px;
+      column-gap: var(--ha-space-2, 8px);
+      align-items: center;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 56px;
+      padding: 10px 12px;
+      text-align: start;
+      background: none;
+      border: 0;
+      border-radius: calc(var(--ha-border-radius-lg, 12px) - 1px);
+      cursor: pointer;
+    }
+    .group-head:hover {
+      background: var(--cec-hover);
+    }
+    .group.open .group-head {
+      border-bottom: 1px solid var(--divider-color);
+      border-radius: calc(var(--ha-border-radius-lg, 12px) - 1px) calc(var(--ha-border-radius-lg, 12px) - 1px) 0 0;
+    }
+    .group-head > svg {
+      color: var(--secondary-text-color);
+      transition: transform var(--cec-fast) ease;
+    }
+    .group.open .group-head > svg {
+      transform: rotate(180deg);
+    }
+    .group-text {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .group-title {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+    }
+    .group-summary {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--secondary-text-color);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .group-body {
+      padding: 12px;
+    }
+    .reset {
+      display: inline-flex;
+      align-items: center;
+      height: 30px;
+      margin-bottom: var(--ha-space-3, 12px);
+      padding: 0 12px;
+      font-size: 13px;
+      background: none;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--cec-pill);
+      cursor: pointer;
+    }
+    .reset:hover {
+      background: var(--cec-hover);
+    }
+
+    /* Toolbar picker: the card's capsule toolbar */
+    .mock-title {
+      margin: var(--ha-space-4, 16px) 0 var(--ha-space-2, 8px);
+      font-size: 14px;
+    }
+    .mock {
+      display: flex;
+      flex-wrap: nowrap;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: var(--cec-pill);
+      background: var(--cec-track);
+    }
+    .mock .part {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      flex: none;
+      box-sizing: border-box;
+      height: 30px;
+      padding: 0 10px;
+      font-size: 13px;
+      white-space: nowrap;
+      color: var(--primary-text-color);
+      background: none;
+      border: 1px solid transparent;
+      border-radius: var(--cec-pill);
+      cursor: pointer;
+    }
+    .mock .part:hover {
+      background: var(--cec-hover);
+    }
+    .mock .part[aria-pressed='false'] {
+      color: var(--secondary-text-color);
+      border: 1px dashed var(--divider-color);
+    }
+    .mock .icon-part {
+      width: 30px;
+      padding: 0;
+    }
+    .mock .part svg {
+      width: 18px;
+      height: 18px;
+    }
+    .mock .presets {
+      padding: 0 4px 0 10px;
+    }
+    .mock .label {
+      flex: 1 1 auto;
+      min-width: 48px;
+    }
+    .mock .label span,
+    .mock .presets span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .mock.off .part {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .caption {
+      margin-top: 6px;
+    }
+
+    /* Search results */
+    .live {
+      font-size: 12px;
+      color: var(--secondary-text-color);
+      margin-bottom: var(--ha-space-2, 8px);
+    }
+    .hit {
+      padding: 12px;
+      margin-bottom: var(--ha-space-2, 8px);
+      border: 1px solid var(--divider-color);
+      border-radius: var(--ha-border-radius-lg, 12px);
+    }
+    .crumb {
+      display: block;
+      margin: 0 0 var(--ha-space-2, 8px);
+      padding: 0;
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--secondary-text-color);
+      background: none;
+      border: 0;
+      text-align: start;
+    }
+    button.crumb {
+      cursor: pointer;
+    }
+    button.crumb:hover {
+      color: var(--primary-text-color);
+      text-decoration: underline;
+    }
+    code {
+      font-family: var(--ha-font-family-code, monospace);
+      font-size: 11px;
+    }
+    .pointer {
+      font-size: 14px;
+    }
+
+    /* Entity list */
     .add {
-      margin-bottom: 8px;
+      margin-bottom: var(--ha-space-2, 8px);
     }
     .entities {
       position: relative;
     }
     .row {
-      display: flex;
+      display: grid;
+      grid-template-columns: 32px 24px minmax(0, 1fr) auto 36px 20px;
       align-items: center;
-      gap: 4px;
-      padding: 4px 0;
+      column-gap: var(--ha-space-2, 8px);
+      min-height: 56px;
       border-bottom: 1px solid var(--divider-color);
       background: var(--card-background-color, var(--primary-background-color));
-      transition: transform 0.15s ease;
+      transition: transform var(--cec-fast) ease;
       position: relative;
     }
     .row.lifted {
       transition: none;
       z-index: 2;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
-      border-radius: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+      border-radius: var(--ha-border-radius-md, 8px);
     }
     .handle {
-      flex: none;
       width: 32px;
       height: 36px;
       display: inline-flex;
@@ -973,31 +1555,35 @@ export class ChartExplorerCardEditor extends LitElement {
       color: var(--secondary-text-color);
       cursor: grab;
       touch-action: none;
-      border-radius: 6px;
+      border-radius: var(--ha-border-radius-md, 8px);
     }
     .dragging .handle {
       cursor: grabbing;
     }
+    .glyph {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .glyph svg {
+      width: 24px;
+      height: 24px;
+    }
     .swatch {
-      flex: none;
       width: 14px;
       height: 14px;
       border-radius: 50%;
-      margin: 0 6px 0 2px;
     }
     .row-text {
-      flex: 1;
       min-width: 0;
       display: flex;
       flex-direction: column;
       align-items: flex-start;
+      padding: 8px 0;
       background: none;
       border: 0;
-      padding: 2px 0;
-      font: inherit;
-      text-align: left;
+      text-align: start;
       cursor: pointer;
-      color: var(--primary-text-color);
     }
     .row-name,
     .row-id {
@@ -1006,55 +1592,193 @@ export class ChartExplorerCardEditor extends LitElement {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+    .row-name {
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 20px;
+    }
     .row-id {
       font-size: 12px;
+      line-height: 16px;
       color: var(--secondary-text-color);
     }
+    .row-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-top: 4px;
+    }
+    .row-chip {
+      height: 20px;
+      padding: 0 8px;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--cec-pill);
+      font-size: 12px;
+      line-height: 18px;
+    }
+    .row-chip.missing {
+      border-color: transparent;
+      background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.22);
+    }
+    .row-value {
+      font-size: 14px;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    .chevron {
+      display: inline-flex;
+      color: var(--secondary-text-color);
+      cursor: pointer;
+    }
     button.icon {
-      flex: none;
       width: 36px;
       height: 36px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
+      padding: 0;
       background: none;
       border: 0;
       border-radius: 50%;
       color: var(--secondary-text-color);
       cursor: pointer;
     }
-    button.icon:hover {
-      background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.06);
+    button.icon:hover:not(:disabled) {
+      background: var(--cec-hover);
       color: var(--primary-text-color);
     }
-    svg {
-      width: 20px;
-      height: 20px;
-      fill: currentColor;
+    button.icon:disabled {
+      opacity: 0.38;
+      cursor: default;
     }
-    .range-list {
-      margin: 16px 0;
+
+    /* Entity page */
+    .edit-head {
+      display: grid;
+      grid-template-columns: 36px 40px minmax(0, 1fr) auto;
+      column-gap: var(--ha-space-2, 8px);
+      align-items: center;
+      padding-bottom: var(--ha-space-3, 12px);
+      margin-bottom: var(--ha-space-4, 16px);
+      border-bottom: 1px solid var(--divider-color);
     }
-    .list-title {
+    .badge {
+      width: 40px;
+      height: 40px;
+      box-sizing: border-box;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--ha-border-radius-md, 8px);
+    }
+    .badge svg {
+      width: 24px;
+      height: 24px;
+    }
+    .edit-text {
+      min-width: 0;
+    }
+    .edit-title {
+      font-size: 16px;
+      font-weight: 500;
+      line-height: 24px;
+    }
+    .edit-sub {
+      font-size: 12px;
+      line-height: 16px;
+      color: var(--secondary-text-color);
+      font-variant-numeric: tabular-nums;
+    }
+    .edit-title,
+    .edit-sub {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .steppers {
+      display: flex;
+    }
+    .sections {
+      margin-top: var(--ha-space-4, 16px);
+    }
+    .edit-actions {
+      margin-top: var(--ha-space-4, 16px);
+      display: flex;
+      justify-content: flex-end;
+    }
+    .danger {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--ha-space-2, 8px);
+      height: 36px;
+      padding: 0 16px 0 12px;
       font-size: 14px;
-      color: var(--primary-text-color);
-      margin-bottom: 6px;
+      background: none;
+      border: 1px solid var(--error-color, #db4437);
+      border-radius: var(--cec-pill);
+      cursor: pointer;
+    }
+    .danger svg {
+      color: var(--error-color, #db4437);
+    }
+    .danger:hover {
+      background: rgba(var(--rgb-error-color, 219, 68, 55), 0.08);
+    }
+
+    /* Quick ranges and menu entries */
+    .range-list {
+      margin-top: var(--ha-space-3, 12px);
     }
     .chips {
       display: flex;
       flex-wrap: wrap;
       gap: 6px;
-      margin-bottom: 8px;
+      margin-bottom: var(--ha-space-3, 12px);
     }
-    .chip {
+    .toggle {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
+      height: 32px;
+      box-sizing: border-box;
+      border-radius: var(--cec-pill);
+      border: 1px solid var(--divider-color);
+    }
+    .toggle.on {
+      border-color: transparent;
+      background: var(--cec-tint);
+      box-shadow: var(--cec-ring);
+    }
+    /* Lengths you added: an amber shade, so they stand apart from the standard ones. */
+    .toggle.custom {
+      border-color: rgba(var(--rgb-warning-color, 255, 166, 0), 0.6);
+    }
+    .toggle.custom.on {
+      border-color: transparent;
+      box-shadow: none;
+      background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.22);
+    }
+    .toggle-main {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 100%;
       font-size: 13px;
-      padding: 2px 2px 2px 10px;
-      border-radius: 16px;
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
-      color: var(--primary-text-color);
+      padding: 0 12px;
+      border: 0;
+      border-radius: var(--cec-pill);
+      background: none;
+      cursor: pointer;
+    }
+    .toggle:not(.on) .toggle-main:hover {
+      background: var(--cec-hover);
+    }
+    .toggle.custom .toggle-main {
+      padding-right: 2px;
+    }
+    .toggle-main svg {
+      width: 16px;
+      height: 16px;
+      margin-left: -4px;
     }
     .chip-remove {
       display: inline-flex;
@@ -1062,6 +1786,7 @@ export class ChartExplorerCardEditor extends LitElement {
       justify-content: center;
       width: 24px;
       height: 24px;
+      margin-right: 4px;
       padding: 0;
       border: 0;
       border-radius: 50%;
@@ -1073,109 +1798,48 @@ export class ChartExplorerCardEditor extends LitElement {
       width: 16px;
       height: 16px;
     }
-    .sub-title {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--secondary-text-color);
-      margin: 10px 0 6px;
-    }
-    .sub-title .note {
-      font-weight: 400;
-    }
-    .toggle {
-      display: inline-flex;
-      align-items: center;
-      height: 30px;
-      border-radius: 16px;
-      border: 1px solid var(--divider-color);
-      color: var(--primary-text-color);
-    }
-    .toggle.on {
-      border-color: transparent;
-      background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.18);
-    }
-    /* Lengths you added: an amber shade, so they stand apart from the standard ones. */
-    .toggle.custom {
-      border-color: rgba(var(--rgb-warning-color, 255, 166, 0), 0.6);
-    }
-    .toggle.custom.on {
-      border-color: transparent;
-      background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.22);
-    }
-    .toggle-main {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      height: 100%;
-      font: inherit;
-      font-size: 13px;
-      padding: 0 12px;
-      border: 0;
-      border-radius: 16px;
-      background: none;
-      color: inherit;
-      cursor: pointer;
-    }
-    .toggle.custom .toggle-main {
-      padding-right: 2px;
-    }
-    .toggle-main svg {
-      width: 16px;
-      height: 16px;
-      margin-left: -4px;
-    }
     .past {
       font-size: 14px;
-      color: var(--primary-text-color);
-    }
-    .group {
-      border-bottom: 1px solid var(--divider-color);
-    }
-    .group-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      width: 100%;
-      padding: 12px 4px;
-      font: inherit;
-      font-size: 15px;
-      font-weight: 500;
-      color: var(--primary-text-color);
-      background: none;
-      border: 0;
-      cursor: pointer;
-      text-align: left;
-    }
-    .group-body {
-      padding: 0 0 14px;
-    }
-    h3.single {
-      margin: 16px 4px 4px;
     }
     .add-range {
       display: flex;
       flex-wrap: wrap;
-      gap: 6px;
+      gap: var(--ha-space-2, 8px);
       align-items: center;
     }
     .add-range input,
     .add-range select,
-    .add-range button {
+    .add-range button,
+    .add-state input,
+    .add-state button {
       font: inherit;
       font-size: 14px;
       height: 36px;
       box-sizing: border-box;
       border: 1px solid var(--divider-color);
-      border-radius: 6px;
+      border-radius: var(--ha-border-radius-md, 8px);
       background: var(--card-background-color, transparent);
       color: var(--primary-text-color);
       padding: 0 8px;
+    }
+    .add-range button,
+    .add-state button,
+    .reset-colors {
+      padding: 0 14px;
+      border-radius: var(--cec-pill);
+      background: none;
+      cursor: pointer;
+    }
+    .add-range button:hover,
+    .add-state button:hover,
+    .reset-colors:hover {
+      background: var(--cec-hover);
     }
     .add-range .amount {
       width: 72px;
     }
     .add-span {
-      margin-top: 6px;
+      margin-top: var(--ha-space-2, 8px);
     }
     .add-range .span-text {
       width: 190px;
@@ -1183,42 +1847,27 @@ export class ChartExplorerCardEditor extends LitElement {
     .add-range .span-text.invalid {
       border-color: var(--error-color, #db4437);
     }
-    .add-range button {
-      color: var(--primary-color);
-      cursor: pointer;
-    }
-    .edit-head {
+    .add-state {
       display: flex;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 12px;
+      gap: var(--ha-space-2, 8px);
+      margin-top: var(--ha-space-2, 8px);
     }
-    .back,
-    .danger {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      font: inherit;
-      background: none;
-      border: 0;
-      border-radius: 6px;
-      padding: 6px 8px;
-      cursor: pointer;
-      color: var(--primary-color);
+    .add-state input {
+      flex: 1;
+      min-width: 0;
     }
-    .edit-title {
-      font-weight: 500;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+    .reset-colors {
+      height: 30px;
+      margin-top: var(--ha-space-2, 8px);
+      font-size: 13px;
+      border: 1px solid var(--divider-color);
     }
-    .edit-actions {
-      margin-top: 16px;
-      display: flex;
-      justify-content: flex-end;
-    }
-    .danger {
-      color: var(--error-color, #db4437);
+
+    @media (prefers-reduced-motion: reduce) {
+      .row,
+      .group-head > svg {
+        transition: none;
+      }
     }
   `;
 }

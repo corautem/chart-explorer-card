@@ -1065,6 +1065,32 @@ export function describe(field: Field | undefined, value: unknown): string {
 const label = (schema: unknown[], name: string, form: FormData) => describe(fieldsOf(schema).find((f) => f.name === name), form[name]);
 const menuHidden = (f: FormData) => f.show_presets_menu === false;
 
+/** One line of an entity section, from the entity's form data; it leaves out what the section does not have. */
+export function sectionSummary(section: EntitySection, d: FormData): string {
+  const has = new Set(fieldsOf(section.schema).map((f) => f.name));
+  const say = (name: string) => label(section.schema, name, d);
+  switch (section.id) {
+    case 'e-line':
+      return [say('curve'), ...(has.has('line_style') ? [say('line_style')] : []), `${d.width} px`, ...(has.has('fill') ? [d.fill ? 'fill' : 'no fill'] : [])].join(' · ');
+    case 'e-show': {
+      const where = d.show_in_chart && d.show_in_header ? 'Chart and values row' : d.show_in_chart ? 'Chart only' : d.show_in_header ? 'Values row only' : 'Hidden';
+      return `${where} · name ${d.show_name ? 'shown' : 'hidden'}`;
+    }
+    case 'e-number':
+      return (
+        `${d.show_unit ? 'Unit shown' : 'No unit'} · ${d.unit ? String(d.unit) : 'entity unit'} and ${typeof d.decimals === 'number' ? `${d.decimals} decimals` : 'precision'}` +
+        (typeof d.multiply === 'number' && d.multiply !== 1 ? ` · × ${d.multiply}` : '')
+      );
+    default:
+      return [
+        ...(has.has('y_axis') ? [d.y_axis === 'auto' ? 'By unit' : say('y_axis')] : []),
+        ...(has.has('statistic') ? [d.statistic === 'auto' ? 'same as the card' : say('statistic').toLowerCase()] : []),
+        ...(has.has('time_shift') ? [d.time_shift ? `shifted ${String(d.time_shift)}` : 'no shift'] : []),
+        ...((d.divide_by as unknown[] | undefined)?.length ? ['ratio'] : []),
+      ].join(' · ');
+  }
+}
+
 const VALUE_ORDER: Record<string, string> = {
   above: 'value over name',
   below: 'name over value',
@@ -1079,10 +1105,11 @@ const COLOUR_ON: Record<string, string> = {
   line: 'colour line',
   bar_bottom: 'colour bar',
 };
+const GRID_FIELDS = [...X_AXIS_SCHEMA, ...Y_AXIS_SCHEMA];
 const axis = (f: FormData, x: 'x' | 'y') =>
   f[`${x}_axis_show`] === false
     ? 'hidden'
-    : `${f[`${x}_axis_label_size`]} px, ${f[`${x}_axis_grid`] === 'none' ? 'no grid' : `${String(f[`${x}_axis_grid`])} grid`}` +
+    : `${f[`${x}_axis_label_size`]} px, ${f[`${x}_axis_grid`] === 'none' ? 'no grid' : `${label(GRID_FIELDS, `${x}_axis_grid`, f).toLowerCase()} grid`}` +
       (x === 'y' && f.y_axis_units ? ', units' : '') +
       (x === 'y' && f.y_axis_zero ? ', from zero' : '');
 

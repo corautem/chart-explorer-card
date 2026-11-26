@@ -12,6 +12,7 @@ import {
   BASE_FORM,
   ENTITY_HELPERS,
   GROUPS,
+  sectionSummary,
   HELPERS,
   LABELS,
   TOOLBAR_POSITION_SCHEMA,
@@ -109,30 +110,6 @@ const STRIPED_SWATCH = '#9e9e9e';
 
 /** The colour the picker shows: the state's colour, or grey for one drawn striped. */
 const shownColor = (state: string, context: StateColorContext) => stateColor(state, context) ?? STRIPED_SWATCH;
-
-/** One line of an entity section, from the entity's form data. */
-function sectionSummary(id: string, d: FormData): string {
-  switch (id) {
-    case 'e-line':
-      return `${describe({ name: 'curve', selector: { select: { options: [{ value: 'smooth', label: 'Smooth' }, { value: 'straight', label: 'Straight' }, { value: 'step', label: 'Steps' }] } } }, d.curve)} · ${d.line_style === 'auto' ? 'Automatic' : String(d.line_style)} · ${d.width} px · ${d.fill ? 'fill' : 'no fill'}`;
-    case 'e-show': {
-      const where = d.show_in_chart && d.show_in_header ? 'Chart and values row' : d.show_in_chart ? 'Chart only' : d.show_in_header ? 'Values row only' : 'Hidden';
-      return `${where} · name ${d.show_name ? 'shown' : 'hidden'}`;
-    }
-    case 'e-number':
-      return (
-        `${d.show_unit ? 'Unit shown' : 'No unit'} · ${d.unit ? String(d.unit) : 'entity unit'} and ${typeof d.decimals === 'number' ? `${d.decimals} decimals` : 'precision'}` +
-        (typeof d.multiply === 'number' && d.multiply !== 1 ? ` · × ${d.multiply}` : '')
-      );
-    default:
-      return [
-        d.y_axis === 'auto' ? 'By unit' : `${String(d.y_axis)} scale`,
-        d.statistic === 'auto' ? 'same as the card' : String(d.statistic),
-        d.time_shift ? `shifted ${String(d.time_shift)}` : 'no shift',
-        ...((d.divide_by as unknown[]).length ? ['ratio'] : []),
-      ].join(' · ');
-  }
-}
 
 interface CardHelpers {
   createCardElement(config: Record<string, unknown>): Promise<HTMLElement>;
@@ -988,7 +965,7 @@ export class ChartExplorerCardEditor extends LitElement {
             section.id,
             section.title,
             this._entityForm(section.schema, data, item, index),
-            sectionSummary(section.id, data),
+            sectionSummary(section, data),
             keys.length,
             () => this._resetEntity(index, keys),
           );

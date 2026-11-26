@@ -262,3 +262,25 @@ describe('editor layout', () => {
     }
   });
 });
+
+describe('editor summaries', () => {
+  const data = (kind: string) => schemas.entityParts(kind).sections.find((s) => s.id === 'e-data')!;
+  const line = schemas.entityParts('line').sections.find((s) => s.id === 'e-line')!;
+  const base = schemas.entityToForm('sensor.demo_power', '#3366cc');
+
+  it('shows the label of a chosen option, not its value', () => {
+    const summary = schemas.sectionSummary(data('line'), { ...base, y_axis: 'left', statistic: 'mean' });
+    expect(summary).toContain('Left scale');
+    expect(summary).toContain('average in each period');
+    expect(schemas.sectionSummary(line, { ...base, line_style: 'dotted' })).toContain('Dotted');
+  });
+
+  it('leaves out settings the section does not have', () => {
+    expect(schemas.sectionSummary(data('timeline'), { ...base, y_axis: 'left', statistic: 'mean' })).not.toMatch(/scale|mean|period/);
+  });
+
+  it('names the axis grid by its label', () => {
+    const axes = schemas.GROUPS.find((g) => g.id === 'axes')!;
+    expect(axes.summary!({ ...schemas.BASE_FORM, x_axis_grid: 'solid' })).toContain('Time: 11 px, solid grid');
+  });
+});

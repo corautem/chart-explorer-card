@@ -435,7 +435,10 @@ class ChartExplorerCardEditor extends LitElement {
     if (group.id === 'bars' && !this._barsShown()) return nothing;
     if (!group.fold) return html`<div class="block" data-block=${group.id}>${this._groupContent(group)}</div>`;
     const keys = GROUP_KEYS.get(group.id) ?? [];
-    return this._group(group.id, group.title, () => this._groupContent(group), group.summary?.(this._form), this._changed(keys).length, () => this._reset(keys));
+    // Switched-off custom entries stay through a reset, so they alone do not offer one.
+    const resettable = this._changed(keys).some((key) => !key.startsWith('unused_'));
+    const reset = resettable ? () => this._reset(keys, `#head-${group.id}`) : undefined;
+    return this._group(group.id, group.title, () => this._groupContent(group), group.summary?.(this._form), this._changed(keys).length, reset);
   }
 
   private _groupContent(group: Group) {
@@ -470,12 +473,21 @@ class ChartExplorerCardEditor extends LitElement {
 
   /**
    * A group of settings that folds away: its title, a line with its current
-   * values and a count of changed settings; inside, a reset for those.
+   * values and a count of changed settings, and in the gutter before it a
+   * reset for all of them while `reset` is given.
    */
   private _group(id: string, title: string, content: () => unknown, summary?: string, changed = 0, reset?: () => void) {
     const open = this._open.has(id);
     return html`
       <div class="group ${open ? 'open' : ''}" data-group=${id}>
+        <div class="group-top">
+        <span class="gutter">
+          ${reset
+            ? html`<button class="field-reset group-reset" aria-label=${resetName(title, t('reset_defaults'))} title=${resetName(title, t('reset_defaults'))} @click=${reset}>
+                ${icon('reset')}
+              </button>`
+            : nothing}
+        </span>
         <button
           class="group-head"
           id="head-${id}"
@@ -493,9 +505,9 @@ class ChartExplorerCardEditor extends LitElement {
           </span>
           ${changed ? html`<span class="pill">${changed} changed</span>` : html`<span></span>`} ${icon('expand')}
         </button>
+        </div>
         ${open
           ? html`<div class="group-body" id="body-${id}" role="region" aria-labelledby="head-${id}">
-              ${changed && reset ? html`<button class="reset" @click=${reset}>Reset ${changed} to default</button>` : nothing}
               ${content()}
             </div>`
           : nothing}
@@ -1046,7 +1058,7 @@ class ChartExplorerCardEditor extends LitElement {
             () => this._entityForm(section.schema, data, item, index),
             sectionSummary(section, data),
             keys.length,
-            () => this._resetEntity(index, keys),
+            keys.length ? () => this._resetEntity(index, keys, `#head-${section.id}`) : undefined,
           );
         })}
         ${chosen && !history ? this._renderAttributeValues(item, index, raw) : nothing}
@@ -1179,7 +1191,9 @@ class ChartExplorerCardEditor extends LitElement {
           )}
         `
       : html`<p class="list-help">The list's items hold no numbers right now.</p>`;
-    return this._group('attribute-values', 'Values to draw', () => content);
+    const changed = entitySets(item, 'attribute_values');
+    const reset = () => this._resetEntity(index, SHARED_RESETS['attribute-values'], '#head-attribute-values');
+    return this._group('attribute-values', 'Values to draw', () => content, undefined, changed ? 1 : 0, changed ? reset : undefined);
   }
 
   private _onAttributeValues(event: CustomEvent<{ value: FormData }>, index: number, keys: string[], raw: unknown): void {
@@ -1235,7 +1249,9 @@ class ChartExplorerCardEditor extends LitElement {
         <button @click=${(event: Event) => this._addState(id, event)}>Add</button>
       </div>
     `;
-    return this._group('state-colors', 'State colours', () => content);
+    const count = Object.keys(overrides).length;
+    const reset = () => this._resetEntity(index, SHARED_RESETS['state-colors'], '#head-state-colors');
+    return this._group('state-colors', 'State colours', () => content, undefined, count, count ? reset : undefined);
   }
 
   /** Saves only the colours that differ from the automatic ones. */
@@ -1420,6 +1436,14 @@ class ChartExplorerCardEditor extends LitElement {
       border-radius: var(--ha-border-radius-lg, 12px);
       margin-bottom: var(--ha-space-2, 8px);
     }
+    .group-top {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr);
+      padding-inline-start: 8px;
+    }
+    .group-top .gutter {
+      padding-top: 16px;
+    }
     .group-head {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto 20px;
@@ -1469,21 +1493,6 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .group-body {
       padding: 12px;
-    }
-    .reset {
-      display: inline-flex;
-      align-items: center;
-      height: 30px;
-      margin-bottom: var(--ha-space-3, 12px);
-      padding: 0 12px;
-      font-size: 13px;
-      background: none;
-      border: 1px solid var(--divider-color);
-      border-radius: var(--cec-pill);
-      cursor: pointer;
-    }
-    .reset:hover {
-      background: var(--cec-hover);
     }
 
     /* Fields, each with a gutter on its starting side for its reset button */

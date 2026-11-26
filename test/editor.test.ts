@@ -407,6 +407,26 @@ describe('editor resets', () => {
     expect(schemas.linkAnimation(form, { ...form, lightweight: false }, { ...base, animation: false }).animation).toBe(false);
   });
 
+  it('a group reset puts back exactly its own settings, and keeps custom range entries switched off', () => {
+    const config = everyKeySet();
+    const form = toForm(config);
+    const before = fromForm(form, config, entities) as Record<string, unknown>;
+    for (const group of schemas.GROUPS) {
+      const keys = schemas.groupKeys(group);
+      const reset = schemas.resetKeys(form, config, keys);
+      const after = fromForm(reset.form, reset.config, entities) as Record<string, unknown>;
+      const differ = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k]));
+      const allowed = keys.filter((k) => !k.startsWith('unused_'));
+      const unused = keys.filter((k) => k.startsWith('unused_'));
+      expect(differ.filter((k) => !allowed.includes(k) && !unused.includes(k)), group.id).toEqual([]);
+      for (const key of allowed) expect(key in after, `${group.id}: ${key}`).toBe(false);
+      for (const key of unused) expect(after[key], `${group.id}: ${key}`).toEqual(expect.arrayContaining(before[key] as string[]));
+    }
+    const ranges = (id: string) => schemas.resetKeys(form, config, schemas.groupKeys(schemas.GROUPS.find((g) => g.id === id)!));
+    expect((fromForm(ranges('toolbar-buttons').form, config, entities) as any).unused_quick_ranges).toContain('45m');
+    expect((fromForm(ranges('menu-entries').form, config, entities) as any).unused_presets).toContain('+3h');
+  });
+
   const ENTITY_KINDS = [
     schemas.entityParts('line'),
     schemas.entityParts('bar', 'bar'),

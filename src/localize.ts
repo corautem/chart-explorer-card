@@ -35,6 +35,7 @@ const STRINGS = {
   reset_to: 'Reset {label} to {value}',
   reset_blank: 'blank',
   reset_none: 'none',
+  reset_defaults: 'the defaults',
   reset_all_shown: 'all shown',
   reset_standard_list: 'the standard list',
   reset_automatic: 'automatic',

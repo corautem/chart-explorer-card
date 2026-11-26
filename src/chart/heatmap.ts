@@ -20,6 +20,7 @@ export interface HeatmapInput {
   axisStart: number;
   axisEnd: number;
   splitNumber: number;
+  cornerRadius: number;
   xAxis: CardConfig['xAxis'];
   yAxis: CardConfig['yAxis'];
   animation: boolean;
@@ -60,7 +61,7 @@ export function buildHeatmapOption(input: HeatmapInput): Record<string, unknown>
     fontWeight: 500,
     fontFamily: theme.fontFamily,
     padding: [3, 8],
-    borderRadius: 999,
+    borderRadius: input.cornerRadius,
   };
   return {
     animation: input.animation,

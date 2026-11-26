@@ -229,6 +229,7 @@ export class ChartExplorerCard extends LitElement {
     const sameData = previous !== undefined && dataKey === this._dataKey;
     this._config = config;
     this._dataKey = dataKey;
+    this.style.setProperty('--cec-radius', `${config.cornerRadius}px`);
     this._toolbarLevel = 0;
     this._levelWidths.length = 0;
     this._seriesMemo.clear();
@@ -1531,6 +1532,7 @@ export class ChartExplorerCard extends LitElement {
       xAxis: config.xAxis,
       yAxis: config.yAxis,
       splitNumber: Math.max(2, Math.round(width / 110)),
+      cornerRadius: config.cornerRadius,
       axisTime: (ms) => this._times.axisLabel(ms, length),
       cursorTime: (ms) => this._times.cursorLabel(ms, length, dateOnly),
       axisNumber: (value) => this._numbers.compact(value),
@@ -1670,6 +1672,7 @@ export class ChartExplorerCard extends LitElement {
       axisStart: axis.start,
       axisEnd: axis.end,
       splitNumber: Math.max(2, Math.round(width / 110)),
+      cornerRadius: config.cornerRadius,
       xAxis: config.xAxis,
       yAxis: config.yAxis,
       animation: this._animate() && !this._preview,

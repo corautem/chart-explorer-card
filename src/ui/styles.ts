@@ -11,6 +11,8 @@ export const cardStyles = css`
     --cec-surface: var(--card-background-color, #fff);
     --cec-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.16);
     --cec-fast: var(--ha-animation-duration-fast, 150ms);
+    /* corner_radius; the card sets it on the host. */
+    --cec-radius: 20px;
   }
   ha-card {
     display: flex;
@@ -55,7 +57,7 @@ export const cardStyles = css`
     min-height: 34px;
     padding: 2px;
     box-sizing: border-box;
-    border-radius: var(--ha-border-radius-pill, 9999px);
+    border-radius: var(--cec-radius);
     background: var(--cec-track);
     overflow: hidden;
   }
@@ -68,7 +70,7 @@ export const cardStyles = css`
     color: var(--primary-text-color);
     background: none;
     border: 0;
-    border-radius: var(--ha-border-radius-pill, 9999px);
+    border-radius: var(--cec-radius);
     height: 30px;
     padding: 0 10px;
     cursor: pointer;
@@ -78,6 +80,10 @@ export const cardStyles = css`
   }
   button:hover {
     background: var(--cec-hover);
+  }
+  /* 2 px less than the capsule, its padding, so the buttons stay concentric inside it. */
+  .toolbar button {
+    border-radius: max(0px, calc(var(--cec-radius) - 2px));
   }
   button:focus-visible {
     outline: 2px solid var(--primary-text-color);
@@ -176,7 +182,7 @@ export const cardStyles = css`
     line-height: 1.2;
     height: 30px;
     padding: 0 4px;
-    border-radius: 15px;
+    border-radius: max(0px, calc(var(--cec-radius) - 2px));
   }
   .stacked .label span {
     display: block;
@@ -200,7 +206,7 @@ export const cardStyles = css`
     background: var(--cec-surface);
     color: var(--primary-text-color);
     border: 1px solid var(--divider-color);
-    border-radius: var(--ha-border-radius-lg, 12px);
+    border-radius: min(var(--cec-radius), var(--ha-border-radius-lg, 12px));
     box-shadow: var(--cec-shadow);
     padding: 6px;
     min-width: 200px;
@@ -263,7 +269,7 @@ export const cardStyles = css`
     gap: 8px;
     width: 100%;
     justify-content: flex-start;
-    border-radius: var(--ha-border-radius-md, 8px);
+    border-radius: min(var(--cec-radius), var(--ha-border-radius-md, 8px));
     height: 36px;
     padding: 0 10px;
     font-size: 14px;
@@ -294,7 +300,7 @@ export const cardStyles = css`
     height: 30px;
     padding: 0 12px;
     font-size: 13px;
-    border-radius: var(--ha-border-radius-pill, 9999px);
+    border-radius: var(--cec-radius);
     box-shadow: inset 0 0 0 1px var(--divider-color);
   }
   .menu .chips button.active {
@@ -332,7 +338,7 @@ export const cardStyles = css`
     color: var(--primary-text-color);
     background: var(--cec-track);
     border: 1px solid var(--divider-color);
-    border-radius: var(--ha-border-radius-md, 8px);
+    border-radius: min(var(--cec-radius), var(--ha-border-radius-md, 8px));
     height: 36px;
     padding: 0 10px;
     box-sizing: border-box;

@@ -358,6 +358,22 @@ try {
     await context.close();
   }
   {
+    // corner_radius: the chosen toolbar button sits 2 px inside the capsule, and 0 squares every pill.
+    const radius = async (query, selector) => {
+      const { page, context } = await open(query);
+      await page.waitForTimeout(800);
+      const value = await page.locator(`${card()} ${selector}`).first().evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
+      await context.close();
+      return value;
+    };
+    const square = encodeURIComponent(JSON.stringify({ corner_radius: 0 }));
+    const chosen = await radius('?only=1&live=0', '.toolbar button.active');
+    const chosenSquare = await radius(`?only=1&live=0&set=${square}`, '.toolbar button.active');
+    check('corner_radius: the chosen toolbar button is 18px by default and 0px at 0', chosen === '18px' && chosenSquare === '0px', `${chosen} | ${chosenSquare}`);
+    const narrow = await radius(`?only=1&live=0&width=370&set=${square}`, '.toolbar.stacked .label');
+    check('corner_radius: the two-line date button on a narrow card is 0px at 0', narrow === '0px', narrow);
+  }
+  {
     // After a good first load, later loads fail: dragging must not start a request loop.
     const { page, context } = await open('?only=1&live=0&delay=50');
     await instrument(page);

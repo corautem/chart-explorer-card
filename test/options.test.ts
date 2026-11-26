@@ -50,6 +50,7 @@ const input = (windowEnd: number, series: PlotSeries[]): PlotInput => ({
   xAxis: { show: true, labelSize: 11, grid: 'none' },
   yAxis: { show: true, labelSize: 11, units: true, zero: false, grid: 'dashed' },
   splitNumber: 4,
+  cornerRadius: 20,
   axisTime: String,
   cursorTime: String,
   axisNumber: String,
@@ -85,5 +86,16 @@ describe('live dots', () => {
     // The axis reaches past the window's end, so the now line shows, without its dot.
     const after = { ...input(NOW - HOUR, [line('a')]), axisEnd: NOW + HOUR };
     expect(nowDot(buildOption(after))).toBe(false);
+  });
+});
+
+describe('corner radius', () => {
+  it('rounds the cursor time label by the radius in the input', () => {
+    const label = (cornerRadius: number) => {
+      const option = buildOption({ ...input(NOW, [line('a')]), cornerRadius });
+      return (option.xAxis as { axisPointer: { label: { borderRadius: number } } }[])[0].axisPointer.label.borderRadius;
+    };
+    expect(label(0)).toBe(0);
+    expect(label(12)).toBe(12);
   });
 });

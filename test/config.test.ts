@@ -155,3 +155,15 @@ describe('card line width', () => {
     expect(widths(normalizeConfig({ entities: ['sensor.demo_a', 'sensor.demo_b'] }))).toEqual([2, 2]);
   });
 });
+
+describe('corner radius', () => {
+  it('reads corner_radius: 20 by default, clamped to 0-20, 20 for anything not a number', () => {
+    const radius = (value: unknown) => normalizeConfig({ entities: ['sensor.a'], corner_radius: value }).cornerRadius;
+    expect(radius(undefined)).toBe(20);
+    expect(radius(0)).toBe(0);
+    expect(radius(20)).toBe(20);
+    expect(radius(-5)).toBe(0);
+    expect(radius(40)).toBe(20);
+    expect(radius('x')).toBe(20);
+  });
+});

@@ -149,6 +149,8 @@ export interface CardConfigInput {
   name_align?: 'left' | 'center' | 'right';
   value_position?: ValuePosition;
   values_color?: ValuesColor;
+  /** Pixels, 0 to 20: how round the toolbar, its buttons and the menu chips are. */
+  corner_radius?: number;
   value_size?: number;
   name_size?: number;
   x_axis_show?: boolean;
@@ -276,6 +278,7 @@ export interface CardConfig {
   nameAlign: 'left' | 'center' | 'right';
   valuePosition: ValuePosition;
   valuesColor: ValuesColor;
+  cornerRadius: number;
   valueSize: number;
   nameSize: number;
   xAxis: { show: boolean; labelSize: number; grid: GridStyle };
@@ -370,6 +373,8 @@ export function normalizeConfig(input: unknown): CardConfig {
     nameAlign: oneOf(c.name_align, 'name_align', ['left', 'center', 'right'], 'left'),
     valuePosition: oneOf(c.value_position, 'value_position', ['above', 'below', 'left', 'right'], 'above'),
     valuesColor: oneOf(c.values_color, 'values_color', ['value', 'name', 'both', 'dot', 'line', 'bar_bottom'], 'value'),
+    // Lenient on purpose: a slider value, and nothing to break the card over.
+    cornerRadius: typeof c.corner_radius === 'number' && Number.isFinite(c.corner_radius) ? clamp(c.corner_radius, 0, 20) : 20,
     valueSize: clamp(positiveNumber(c.value_size, 'value_size', 22), 10, 64),
     nameSize: clamp(positiveNumber(c.name_size, 'name_size', 12), 8, 40),
     xAxis: {

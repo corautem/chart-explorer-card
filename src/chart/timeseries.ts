@@ -106,6 +106,8 @@ export interface PlotInput {
   xAxis: CardConfig['xAxis'];
   yAxis: CardConfig['yAxis'];
   splitNumber: number;
+  /** The card's corner_radius: ECharts draws on a canvas and cannot read the CSS variable. */
+  cornerRadius: number;
   axisTime(ms: number): string;
   cursorTime(ms: number): string;
   axisNumber(value: number): string;
@@ -181,7 +183,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
         fontWeight: 500,
         fontFamily: theme.fontFamily,
         padding: [3, 8],
-        borderRadius: 999,
+        borderRadius: input.cornerRadius,
       },
     },
   });

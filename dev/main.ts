@@ -233,6 +233,9 @@ let hass: HomeAssistant = createHass(hassOptions);
 (window as unknown as { __wsLog: unknown[] }).__wsLog = [];
 
 const only = params.get('only');
+// set=<json>: merged into every card's config (and the editor's), so checks and pictures can show settings.
+const extra = params.get('set');
+if (extra) CONFIGS.forEach((config, i) => (CONFIGS[i] = { ...config, ...JSON.parse(extra) }));
 const cards: (HTMLElement & { hass: HomeAssistant; setConfig(c: CardConfigInput): void })[] = [];
 CONFIGS.forEach((config, index) => {
   if (only && Number(only) !== index + 1) return;

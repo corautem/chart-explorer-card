@@ -167,3 +167,28 @@ describe('corner radius', () => {
     expect(radius('x')).toBe(20);
   });
 });
+
+describe('toolbar and chosen-button settings', () => {
+  const read = (extra: Record<string, unknown>) => normalizeConfig({ entities: ['sensor.a'], ...extra });
+  it('keeps the capsule and the ring, in the theme colours, by default', () => {
+    const c = read({});
+    expect(c.toolbarBackground).toBe(true);
+    expect(c.toolbarColor).toBeUndefined();
+    expect(c.selectionOutline).toBe(true);
+    expect(c.selectionColor).toBeUndefined();
+  });
+  it('reads the switches and takes colours as text or as the picker writes them', () => {
+    const c = read({ toolbar_background: false, selection_outline: false, toolbar_color: '#123456', selection_color: [255, 128, 0] });
+    expect(c.toolbarBackground).toBe(false);
+    expect(c.selectionOutline).toBe(false);
+    expect(c.toolbarColor).toBe('#123456');
+    expect(c.selectionColor).toBe('rgb(255, 128, 0)');
+  });
+  it('rejects a switch that is not true or false, and drops a colour it cannot read', () => {
+    expect(() => read({ toolbar_background: 'no' })).toThrow('toolbar_background must be true or false.');
+    expect(() => read({ selection_outline: 1 })).toThrow('selection_outline must be true or false.');
+    expect(read({ toolbar_color: 42 }).toolbarColor).toBeUndefined();
+    expect(read({ selection_color: [1, 2] }).selectionColor).toBeUndefined();
+    expect(read({ toolbar_color: '  ' }).toolbarColor).toBeUndefined();
+  });
+});

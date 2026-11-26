@@ -94,6 +94,12 @@ export const cardStyles = css`
     background: var(--cec-tint);
     box-shadow: inset 0 0 0 1px var(--cec-ring);
   }
+  .toolbar.no-track {
+    background: none;
+  }
+  .toolbar.no-ring button.active {
+    box-shadow: none;
+  }
   button:disabled {
     opacity: 0.4;
     cursor: default;

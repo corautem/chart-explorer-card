@@ -151,6 +151,13 @@ export interface CardConfigInput {
   values_color?: ValuesColor;
   /** Pixels, 0 to 20: how round the toolbar, its buttons and the menu chips are. */
   corner_radius?: number;
+  /** The faint capsule behind the toolbar buttons. */
+  toolbar_background?: boolean;
+  /** The capsule's colour: CSS text, or [r, g, b] from the colour picker. */
+  toolbar_color?: string | number[];
+  /** The ring around the chosen toolbar button. */
+  selection_outline?: boolean;
+  selection_color?: string | number[];
   value_size?: number;
   name_size?: number;
   x_axis_show?: boolean;
@@ -279,6 +286,10 @@ export interface CardConfig {
   valuePosition: ValuePosition;
   valuesColor: ValuesColor;
   cornerRadius: number;
+  toolbarBackground: boolean;
+  toolbarColor?: string;
+  selectionOutline: boolean;
+  selectionColor?: string;
   valueSize: number;
   nameSize: number;
   xAxis: { show: boolean; labelSize: number; grid: GridStyle };
@@ -375,6 +386,10 @@ export function normalizeConfig(input: unknown): CardConfig {
     valuesColor: oneOf(c.values_color, 'values_color', ['value', 'name', 'both', 'dot', 'line', 'bar_bottom'], 'value'),
     // Lenient on purpose: a slider value, and nothing to break the card over.
     cornerRadius: typeof c.corner_radius === 'number' && Number.isFinite(c.corner_radius) ? clamp(c.corner_radius, 0, 20) : 20,
+    toolbarBackground: bool(c.toolbar_background, 'toolbar_background', true),
+    toolbarColor: cssColor(c.toolbar_color),
+    selectionOutline: bool(c.selection_outline, 'selection_outline', true),
+    selectionColor: cssColor(c.selection_color),
     valueSize: clamp(positiveNumber(c.value_size, 'value_size', 22), 10, 64),
     nameSize: clamp(positiveNumber(c.name_size, 'name_size', 12), 8, 40),
     xAxis: {
@@ -651,6 +666,14 @@ function oneOf<T extends string>(value: unknown, name: string, allowed: readonly
   if (value === undefined || value === null) return fallback;
   if (!allowed.includes(value as T)) throw new Error(`${name} must be one of: ${allowed.join(', ')}.`);
   return value as T;
+}
+
+/** A colour as CSS text, or undefined when unset or unreadable; the picker writes [r, g, b]. */
+function cssColor(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return value.length === 3 && value.every((n) => typeof n === 'number' && Number.isFinite(n)) ? `rgb(${value.join(', ')})` : undefined;
+  }
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
 }
 
 function clamp(value: number, low: number, high: number): number {

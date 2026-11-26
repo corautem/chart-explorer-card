@@ -374,6 +374,29 @@ try {
     check('corner_radius: the two-line date button on a narrow card is 0px at 0', narrow === '0px', narrow);
   }
   {
+    // toolbar_color, toolbar_background, selection_outline and selection_color, each through set=.
+    const read = async (settings, theme, fn) => {
+      const { page, context } = await open(`?only=1&live=0${theme ? '&theme=dark' : ''}&set=${encodeURIComponent(JSON.stringify(settings))}`);
+      await page.waitForTimeout(800);
+      const value = await page.locator(`${card()} .toolbar`).evaluate(fn);
+      await context.close();
+      return value;
+    };
+    const channels = (value) => value.match(/[\d.]+/g).slice(0, 3).map(Number);
+    const labelColour = (el) => getComputedStyle(el.querySelector('.label')).color;
+    const onDark = channels(await read({ toolbar_color: '#202020' }, false, labelColour));
+    const onLight = channels(await read({ toolbar_color: '#f0f0f0' }, true, labelColour));
+    check('toolbar_color: a dark capsule gets light text, a light one dark text',
+      onDark.every((c) => c > 180) && onLight.every((c) => c < 80), `${onDark} | ${onLight}`);
+    const off = await read({ toolbar_background: false, toolbar_color: '#202020' }, false, (el) => getComputedStyle(el).backgroundColor);
+    check('toolbar_background: false leaves the capsule transparent, with a toolbar_color set too', off === 'rgba(0, 0, 0, 0)', off);
+    const ring = (el) => getComputedStyle(el.querySelector('button.active')).boxShadow;
+    const noRing = await read({ selection_outline: false }, false, ring);
+    check('selection_outline: false leaves the chosen button without a ring', noRing === 'none', noRing);
+    const red = await read({ selection_color: '#ff0000' }, false, ring);
+    check('selection_color colours the ring', red.includes('rgba(255, 0, 0, 0.6)'), red);
+  }
+  {
     // After a good first load, later loads fail: dragging must not start a request loop.
     const { page, context } = await open('?only=1&live=0&delay=50');
     await instrument(page);

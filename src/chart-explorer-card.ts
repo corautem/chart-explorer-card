@@ -2203,6 +2203,21 @@ export class ChartExplorerCard extends LitElement {
     `;
   }
 
+  /** toolbar_color and selection_color, on the toolbar alone so the menu and the drag selection keep the theme's. */
+  private _toolbarStyle(config: CardConfig): string {
+    const parts: string[] = [];
+    if (config.toolbarBackground && config.toolbarColor) {
+      const theme = this._theme ?? readTheme(this, this._dark);
+      // The theme's text colour if it reads on the capsule, otherwise the card background.
+      const ink = readableColor(theme.text, theme.background, config.toolbarColor) === theme.text ? theme.text : theme.background;
+      parts.push(`background:${config.toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
+    }
+    if (config.selectionColor) {
+      parts.push(`--cec-tint:${withAlpha(config.selectionColor, 0.2)}`, `--cec-ring:${withAlpha(config.selectionColor, 0.6)}`);
+    }
+    return parts.join(';');
+  }
+
   private _renderToolbar(config: CardConfig) {
     const spec = this._spec;
     const w = this._window;
@@ -2220,10 +2235,10 @@ export class ChartExplorerCard extends LitElement {
     const activePreset = spec ? presetOf(spec) : undefined;
     const itemName = level >= 2 ? buttonLabel : menuLabel;
     const menuText = activeMenuItem ? itemName(activeMenuItem) : activePreset ? presetName(activePreset) : t('presets');
-    const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level >= 3 ? ' shrink' : ''}`;
+    const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level >= 3 ? ' shrink' : ''}${config.toolbarBackground ? '' : ' no-track'}${config.selectionOutline ? '' : ' no-ring'}`;
     return html`
       <div class="toolbar-wrap">
-        <div class=${classes}>
+        <div class=${classes} style=${this._toolbarStyle(config)}>
           ${show.arrows
             ? html`<button class="icon-button" title=${t('previous')} aria-label=${t('previous')} @click=${() => this._step(-1)}>
                 ${icon('chevronLeft')}

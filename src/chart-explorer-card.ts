@@ -296,6 +296,7 @@ export class ChartExplorerCard extends LitElement {
     if (dark !== this._dark) {
       this._dark = dark;
       this._theme = undefined;
+      this.requestUpdate();
       if (!first) this._requestDraw(true);
     }
     if (!this._config) return;

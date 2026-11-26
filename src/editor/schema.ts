@@ -1220,12 +1220,24 @@ export interface Hit {
   group?: Group;
   /** For a field on each entity's page: the folded section that holds it, if any. */
   entity?: { section?: EntitySection };
+  /** For a setting the current choices hide: when it shows. */
+  when?: string;
 }
+
+// Every field shows with these choices, so search finds the ones the current choices hide.
+const SHOW_ALL: FormData = { show_names: true, value_position: 'above', data_source: 'auto' };
+const SHOWN_WHEN: Record<string, string> = {
+  value_position: 'Shown while names are shown',
+  name_align: 'Shown for names above or below their values',
+  five_minute_max_days: 'Shown unless the data source is Always raw history',
+  hourly_max_days: 'Shown unless the data source is Always raw history',
+};
+const BARS_WHEN = 'Shown for bar charts, or with an entity drawn as bars';
 
 const ENTITY_PARTS = entityParts();
 
 /** Settings whose label, helper text, key or option labels hold every word typed; at most 12. */
-export function findSettings(query: string, form: FormData, narrow: boolean): Hit[] {
+export function findSettings(query: string, form: FormData, narrow: boolean, barsShown = true): Hit[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (field: Field, helper?: string) => {
     const text = [LABELS[field.name], helper, field.name, ...(field.selector?.select?.options ?? []).map((o) => o.label)].join(' ').toLowerCase();
@@ -1233,7 +1245,12 @@ export function findSettings(query: string, form: FormData, narrow: boolean): Hi
   };
   const hits: Hit[] = [];
   for (const group of GROUPS) {
-    for (const field of fieldsOf(group.schema(form, narrow))) if (matches(field, HELPERS[field.name])) hits.push({ field, group });
+    const shown = new Set(fieldsOf(group.schema(form, narrow)).map((f) => f.name));
+    for (const field of fieldsOf(group.schema({ ...form, ...SHOW_ALL }, narrow))) {
+      if (!matches(field, HELPERS[field.name])) continue;
+      const when = group.id === 'bars' && !barsShown ? BARS_WHEN : shown.has(field.name) ? undefined : (SHOWN_WHEN[field.name] ?? 'Hidden by other choices');
+      hits.push({ field, group, ...(when ? { when } : {}) });
+    }
   }
   const onEntity = (field: Field) => matches(field, ENTITY_HELPERS[field.name] ?? HELPERS[field.name]);
   for (const field of fieldsOf(ENTITY_PARTS.open)) if (onEntity(field)) hits.push({ field, entity: {} });

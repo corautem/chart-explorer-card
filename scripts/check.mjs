@@ -806,6 +806,23 @@ try {
     check('editor shows four tabs', (await page.locator(`${ed} .tabs button`).count()) === 4);
     const chartHelp = (await page.locator(`${ed} [data-helper="chart_type"]`).textContent()) ?? '';
     check('the Chart type helper says each entity can be drawn its own way', /each entity can be drawn its own way, under Draw as/.test(chartHelp), chartHelp);
+    const search = page.locator(`${ed} .search input`);
+    const status = page.locator(`${ed} [role="status"]`);
+    const statusBefore = await status.count();
+    await search.fill('colour');
+    await page.waitForTimeout(250);
+    const found = (await status.textContent()) ?? '';
+    check('the search status is there before a search and says how many were found', statusBefore === 1 && /^\d+ settings found$/.test(found), `${statusBefore} ${found}`);
+    check('search results are not a tab panel', (await page.locator(`${ed} [role="tabpanel"]`).count()) === 0);
+    await search.fill('zzzz');
+    await page.waitForTimeout(250);
+    check('a search with no results says so', (await status.textContent()) === 'No settings found');
+    await search.fill('stack');
+    await page.waitForTimeout(250);
+    const when = await page.locator(`${ed} .hit .when`).allTextContents();
+    check('a setting the chart type hides is found, with when it shows', when.includes('Shown for bar charts, or with an entity drawn as bars'), when.join(' | '));
+    await search.fill('');
+    await page.waitForTimeout(250);
     const addFirst = await page.evaluate((sel) => {
       const root = document.querySelector(sel).shadowRoot;
       const add = root.querySelector('.add');
@@ -976,6 +993,8 @@ try {
     await change(`${ed} [data-field="name_size"]`, 15);
     const nameSize = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel).shadowRoot.querySelector('.item .name')).fontSize, card());
     check('name text size reaches the card', nameSize === '15px', nameSize);
+    const styleTab = await page.getByRole('tab', { name: /^Style, \d+ changed$/ }).count();
+    check('a tab with changed settings says so in its name', styleTab === 1);
     await page.locator(`${ed} [data-field="values_placement"]`).selectOption('below');
     await page.waitForTimeout(300);
     const below = await page.evaluate((sel) => {

@@ -369,6 +369,7 @@ export class ChartExplorerCardEditor extends LitElement {
             id="tab-${tab.id}"
             aria-selected=${selected ? 'true' : 'false'}
             aria-controls="panel"
+            aria-label=${count ? `${tab.label}, ${count} changed` : nothing}
             tabindex=${this._tab === tab.id ? '0' : '-1'}
             @click=${() => {
               this._query = '';
@@ -377,12 +378,13 @@ export class ChartExplorerCardEditor extends LitElement {
             @keydown=${(event: KeyboardEvent) => this._tabKey(event, index)}
           >
             ${icon(tab.icon)}<span>${tab.label}</span>${count
-              ? html`<span class="tab-count" aria-label="${count} changed">${count}</span>`
+              ? html`<span class="tab-count" aria-hidden="true">${count}</span>`
               : nothing}
           </button>`;
         })}
       </div>
-      <div class="panel" id="panel" role="tabpanel" aria-labelledby="tab-${this._tab}">
+      <div class="live" role="status">${searching ? this._foundText() : ''}</div>
+      <div class="panel" id="panel" role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
         ${searching ? this._renderSearch() : this._renderTab()}
       </div>
     `;
@@ -396,9 +398,7 @@ export class ChartExplorerCardEditor extends LitElement {
   }
 
   private _renderGroup(group: Group) {
-    if (group.id === 'bars' && this._form.chart_type !== 'bar' && !this._entities.some((item) => typeof item !== 'string' && item.type === 'bar')) {
-      return nothing;
-    }
+    if (group.id === 'bars' && !this._barsShown()) return nothing;
     const form = () => this._settingsForm(group.schema(this._form, this._narrow));
     let content: unknown;
     switch (group.id) {
@@ -530,17 +530,31 @@ export class ChartExplorerCardEditor extends LitElement {
     this.requestUpdate();
   }
 
+  private _hits() {
+    return findSettings(this._query, this._form, this._narrow, this._barsShown());
+  }
+
+  /** The live region keeps one element, so a screen reader reads each new count. */
+  private _foundText(): string {
+    const n = this._hits().length;
+    return n === 0 ? 'No settings found' : n === 1 ? '1 setting found' : `${n} settings found`;
+  }
+
+  private _barsShown(): boolean {
+    return this._form.chart_type === 'bar' || this._entities.some((item) => typeof item !== 'string' && item.type === 'bar');
+  }
+
   private _renderSearch() {
-    const hits = findSettings(this._query, this._form, this._narrow);
+    const hits = this._hits();
     const tabName = (tab: TabId) => TABS.find((t) => t.id === tab)?.label;
     return html`
-      <div class="live" aria-live="polite">${hits.length === 1 ? '1 setting' : `${hits.length} settings`}</div>
       ${hits.map((hit) =>
         hit.group
           ? html`<div class="hit">
               <button class="crumb" @click=${() => this._goTo(hit.group as Group)}>
                 ${tabName(hit.group.tab)} › ${hit.group.title} · <code>${hit.field.name}</code>
               </button>
+              ${hit.when ? html`<div class="when">${hit.when}</div>` : nothing}
               ${this._settingsForm([hit.field])}
             </div>`
           : html`<div class="hit">
@@ -1485,10 +1499,14 @@ export class ChartExplorerCardEditor extends LitElement {
     }
 
     /* Search results */
-    .live {
+    .live,
+    .when {
       font-size: 12px;
       color: var(--secondary-text-color);
       margin-bottom: var(--ha-space-2, 8px);
+    }
+    .live:empty {
+      margin: 0;
     }
     .hit {
       padding: 12px;

@@ -1191,6 +1191,61 @@ try {
     await context.close();
   }
 
+  // ---- Editor range order: Change order rows, by mouse, keyboard and touch ----
+  for (const phone of [false, true]) {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50', phone ? { width: 390, height: 900 } : { width: 1400, height: 1400 }, phone ? { hasTouch: true, isMobile: true } : {});
+    await page.waitForTimeout(1200);
+    const saved = async () => JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    const list = `${ed} .range-list[data-list="quick_ranges"]`;
+    const handle = (i) => page.locator(`${list} .order-row .handle`).nth(i);
+    await page.locator(`${ed} .tabs button`, { hasText: 'Time' }).click();
+    await page.locator(`${ed} .group[data-group="toolbar-buttons"] .group-head`).click();
+    await page.waitForTimeout(200);
+    await page.locator(`${list} .order-toggle`).click();
+    await page.waitForTimeout(200);
+    check(`Change order opens the quick ranges as rows${phone ? ' on a phone' : ''}`, (await page.locator(`${list} .order-row`).count()) === 7);
+    await handle(0).scrollIntoViewIfNeeded();
+    const hb = await handle(0).boundingBox();
+    const rowHeight = (await page.locator(`${list} .order-row`).first().boundingBox()).height;
+    const x = hb.x + hb.width / 2;
+    const y = hb.y + hb.height / 2;
+    if (phone) {
+      const cdp = await context.newCDPSession(page);
+      const touch = (type, dy) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: y + dy, id: 1 }] });
+      await touch('touchStart', 0);
+      for (const step of [0.4, 0.8, 1.2, 1.6, 2.0, 2.2]) await touch('touchMove', rowHeight * step);
+      await touch('touchEnd', 0);
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + rowHeight * 1.2, { steps: 6 });
+      await page.mouse.move(x, y + rowHeight * 2.2, { steps: 6 });
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(300);
+    const dragged = (await saved()).quick_ranges;
+    check(`dragging a quick range by ${phone ? 'touch' : 'mouse'} changes the order in the YAML`, isDeepStrictEqual(dragged, ['6h', '12h', '1h', '24h', '7d', '30d', '1y']), JSON.stringify(dragged));
+    if (!phone) {
+      await handle(2).focus();
+      await page.keyboard.press('ArrowUp');
+      await page.waitForTimeout(300);
+      const keyed = (await saved()).quick_ranges;
+      const focused = await page.evaluate((sel) => {
+        const root = document.querySelector(sel).shadowRoot;
+        return [...root.querySelectorAll('.range-list[data-list="quick_ranges"] .order-row .handle')].indexOf(root.activeElement);
+      }, ed);
+      check('arrow keys on a quick range handle move it, and focus follows', isDeepStrictEqual(keyed, ['6h', '1h', '12h', '24h', '7d', '30d', '1y']) && focused === 1, `${JSON.stringify(keyed)} ${focused}`);
+      const live = (await page.locator(`${list} .live`).textContent()).trim();
+      check('each move is read out', live === 'Past hour, 2 of 7', live);
+    }
+    await page.locator(`${list} .order-toggle`).click();
+    await page.waitForTimeout(200);
+    check(`Done closes the rows${phone ? ' on a phone' : ''}`, (await page.locator(`${list} .order-row`).count()) === 0);
+    check(`no page errors in the range order${phone ? ' on a phone' : ''}`, errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
   // ---- Pinch to zoom (touch) ----
   {
     const { page, context } = await open('?only=1&live=0&delay=50', { width: 820, height: 700 }, { hasTouch: true });

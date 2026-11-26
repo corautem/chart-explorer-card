@@ -38,6 +38,8 @@ const STRINGS = {
   reset_defaults: 'the defaults',
   reset_all: 'Reset all',
   undo: 'Undo',
+  change_order: 'Change order',
+  order_done: 'Done',
   reset_all_done: 'Every setting is back at its default. Undo puts them back.',
   reset_all_shown: 'all shown',
   reset_standard_list: 'the standard list',

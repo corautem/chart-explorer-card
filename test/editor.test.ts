@@ -52,24 +52,30 @@ describe('editor form data', () => {
     expect(fromForm(still, base, ['sensor.a']).animation).toBe(true);
   });
 
-  it('tidies toolbar buttons and menu entries: lengths first, shortest first, then presets', () => {
+  it('keeps toolbar buttons and menu entries in the order shown, without repeats or unknown entries', () => {
     expect(tidyRangeItems(['7d', 'nonsense', 'today', '1h', '7d', '2w', '3mo', '45m'])).toEqual(['45m', '1h', '7d', '2w', '3mo', 'today']);
-    const form = { ...toForm(base), quick_ranges: ['30d', 'today', '45m'], presets: ['last_week', '6d', 'today'] };
+    const form = { ...toForm(base), quick_ranges: ['30d', 'today', '45m', '30d', 'nonsense'], presets: ['last_week', '6d', 'today'] };
     expect(fromForm(form, base, ['sensor.a'])).toMatchObject({
-      quick_ranges: ['45m', '30d', 'today'],
-      presets: ['today', 'last_week', '6d'],
+      quick_ranges: ['30d', 'today', '45m'],
+      presets: ['last_week', '6d', 'today'],
     });
   });
 
-  it('keeps the toolbar order written in YAML while the buttons stay the same', () => {
-    const written = { ...base, quick_ranges: ['7d', '1h', 'today'] };
-    expect(fromForm(toForm(written), written, ['sensor.a']).quick_ranges).toEqual(['7d', '1h', 'today']);
-    const added = { ...toForm(written), quick_ranges: ['7d', '1h', 'today', '30d'] };
-    expect(fromForm(added, written, ['sensor.a']).quick_ranges).toEqual(['1h', '7d', '30d', 'today']);
-    const repeated = { ...base, quick_ranges: ['7d', '1h', '7d'] };
-    expect(fromForm(toForm(repeated), repeated, ['sensor.a']).quick_ranges).toEqual(['1h', '7d']);
+  it('writes a range list only when its entries or their order differ from the default, and a rearranged one survives', () => {
+    const standard = fromForm({ ...toForm(base), quick_ranges: ['1h', '6h', '12h', '24h', '7d', '30d', '1y'], presets: [...schemas.BASE_FORM.presets as string[]] }, base, ['sensor.a']);
+    expect(['quick_ranges' in standard, 'presets' in standard]).toEqual([false, false]);
+    const rearranged = { ...base, quick_ranges: ['24h', '1h', '6h', '12h', '7d', '30d', '1y'], presets: ['yesterday', 'today', 'tomorrow', 'this_week', 'last_week', 'this_month', 'last_month', 'this_year', 'last_year'] };
+    const saved = fromForm(toForm(rearranged), rearranged, ['sensor.a']);
+    expect(saved).toEqual(rearranged);
+    expect(fromForm(toForm(saved), saved, ['sensor.a'])).toEqual(rearranged);
   });
 
+  it('puts an entry switched on in its sorted place while the list is in the standard order, and at the end of a rearranged one', () => {
+    expect(schemas.insertRangeItem('quick_ranges', ['1h', '24h'], '6h')).toEqual(['1h', '6h', '24h']);
+    expect(schemas.insertRangeItem('quick_ranges', ['24h', '1h'], '6h')).toEqual(['24h', '1h', '6h']);
+    expect(schemas.insertRangeItem('presets', ['today', 'yesterday', '45m'], 'this_week')).toEqual(['today', 'yesterday', 'this_week', '45m']);
+    expect(schemas.insertRangeItem('presets', ['45m', 'today'], 'yesterday')).toEqual(['45m', 'today', 'yesterday']);
+  });
   it('remembers custom lengths that are switched off, and drops them once switched on', () => {
     const off = fromForm({ ...toForm(base), unused_quick_ranges: ['45m'], unused_presets: ['6d'] }, base, ['sensor.a']);
     expect(off).toMatchObject({ unused_quick_ranges: ['45m'], unused_presets: ['6d'] });

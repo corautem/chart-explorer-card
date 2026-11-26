@@ -40,8 +40,9 @@ import {
   resetKeys,
   SHARED_RESETS,
   stateColorSchema,
-  tidyMenuItems,
   tidyRangeItems,
+  insertRangeItem,
+  rangeIds,
   toForm,
   type EntityItem,
   type Field,
@@ -109,6 +110,7 @@ const glyph = (kind: Glyph, color: string) =>
 
 /** Selects the form of one field, which a reset focuses. */
 const formAt = (key: string) => `ha-form[data-key="${key}"]`;
+const ENTITY_ROWS = '.entities .row';
 
 /** A default as its field shows it; "blank" or "none" when it is empty. */
 const defaultText = (field: Field, value: unknown) =>
@@ -158,6 +160,9 @@ async function loadFormElements(): Promise<void> {
 
 /** A row being dragged: where it started, where it would land, and how far it moved. */
 interface Drag {
+  /** Selector of the dragged list's rows, and what moves an item in it. */
+  rows: string;
+  move: (from: number, to: number) => void;
   from: number;
   to: number;
   pointerId: number;
@@ -177,7 +182,10 @@ class ChartExplorerCardEditor extends LitElement {
   private _editing?: number;
   private _ready = false;
   private _drag?: Drag;
-  private _focusHandle?: number;
+  private _focusHandle?: { rows: string; index: number };
+  /** Range lists open as rows to rearrange, and the last move read out in each. */
+  private readonly _ordering = new Set<RangeListKey>();
+  private _moved: Record<RangeListKey, string> = { quick_ranges: '', presets: '' };
   private _focusTab = false;
   /** The config before Reset all, until the next change in the editor. */
   private _undo?: CardConfigInput;
@@ -228,7 +236,7 @@ class ChartExplorerCardEditor extends LitElement {
 
   protected override updated(): void {
     if (this._focusHandle !== undefined) {
-      this.renderRoot.querySelectorAll<HTMLElement>('.entities .handle')[this._focusHandle]?.focus();
+      this.renderRoot.querySelectorAll<HTMLElement>(`${this._focusHandle.rows} .handle`)[this._focusHandle.index]?.focus();
       this._focusHandle = undefined;
     }
     if (this._focusAfter) {
@@ -646,16 +654,15 @@ class ChartExplorerCardEditor extends LitElement {
   private _lists(key: RangeListKey) {
     const unusedKey = key === 'quick_ranges' ? 'unused_quick_ranges' : 'unused_presets';
     const defaults: readonly string[] = key === 'quick_ranges' ? DEFAULT_QUICK_RANGES : PRESET_IDS;
-    const tidy = key === 'quick_ranges' ? tidyRangeItems : tidyMenuItems;
-    const selected = tidy(this._form[key]);
+    const selected = rangeIds(this._form[key]);
     const unused = tidyRangeItems(this._form[unusedKey]).filter((id) => !selected.includes(id));
     const custom = tidyRangeItems([...selected.filter((id) => !defaults.includes(id)), ...unused]);
-    return { unusedKey, defaults, tidy, selected, unused, custom };
+    return { unusedKey, defaults, selected, unused, custom };
   }
 
   private _saveLists(key: RangeListKey, selected: string[], unused: string[]): void {
-    const { unusedKey, tidy } = this._lists(key);
-    this._form = { ...this._form, [key]: tidy(selected), [unusedKey]: tidyRangeItems(unused) };
+    const { unusedKey } = this._lists(key);
+    this._form = { ...this._form, [key]: selected, [unusedKey]: tidyRangeItems(unused) };
     this._commit();
   }
 
@@ -665,8 +672,22 @@ class ChartExplorerCardEditor extends LitElement {
     if (selected.includes(id)) {
       this._saveLists(key, selected.filter((x) => x !== id), defaults.includes(id) ? unused : [...unused, id]);
     } else {
-      this._saveLists(key, [...selected, id], unused.filter((x) => x !== id));
+      this._saveLists(key, insertRangeItem(key, selected, id), unused.filter((x) => x !== id));
     }
+  }
+
+  private _moveRange(key: RangeListKey, from: number, to: number): void {
+    const { selected, unused } = this._lists(key);
+    const [id] = selected.splice(from, 1);
+    selected.splice(to, 0, id);
+    this._moved = { ...this._moved, [key]: `${rangeLabel(id)}, ${to + 1} of ${selected.length}` };
+    this._saveLists(key, selected, unused);
+  }
+
+  private _toggleOrder(key: RangeListKey): void {
+    if (!this._ordering.delete(key)) this._ordering.add(key);
+    this._moved = { ...this._moved, [key]: '' };
+    this.requestUpdate();
   }
 
   private _deleteRange(key: RangeListKey, id: string): void {
@@ -688,7 +709,7 @@ class ChartExplorerCardEditor extends LitElement {
     const id = tidyRangeItems([`${ahead ? '+' : ''}${amount}${unit}`])[0];
     const { selected, unused } = this._lists(key);
     if (!id || selected.includes(id)) return;
-    this._saveLists(key, [...selected, id], unused.filter((x) => x !== id));
+    this._saveLists(key, insertRangeItem(key, selected, id), unused.filter((x) => x !== id));
   }
 
   /** Adds a span typed as -12h+60h or today+72h; anything else is refused and the box stays for a fix. */
@@ -704,7 +725,46 @@ class ChartExplorerCardEditor extends LitElement {
     input.value = '';
     const { selected, unused } = this._lists(key);
     if (selected.includes(span.id)) return;
-    this._saveLists(key, [...selected, span.id], unused.filter((x) => x !== span.id));
+    this._saveLists(key, insertRangeItem(key, selected, span.id), unused.filter((x) => x !== span.id));
+  }
+
+  /** Change order under a list; open, its entries as rows with drag handles, and Done. */
+  private _renderOrder(key: RangeListKey, selected: string[]) {
+    if (selected.length < 2) return nothing;
+    const open = this._ordering.has(key);
+    const rows = `.range-list[data-list="${key}"] .order-row`;
+    const move = (from: number, to: number) => this._moveRange(key, from, to);
+    return html`
+      ${open
+        ? html`<div class="order beside ${this._drag?.rows === rows ? 'dragging' : ''}">
+              ${selected.map((id, index) => {
+                const on = this._handleEvents(index, rows, selected.length, move);
+                const label = rangeLabel(id);
+                return html`<div class="row order-row ${this._drag?.rows === rows && this._drag.from === index ? 'lifted' : ''}" style=${this._rowShift(index, rows)}>
+                  <span
+                    class="handle"
+                    role="button"
+                    tabindex="0"
+                    title="Drag to reorder"
+                    aria-label="Move ${label}"
+                    @pointerdown=${on.down}
+                    @pointermove=${on.move}
+                    @pointerup=${on.up}
+                    @pointercancel=${on.up}
+                    @keydown=${on.key}
+                  >
+                    ${icon('drag')}
+                  </span>
+                  <span class="row-name">${label}</span>
+                </div>`;
+              })}
+            </div>
+            <div class="live beside" role="status">${this._moved[key]}</div>`
+        : nothing}
+      <button class="order-toggle beside" aria-expanded=${open ? 'true' : 'false'} @click=${() => this._toggleOrder(key)}>
+        ${t(open ? 'order_done' : 'change_order')}
+      </button>
+    `;
   }
 
   /**
@@ -748,6 +808,7 @@ class ChartExplorerCardEditor extends LitElement {
           resetName(title, t('reset_standard_list')),
           reset,
         )}
+        ${this._renderOrder(key, selected)}
         <div class="add-range beside">
           ${key === 'presets'
             ? html`<select class="direction" aria-label="Past or next">
@@ -817,11 +878,12 @@ class ChartExplorerCardEditor extends LitElement {
 
   // Dragging works with mouse and touch through pointer events; the handle
   // also moves its row with the arrow keys.
-  private _dragStart(event: PointerEvent, index: number): void {
+  private _dragStart(event: PointerEvent, index: number, rows: string, move: Drag['move']): void {
     if (event.button !== 0) return;
-    const rows = [...this.renderRoot.querySelectorAll<HTMLElement>('.entities .row')];
-    const rects = rows.map((row) => row.getBoundingClientRect());
+    const rects = [...this.renderRoot.querySelectorAll<HTMLElement>(rows)].map((row) => row.getBoundingClientRect());
     this._drag = {
+      rows,
+      move,
       from: index,
       to: index,
       pointerId: event.pointerId,
@@ -848,23 +910,33 @@ class ChartExplorerCardEditor extends LitElement {
     const drag = this._drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
     this._drag = undefined;
-    if (drag.to !== drag.from) this._moveTo(drag.from, drag.to);
+    if (drag.to !== drag.from) drag.move(drag.from, drag.to);
     else this.requestUpdate();
   }
 
-  private _handleKey(event: KeyboardEvent, index: number): void {
+  private _handleKey(event: KeyboardEvent, index: number, rows: string, length: number, move: Drag['move']): void {
     const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     const to = index + by;
-    if (!by || to < 0 || to >= this._entities.length) return;
+    if (!by || to < 0 || to >= length) return;
     event.preventDefault();
-    this._focusHandle = to;
-    this._moveTo(index, to);
+    this._focusHandle = { rows, index: to };
+    move(index, to);
+  }
+
+  /** The pointer and key handlers of a drag handle in the list whose rows `rows` selects. */
+  private _handleEvents(index: number, rows: string, length: number, move: Drag['move']) {
+    return {
+      down: (event: PointerEvent) => this._dragStart(event, index, rows, move),
+      move: (event: PointerEvent) => this._dragMove(event),
+      up: (event: PointerEvent) => this._dragEnd(event),
+      key: (event: KeyboardEvent) => this._handleKey(event, index, rows, length, move),
+    };
   }
 
   /** How far a row shifts while another is dragged past it. */
-  private _rowShift(index: number): string {
+  private _rowShift(index: number, rows: string): string {
     const drag = this._drag;
-    if (!drag) return '';
+    if (!drag || drag.rows !== rows) return '';
     if (index === drag.from) return `transform:translateY(${drag.dy}px)`;
     if (drag.from < drag.to && index > drag.from && index <= drag.to) return `transform:translateY(${-drag.height}px)`;
     if (drag.to < drag.from && index >= drag.to && index < drag.from) return `transform:translateY(${drag.height}px)`;
@@ -915,7 +987,7 @@ class ChartExplorerCardEditor extends LitElement {
             @value-changed=${this._onAdd}
           ></ha-form>
         </div>
-        <div class="entities ${this._drag ? 'dragging' : ''}">
+        <div class="entities ${this._drag?.rows === ENTITY_ROWS ? 'dragging' : ''}">
           ${entities.length
             ? entities.map((item, index) => this._renderEntityRow(item, index, theme))
             : html`<div class="note">No entities yet. Search for one above.</div>`}
@@ -929,26 +1001,27 @@ class ChartExplorerCardEditor extends LitElement {
     const e = typeof item === 'string' ? undefined : item;
     const id = entityId(item);
     const name = this._displayName(item);
-    const lifted = this._drag?.from === index;
+    const lifted = this._drag?.rows === ENTITY_ROWS && this._drag.from === index;
     const kind = this._glyphKind(item);
+    const on = this._handleEvents(index, ENTITY_ROWS, this._entities.length, (from, to) => this._moveTo(from, to));
     const chips = [
       ...(e?.show_in_chart === false ? [['Values row only', '']] : []),
       ...(e?.show_in_header === false ? [['Chart only', '']] : []),
       ...(this.hass && !this.hass.states[id] ? [['Entity not found', 'missing']] : []),
     ];
     return html`
-      <div class="row ${lifted ? 'lifted' : ''}" style=${this._rowShift(index)}>
+      <div class="row ${lifted ? 'lifted' : ''}" style=${this._rowShift(index, ENTITY_ROWS)}>
         <span
           class="handle"
           role="button"
           tabindex="0"
           title="Drag to reorder"
           aria-label="Reorder ${name}"
-          @pointerdown=${(event: PointerEvent) => this._dragStart(event, index)}
-          @pointermove=${(event: PointerEvent) => this._dragMove(event)}
-          @pointerup=${(event: PointerEvent) => this._dragEnd(event)}
-          @pointercancel=${(event: PointerEvent) => this._dragEnd(event)}
-          @keydown=${(event: KeyboardEvent) => this._handleKey(event, index)}
+          @pointerdown=${on.down}
+          @pointermove=${on.move}
+          @pointerup=${on.up}
+          @pointercancel=${on.up}
+          @keydown=${on.key}
         >
           ${icon('drag')}
         </span>
@@ -1337,7 +1410,8 @@ class ChartExplorerCardEditor extends LitElement {
       flex: 1;
       min-width: 0;
     }
-    .reset-all {
+    .reset-all,
+    .order-toggle {
       flex: none;
       height: 40px;
       padding: 0 16px;
@@ -1349,7 +1423,20 @@ class ChartExplorerCardEditor extends LitElement {
       border-radius: var(--cec-pill);
       cursor: pointer;
     }
-    .reset-all:hover {
+    .order-toggle {
+      height: 32px;
+      margin-bottom: var(--ha-space-3, 12px);
+    }
+    .order {
+      position: relative;
+      margin-bottom: var(--ha-space-2, 8px);
+    }
+    .order-row {
+      grid-template-columns: 32px minmax(0, 1fr);
+      min-height: 44px;
+    }
+    .reset-all:hover,
+    .order-toggle:hover {
       background: var(--cec-hover);
     }
     .search svg {

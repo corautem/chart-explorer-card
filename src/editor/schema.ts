@@ -170,6 +170,19 @@ export function tidyRangeItems(value: unknown): string[] {
   return sortRangeItems(items).map(rangeItemId);
 }
 
+/** Valid range ids without repeats, in the order given: the order the card shows them. */
+export function rangeIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids = value.map((text) => parseRangeItem(String(text))).filter((item): item is RangeItem => Boolean(item)).map(rangeItemId);
+  return [...new Set(ids)];
+}
+
+/** Adds an entry: in its sorted place while the list is in the standard order, so it stays so; otherwise at the end. */
+export function insertRangeItem(key: string, list: string[], id: string): string[] {
+  const sort = key === 'presets' ? tidyMenuItems : tidyRangeItems;
+  return same(list, sort(list)) ? sort([...list, id]) : [...list, id];
+}
+
 /** Menu entries: presets in their usual order first, then lengths, shortest first. */
 export function tidyMenuItems(value: unknown): string[] {
   const ids = tidyRangeItems(value);
@@ -224,14 +237,10 @@ export function fromForm(form: FormData, original: CardConfigInput, entities: En
     if (!isBlank(value) && !same(value, fallback)) out[key] = value;
   }
 
-  const tidied = tidyRangeItems(form.quick_ranges ?? DEFAULT_QUICK_RANGES);
-  // The card shows the buttons in the order written, so that order stays while the buttons are the same (and none repeat).
-  const written = original.quick_ranges;
-  const toolbar =
-    Array.isArray(written) && written.length === tidied.length && same(tidyRangeItems(written), tidied) ? written : tidied;
-  if (!same(toolbar, tidyRangeItems(DEFAULT_QUICK_RANGES))) out.quick_ranges = toolbar;
-  const menu = tidyMenuItems(form.presets ?? PRESET_IDS);
-  if (!same(menu, [...PRESET_IDS])) out.presets = menu;
+  const toolbar = rangeIds(form.quick_ranges ?? DEFAULT_QUICK_RANGES);
+  if (!same(toolbar, DEFAULT_QUICK_RANGES)) out.quick_ranges = toolbar;
+  const menu = rangeIds(form.presets ?? PRESET_IDS);
+  if (!same(menu, PRESET_IDS)) out.presets = menu;
   // Custom lengths switched off: kept so the editor can offer them again.
   for (const [key, list] of [
     ['unused_quick_ranges', toolbar],
@@ -1270,7 +1279,7 @@ export const GROUPS: Group[] = [
     fold: true,
     schema: () => [{ name: 'show_quick_ranges', selector: { boolean: {} } }],
     extra: ['quick_ranges', 'unused_quick_ranges'],
-    summary: (f) => (menuHidden(f) ? 'Hidden with the Presets menu' : f.show_quick_ranges === false ? 'Off' : tidyRangeItems(f.quick_ranges).join(' · ') || 'None'),
+    summary: (f) => (menuHidden(f) ? 'Hidden with the Presets menu' : f.show_quick_ranges === false ? 'Off' : rangeIds(f.quick_ranges).join(' · ') || 'None'),
   },
   {
     tab: 'time',
@@ -1281,7 +1290,7 @@ export const GROUPS: Group[] = [
     extra: ['presets', 'unused_presets'],
     summary: (f) => {
       if (menuHidden(f)) return 'Hidden with the Presets menu';
-      const items = tidyMenuItems(f.presets).map(rangeLabel);
+      const items = rangeIds(f.presets).map(rangeLabel);
       return items.length ? items.slice(0, 3).join(' · ') + (items.length > 3 ? ` +${items.length - 3}` : '') : 'None';
     },
   },

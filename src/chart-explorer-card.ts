@@ -397,8 +397,9 @@ export class ChartExplorerCard extends LitElement {
     const upwards = this._config?.toolbarPosition === 'bottom';
     const inCard = upwards ? bar.top - card.top : card.bottom - bar.bottom;
     const inView = upwards ? bar.top : window.innerHeight - bar.bottom;
-    // 16 px: the menu sits 12 px from the toolbar (6 px gap plus the toolbar's own margin), and keeps 4 px of air.
-    const room = Math.min(Math.max(inCard - 16, 220), inView - 16, 440);
+    // Upwards the menu sits 12 px from the toolbar (the bottom toolbar's padding adds to the 6 px gap), so 16 keeps 4 px of air; downwards the gap is 6 px, so 10 does.
+    const reserve = upwards ? 16 : 10;
+    const room = Math.min(Math.max(inCard - reserve, 220), inView - reserve, 440);
     menu.style.maxHeight = `${Math.max(140, room)}px`;
   }
 

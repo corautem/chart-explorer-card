@@ -9,7 +9,7 @@ type Schema = {
   schema?: Schema[];
   selector?: Record<string, Record<string, unknown>>;
 };
-type Option = string | { value: string; label: string; image?: string | { src: string; src_dark?: string } };
+type Option = string | { value: string; label: string; description?: string; disabled?: boolean; image?: string | { src: string; src_dark?: string } };
 
 const hex = (rgb: unknown) =>
   Array.isArray(rgb) ? `#${rgb.map((n) => Number(n).toString(16).padStart(2, '0')).join('')}` : '#000000';
@@ -177,7 +177,7 @@ class FakeHaForm extends HTMLElement {
       row.append(range, box);
       wrap.append(lab, row);
       input = range;
-    } else if ('select' in selector && selector.select.mode === 'box') {
+    } else if ('select' in selector && selector.select.mode === 'box' && !selector.select.multiple && !selector.select.custom_value) {
       // Columns: min(box_max_columns, options), default 3; the selected box gets a primary overlay, as in Home Assistant.
       const options = (selector.select.options as Option[]) ?? [];
       const columns = Math.min(Number(selector.select.box_max_columns ?? 3), options.length);
@@ -197,11 +197,18 @@ class FakeHaForm extends HTMLElement {
         radio.type = 'radio';
         radio.name = group;
         radio.checked = on;
+        radio.disabled = typeof option !== 'string' && Boolean(option.disabled);
         radio.onchange = () => emit(s.name, optionValue(option));
         const text = document.createElement('span');
         text.textContent = optionLabel(option);
         head.append(radio, text);
         item.append(head);
+        const description = typeof option === 'string' ? undefined : option.description;
+        if (description) {
+          const small = document.createElement('small');
+          small.textContent = description;
+          head.append(small);
+        }
         const image = typeof option === 'string' ? undefined : option.image;
         if (image) {
           const img = document.createElement('img');

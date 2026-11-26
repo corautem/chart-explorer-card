@@ -466,13 +466,15 @@ export const HELPERS: Record<string, string> = {
   timeline_row_height: 'Height of each strip in pixels.',
   timeline_names: 'The entity name above each strip, so strips can be told apart.',
   timeline_labels: 'The state, such as Standby, inside each part of a strip that is wide enough.',
-  type: 'Automatic: numbers as lines, text and on/off states as a strip. A band shades the chart while the entity is on.',
+  type: 'Automatic draws numbers as lines (bars in a bar chart) and text or on/off states, such as a heat pump status, as a strip under the chart. A band shades the chart behind the lines while the entity is on.',
   on_states: 'Leave empty to shade every state except off, idle, standby and the like.',
   default_range: 'The window the card opens with: any quick range, menu entry or preset.',
   toolbar_position: 'Where the time controls and the download button sit.',
   height: 'Height of the chart area in pixels, without the toolbar and values.',
   values_placement: 'Above or below the chart.',
-  values_color: 'Coloured text is darkened or lightened where needed to stay readable.',
+  values_color: "Where each entity's colour shows in the values row. Coloured text is darkened or lightened where needed to stay readable.",
+  value_position: 'Where each value sits relative to its entity name.',
+  values_align: 'How the entities spread across the card. Spread puts the first and last at the edges; Even leaves the same room around each.',
   name_align: 'How each name lines up with its value when one sits above the other.',
   line_width: "For every line on the card. A width set on an entity's page applies to that entity instead.",
   faded_opacity: 'How visible a line stays after you tap its name.',
@@ -480,9 +482,9 @@ export const HELPERS: Record<string, string> = {
   show_quick_ranges: 'At the top of the Presets menu.',
   show_presets_menu: 'Holds the quick ranges (1h, 6h…), the menu entries and Custom…; turned off, none of them are shown.',
   show_download: 'CSV and PNG export.',
-  drag_action: 'Pinch or Ctrl + wheel zooms; Shift + drag selects a part; double-tap goes back.',
+  drag_action: 'Either way, pinch or Ctrl + mouse wheel zooms and Shift + drag selects a part. Double-click or double-tap goes back to the window picked in the toolbar.',
   values_gap: 'Between one entity and the next.',
-  show_names: 'Tapping a name on the card fades its entity.',
+  show_names: 'Tapping a name on the card fades its entity, so without names an entity cannot be faded by tapping; hovering a value still shows whose it is.',
   show_name: 'Turned off, only the value or state shows. Tapping the name is what fades the entity, so it cannot be faded by tapping without it.',
   y_padding_top: 'A share of the value range left empty at the top. 0 puts the highest value on the top edge.',
   y_padding_bottom: 'A share of the value range left empty at the bottom. 0 puts the lowest value on the bottom edge.',
@@ -496,10 +498,10 @@ export const HELPERS: Record<string, string> = {
   y_axis_zero: 'Each axis starts at zero instead of fitting the values closely.',
   lightweight: 'No animations, and live updates redraw the chart at most every 10 seconds. Saves processor time and battery on tablets and phones.',
   animation: 'Smooth transitions when the chart changes. Follows lightweight mode unless you change it here.',
-  data_source: 'Automatic: every change for short windows, averages for long ones. Raw history loads more; statistics load less.',
-  raw_max_hours: 'In Automatic, longer windows switch to averages. An attribute\'s history loads only this far back.',
-  five_minute_max_days: 'Kept only as long as raw history; older parts use hourly averages.',
-  hourly_max_days: 'Longer windows use daily, then weekly, averages.',
+  data_source: 'Automatic: every recorded change for short windows, averages for long ones. Raw history always shows every change and loads more; statistics load less and average each period.',
+  raw_max_hours: "In Automatic, longer windows switch to averages; higher values show more detail and load more data. An attribute's history loads only this far back.",
+  five_minute_max_days: 'Home Assistant keeps 5-minute averages only as long as raw history; older parts use hourly averages.',
+  hourly_max_days: 'Longer windows use daily averages, and weekly ones beyond three years.',
   csv_separator: 'Comma suits most programs; Excel set up for European formats expects a semicolon.',
   csv_decimal: 'Use a comma with the semicolon separator for European Excel.',
   csv_fill: 'Blank keeps only the recorded points. Repeat fills each empty cell with that entity\'s last value, which suits Excel charts and formulas.',
@@ -516,13 +518,13 @@ export const HELPERS: Record<string, string> = {
   multiply:
     'Multiplies every value of this entity, for a unit the card cannot convert, such as 1000 to show a sensor in kW as W; set the unit to match. W and kW, Wh and kWh are converted without it. Leave empty for none.',
   divide_by:
-    'Draws this meter\'s rise divided by theirs, added together: heat delivered over electricity used gives a COP. Wh and kWh convert; no unit unless you set one.',
+    "Makes this meter a ratio: its rise in each period divided by the rise of these meters, added together. Heat delivered over electricity used gives a heat pump's COP. Wh and kWh convert; the ratio has no unit unless you set one, such as COP.",
   add: 'Meters whose rise is added to this one\'s before dividing, such as hot water to space heating.',
   min_divisor:
     'Periods where the divisor rose less than this, in its unit, stay empty, so a nearly idle day shows no absurd ratio. Leave empty for 50 Wh (0.05 kWh); other units count anything above zero.',
   attribute_time: 'The key holding each item\'s time. It is found automatically when it is called period_start, start, datetime, time and the like.',
-  y_axis: 'Automatic gives the first unit the left scale and the second the right, so 1,500 W does not flatten a 20 °C line.',
-  statistic: 'Long windows draw one point per 5 minutes, hour or day. Highest keeps short peaks, lowest keeps dips; meters always show their reading.',
+  y_axis: 'Entities with different units cannot share one scale: 1,500 W would flatten a 20 °C line. Automatic gives the first unit the left scale and the second the right; Left or Right puts this entity on that scale.',
+  statistic: 'For every entity: windows longer than 24 hours draw one point per 5 minutes, hour or day, with its average, lowest and highest value. Highest keeps short peaks, lowest keeps dips; energy and water meters always show their reading. An entity can choose differently on its own page.',
 };
 
 type Option = [value: string, label: string];
@@ -747,7 +749,7 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 export const ENTITY_HELPERS: Record<string, string> = {
   width: "Starts at the card's line width (Style tab, Lines and tooltip). A different width here applies to this entity only.",
   statistic:
-    'Same as the card follows the Data tab. Meter reading works for energy and water meters only, lowest and highest for measurements only.',
+    'Same as the card follows the Data tab. Highest keeps short peaks visible on long windows; lowest shows the dips. Meter reading works for energy and water meters only, lowest and highest for measurements only.',
 };
 
 const KIND_NAMES: Record<string, string> = { line: 'line', bar: 'bars', timeline: 'timeline strip', band: 'band' };

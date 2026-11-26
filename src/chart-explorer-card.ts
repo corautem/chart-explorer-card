@@ -2129,8 +2129,8 @@ export class ChartExplorerCard extends LitElement {
     const w = this._window;
     const spec = this._spec;
     if (!chart || !config || !w || !spec) return;
-    this._draw();
     this._setFocus(undefined); // a dimmed line must not reach the file
+    this._draw();
     const theme = this._theme ?? readTheme(this, this._dark);
     try {
       const blob = await chartPng(chart, {

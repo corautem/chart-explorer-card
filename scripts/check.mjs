@@ -298,6 +298,48 @@ try {
     await context.close();
   }
   {
+    // A dark theme whose text colour is not hex: Home Assistant leaves --rgb-primary-text-color at its default
+    // (33, 33, 33) while --primary-text-color is light. The toolbar's track must follow the light colour.
+    const { page, context } = await open('?only=1&live=0&theme=dark');
+    await page.waitForTimeout(800);
+    await page.locator(card()).evaluate((el) => {
+      el.style.setProperty('--rgb-primary-text-color', '33, 33, 33');
+      el.style.setProperty('--primary-text-color', 'rgb(225, 225, 225)');
+    });
+    const track = await page.locator(`${card()} .toolbar`).evaluate((el) => getComputedStyle(el).backgroundColor);
+    // Chromium reports rgba(r, g, b, a) or color(srgb r g b / a); read the first channel on a 0-255 scale.
+    const channel = (value) => {
+      const [first] = value.match(/[\d.]+/g).map(Number);
+      return value.startsWith('color(') ? first * 255 : first;
+    };
+    check('dark theme: the toolbar track follows the text colour, not the rgb default', Math.abs(channel(track) - 225) < 2, track);
+    await context.close();
+  }
+  {
+    // Windows contrast themes: the dot on Now stays visible, and a focused chosen button looks unlike a chosen one.
+    const { page, context } = await open('?only=1&live=0', undefined, { forcedColors: 'active' });
+    await page.waitForTimeout(800);
+    const dot = await page.locator(`${card()} .now`).evaluate((el) => {
+      const dotColour = getComputedStyle(el, '::before').backgroundColor;
+      return { dot: dotColour, bar: getComputedStyle(el.closest('.toolbar')).backgroundColor, live: el.classList.contains('live') };
+    });
+    // The colour without its alpha: a forced dot is Canvas-coloured, the same as the bar under it.
+    const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).join(',');
+    check('forced colours: the live dot on Now has a colour of its own', dot.live && rgb(dot.dot) !== rgb(dot.bar) && dot.dot !== 'rgba(0, 0, 0, 0)', JSON.stringify(dot));
+    const chosen = page.locator(`${card()} .toolbar button.active`).first();
+    const ring = () => chosen.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} ${style.outlineOffset}`;
+    });
+    const resting = await ring();
+    await chosen.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const focused = await ring();
+    check('forced colours: the focused chosen button has an outline unlike the chosen state', !focused.startsWith('none') && focused !== resting, `${resting} | ${focused}`);
+    await context.close();
+  }
+  {
     // After a good first load, later loads fail: dragging must not start a request loop.
     const { page, context } = await open('?only=1&live=0&delay=50');
     await instrument(page);

@@ -20,9 +20,21 @@ export const cardStyles = css`
     padding: 10px 12px 8px;
     overflow: visible;
   }
-  /* In a dark theme a raised surface is a step lighter than the card, so menus stand off it. */
-  ha-card.dark {
-    --cec-surface: color-mix(in srgb, var(--card-background-color, #1c1c1c) 94%, #fff);
+  /* Home Assistant sets --rgb-primary-text-color and --rgb-primary-color only when a theme gives the colour
+     in hex, so the rgba() lines above can leave a dark card with dark tracks. Where color-mix() exists, mix
+     from the colours themselves. A custom property takes any value, so an engine without color-mix() would
+     not fall back to an earlier line: the dark surface sits inside this block too. */
+  @supports (color: color-mix(in srgb, red, blue)) {
+    :host {
+      --cec-track: color-mix(in srgb, var(--primary-text-color, #212121) 5%, transparent);
+      --cec-hover: color-mix(in srgb, var(--primary-text-color, #212121) 7%, transparent);
+      --cec-tint: color-mix(in srgb, var(--primary-color, #03a9f4) 20%, transparent);
+      --cec-ring: color-mix(in srgb, var(--primary-color, #03a9f4) 60%, transparent);
+    }
+    /* In a dark theme a raised surface is a step lighter than the card, so menus stand off it. */
+    ha-card.dark {
+      --cec-surface: color-mix(in srgb, var(--card-background-color, #1c1c1c) 94%, #fff);
+    }
   }
   .title {
     font-size: 16px;
@@ -726,6 +738,20 @@ export const cardStyles = css`
     button.active {
       outline: 2px solid Highlight;
       outline-offset: -2px;
+    }
+    /* The focus ring sits inside the chosen button's outline, in another colour. */
+    button.active:focus-visible {
+      outline: 2px solid CanvasText;
+      outline-offset: -5px;
+    }
+    /* Backgrounds and shadows are forced away: the dot on Now becomes a ring, filled while live. */
+    .now::before {
+      box-sizing: border-box;
+      border: 1.5px solid CanvasText;
+    }
+    .now.live::before {
+      background: Highlight;
+      border-color: Highlight;
     }
   }
 `;

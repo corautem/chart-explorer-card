@@ -276,7 +276,7 @@ describe('editor summaries', () => {
 describe('editor groups', () => {
   type Field = { name: string };
   // Keys a group edits that a card with nothing set leaves out of the form.
-  const UNSET_AT_DEFAULTS = ['title'];
+  const UNSET_AT_DEFAULTS = ['title', ...schemas.CARD_COLORS];
   const keys = schemas.GROUPS.flatMap(schemas.groupKeys);
 
   it('puts every setting of the form in exactly one group', () => {
@@ -294,5 +294,31 @@ describe('editor groups', () => {
         expect(hits.some((hit) => hit.field.name === name && hit.group === group), name).toBe(true);
       }
     }
+  });
+});
+
+describe('editor card colours and shape', () => {
+  const NEW_KEYS = ['corner_radius', 'line_focus', 'toolbar_background', 'toolbar_color', 'selection_outline', 'selection_color'];
+  const plain: CardConfigInput = { type: 'custom:chart-explorer-card', entities: ['sensor.demo_power'] };
+
+  it('adds none of the new settings to a config that has none', () => {
+    const out = fromForm(toForm(plain), plain, plain.entities as string[]) as Record<string, unknown>;
+    for (const key of NEW_KEYS) expect(out, key).not.toHaveProperty(key);
+  });
+
+  it('writes a picked colour and leaves the colour in use unwritten', () => {
+    expect(schemas.cardColor([255, 255, 255], undefined, '#ffffff')).toBeUndefined();
+    expect(schemas.cardColor([17, 34, 51], undefined, '#ffffff')).toBe('#112233');
+    expect(schemas.cardColor([255, 0, 0], '#F00', '#ffffff')).toBe('#F00');
+    const form = { ...toForm(plain), toolbar_color: '#112233', corner_radius: 8, line_focus: false };
+    const out = fromForm(form, plain, plain.entities as string[]) as Record<string, unknown>;
+    expect(out).toMatchObject({ toolbar_color: '#112233', corner_radius: 8, line_focus: false });
+    expect(out).not.toHaveProperty('selection_color');
+  });
+
+  it('keeps colours written as RGB in YAML', () => {
+    const rgb: CardConfigInput = { ...plain, selection_color: [10, 20, 30] };
+    expect(fromForm(toForm(rgb), rgb, plain.entities as string[])).toMatchObject({ selection_color: [10, 20, 30] });
+    expect(schemas.cardColor([10, 20, 30], [10, 20, 30], '#03a9f4')).toEqual([10, 20, 30]);
   });
 });

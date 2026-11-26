@@ -34,6 +34,9 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   show_quick_ranges: true,
   show_presets_menu: true,
   show_download: true,
+  corner_radius: 20,
+  toolbar_background: true,
+  selection_outline: true,
   drag_action: 'pan',
   values_placement: 'above',
   value_position: 'above',
@@ -41,6 +44,7 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   name_align: 'left',
   values_align: 'left',
   values_gap: 18,
+  line_focus: true,
   show_names: true,
   value_size: 22,
   name_size: 12,
@@ -93,6 +97,11 @@ const ORDER = [
   'show_quick_ranges',
   'show_presets_menu',
   'show_download',
+  'corner_radius',
+  'toolbar_background',
+  'toolbar_color',
+  'selection_outline',
+  'selection_color',
   'drag_action',
   'height',
   'values_placement',
@@ -101,6 +110,7 @@ const ORDER = [
   'name_align',
   'values_align',
   'values_gap',
+  'line_focus',
   'show_names',
   'value_size',
   'name_size',
@@ -208,6 +218,7 @@ export function fromForm(form: FormData, original: CardConfigInput, entities: En
   if (typeof form.title === 'string' && form.title.trim()) out.title = form.title;
   out.entities = entities;
 
+  for (const key of CARD_COLORS) if (!isBlank(form[key])) out[key] = form[key];
   for (const [key, fallback] of Object.entries(DEFAULTS)) {
     const value = form[key];
     if (!isBlank(value) && !same(value, fallback)) out[key] = value;
@@ -296,6 +307,15 @@ export function pickedColor(rgb: number[], original: string | undefined, automat
   const was = original === undefined ? undefined : toRgb(original);
   if (was && toHex(was) === hex) return original;
   return hex === toHex(toRgb(automatic) ?? [0, 0, 0]) ? undefined : hex;
+}
+
+/** Card colours with no default: the picker shows the colour in use until one is picked. */
+export const CARD_COLORS = ['toolbar_color', 'selection_color'];
+
+/** What a card colour picker writes: nothing for the colour in use, the colour as written while the picker still shows it. */
+export function cardColor(rgb: number[], before: unknown, shown: string): unknown {
+  if (Array.isArray(before) && same(before, rgb)) return before;
+  return pickedColor(rgb, typeof before === 'string' ? before : undefined, shown);
 }
 
 /** Form data for one entity, with its current (or default) colour as RGB. */
@@ -406,9 +426,15 @@ export const LABELS: Record<string, string> = {
   show_quick_ranges: 'Show quick ranges',
   show_presets_menu: 'Presets menu',
   show_download: 'Download button',
+  corner_radius: 'Corner radius',
+  toolbar_background: 'Toolbar background',
+  toolbar_color: 'Background colour',
+  selection_outline: 'Outline the chosen button',
+  selection_color: 'Outline colour',
   drag_action: 'Dragging the chart',
   values_align: 'Row alignment',
   values_gap: 'Space between values',
+  line_focus: 'Pick out a line from its value',
   y_padding_top: 'Space above the highest value',
   y_padding_bottom: 'Space below the lowest value',
   x_padding_left: 'Space before the start',
@@ -482,8 +508,14 @@ export const HELPERS: Record<string, string> = {
   show_quick_ranges: 'At the top of the Presets menu.',
   show_presets_menu: 'Holds the quick ranges (1h, 6h…), the menu entries and Custom…; turned off, none of them are shown.',
   show_download: 'CSV and PNG export.',
+  corner_radius: 'How round the toolbar, its buttons and the menu entries are; 0 gives square corners.',
+  toolbar_background: 'The faint capsule behind the toolbar buttons.',
+  toolbar_color: "The capsule's colour. Until one is picked, the theme's is used and the picker shows the card background.",
+  selection_outline: 'The ring around the chosen toolbar button and menu entry.',
+  selection_color: "The ring's colour. Until one is picked, it is the theme's primary colour.",
   drag_action: 'Either way, pinch or Ctrl + mouse wheel zooms and Shift + drag selects a part. Double-click or double-tap goes back to the window picked in the toolbar.',
   values_gap: 'Between one entity and the next.',
+  line_focus: 'Resting the mouse or keyboard focus on a value picks out its line.',
   show_names: 'Tapping a name on the card fades its entity, so without names an entity cannot be faded by tapping; hovering a value still shows whose it is.',
   show_name: 'Turned off, only the value or state shows. Tapping the name is what fades the entity, so it cannot be faded by tapping without it.',
   y_padding_top: 'A share of the value range left empty at the top. 0 puts the highest value on the top edge.',
@@ -638,9 +670,18 @@ function valuesSchema(form: FormData, narrow: boolean): unknown[] {
     { name: 'values_align', selector: box(VALUES_ALIGNS, 3) },
     grid({ name: 'value_size', selector: number(10, 64, 1, 'px') }, { name: 'name_size', selector: number(8, 40, 1, 'px') }),
     { name: 'values_gap', selector: number(0, 120, 2, 'px') },
+    { name: 'line_focus', selector: { boolean: {} } },
   ];
 }
 
+
+const SHAPE_SCHEMA: unknown[] = [
+  { name: 'corner_radius', selector: number(0, 20, 1, 'px', 'slider') },
+  { name: 'toolbar_background', selector: { boolean: {} } },
+  { name: 'toolbar_color', selector: { color_rgb: {} } },
+  { name: 'selection_outline', selector: { boolean: {} } },
+  { name: 'selection_color', selector: { color_rgb: {} } },
+];
 
 const GRID_OPTIONS: Option[] = [
   ['dashed', 'Dashed'],
@@ -1167,6 +1208,7 @@ export const GROUPS: Group[] = [
         COLOUR_ON[String(f.values_color)],
         ...(f.values_align === 'left' ? [] : [label(valuesSchema(f, false), 'values_align', f).toLowerCase()]),
         `${f.value_size}/${f.name_size} px`,
+        ...(f.line_focus === false ? ['no line focus'] : []),
       ].join(' · '),
   },
   {
@@ -1207,6 +1249,17 @@ export const GROUPS: Group[] = [
     summary: (f) =>
       `${f.timeline_row_height} px · ` +
       (f.timeline_names && f.timeline_labels ? 'names and states' : f.timeline_names ? 'names' : f.timeline_labels ? 'states' : 'plain strips'),
+  },
+
+  {
+    tab: 'style',
+    id: 'shape',
+    title: 'Shape and toolbar',
+    fold: true,
+    schema: () => SHAPE_SCHEMA,
+    summary: (f) =>
+      `${f.corner_radius} px corners · ${f.toolbar_background ? 'background' : 'no background'} · ${f.selection_outline ? 'outline' : 'no outline'}` +
+      (CARD_COLORS.some((key) => !isBlank(f[key])) ? ' · own colours' : ''),
   },
 
   { tab: 'data', id: 'statistic', title: 'Long windows', schema: () => STATISTIC_SCHEMA },

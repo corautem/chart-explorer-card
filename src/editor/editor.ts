@@ -10,6 +10,8 @@ import { PRESET_IDS, parseSpan } from '../time/range';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
+  CARD_COLORS,
+  cardColor,
   ENTITY_HELPERS,
   GROUPS,
   sectionSummary,
@@ -269,6 +271,11 @@ class ChartExplorerCardEditor extends LitElement {
   private _onSettings = (event: CustomEvent<{ value: FormData }>): void => {
     event.stopPropagation();
     const next = { ...this._form, ...event.detail.value };
+    const shown = this._shownColors();
+    for (const key of CARD_COLORS) {
+      const rgb = event.detail.value[key];
+      if (Array.isArray(rgb)) next[key] = cardColor(rgb, this._form[key], shown[key]);
+    }
     // Animations follow lightweight mode until they are set on their own.
     if (
       next.lightweight !== this._form.lightweight &&
@@ -281,10 +288,16 @@ class ChartExplorerCardEditor extends LitElement {
     this._commit();
   };
 
-  private _settingsForm(schema: unknown[]) {
+  /** The colours the card uses where no colour is set: the theme's primary colour for the ring, the card background for the capsule. */
+  private _shownColors(): Record<string, string> {
+    const theme = readTheme(this, this._dark);
+    return { toolbar_color: theme.background, selection_color: theme.primary };
+  }
+
+  private _settingsForm(schema: unknown[], data: FormData = this._form) {
     return html`<ha-form
       .hass=${this.hass}
-      .data=${this._form}
+      .data=${data}
       .schema=${schema}
       .computeLabel=${this._label}
       .computeHelper=${this._helper}
@@ -388,6 +401,15 @@ class ChartExplorerCardEditor extends LitElement {
       case 'menu-entries':
         content = this._renderRangeList('presets');
         break;
+      case 'shape': {
+        const shown = this._shownColors();
+        const rgb = (key: string) => {
+          const value = this._form[key];
+          return Array.isArray(value) ? value : toRgb(typeof value === 'string' ? value : shown[key]) ?? toRgb(shown[key]);
+        };
+        content = this._settingsForm(group.schema(this._form, this._narrow), { ...this._form, toolbar_color: rgb('toolbar_color'), selection_color: rgb('selection_color') });
+        break;
+      }
       case 'axes':
         content = html`<h4>Time axis</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>Value axis</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
         break;

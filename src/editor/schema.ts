@@ -318,6 +318,37 @@ export function cardColor(rgb: number[], before: unknown, shown: string): unknow
   return pickedColor(rgb, typeof before === 'string' ? before : undefined, shown);
 }
 
+// attribute_time and the values to draw sit inside attribute.
+const INSIDE_ATTRIBUTE: Record<string, string[]> = { attribute_time: ['time'], attribute_values: ['values', 'value', 'low', 'high'] };
+
+/** Whether an entity's config sets the setting behind a field. */
+export function entitySets(item: EntityItem, name: string): boolean {
+  if (typeof item === 'string') return false;
+  const inside = INSIDE_ATTRIBUTE[name];
+  if (!inside) return name in item;
+  const source = item.attribute;
+  return typeof source === 'object' && inside.some((key) => (source as unknown as Record<string, unknown>)[key] !== undefined);
+}
+
+/** An entity with the named fields back at their defaults; a plain ID once nothing else is set. */
+export function resetEntity(item: EntityItem, names: string[]): EntityItem {
+  if (typeof item === 'string') return item;
+  const e: Record<string, unknown> = { ...item };
+  for (const name of names) {
+    const inside = INSIDE_ATTRIBUTE[name];
+    if (!inside) {
+      delete e[name];
+      // add and min_divisor apply only to a ratio.
+      if (name === 'divide_by') for (const key of ['add', 'min_divisor']) delete e[key];
+    } else if (typeof e.attribute === 'object') {
+      const source: Record<string, unknown> = { ...(e.attribute as AttributeSourceInput) };
+      for (const key of inside) delete source[key];
+      e.attribute = Object.keys(source).length === 1 ? source.name : source;
+    }
+  }
+  return Object.keys(e).length === 1 ? item.entity : (e as unknown as EntityConfigInput);
+}
+
 /** Form data for one entity, with its current (or default) colour as RGB. */
 export function entityToForm(item: EntityItem, defaultColor: string, lineWidth = 2): FormData {
   const e: EntityConfigInput = typeof item === 'string' ? { entity: item } : item;
@@ -1090,6 +1121,50 @@ export interface Group {
 
 /** The form of a card with nothing set: every default. */
 export const BASE_FORM = toForm({});
+
+// ---- Resets ----
+
+/** Fields without a reset button: the entity and its attribute decide what the rest of its page shows. */
+export const NO_RESET = ['entity', 'attribute_name'];
+
+/** Settings one button resets together: the toolbar parts, each range list with its switched-off entries, an entity's values to draw and its state colours. */
+export const SHARED_RESETS: Record<string, string[]> = {
+  'toolbar-parts': ['show_arrows', 'show_now_button', 'show_range_label', 'show_presets_menu', 'show_download'],
+  quick_ranges: ['quick_ranges', 'unused_quick_ranges'],
+  presets: ['presets', 'unused_presets'],
+  'attribute-values': ['attribute_values'],
+  'state-colors': ['state_colors'],
+};
+const UNUSED: Record<string, string> = { quick_ranges: 'unused_quick_ranges', presets: 'unused_presets' };
+
+/** Animation follows lightweight mode until the config sets it; reset, it takes what lightweight mode implies. */
+export function linkAnimation(before: FormData, next: FormData, config: CardConfigInput, reset: string[] = []): FormData {
+  const follows = next.lightweight !== before.lightweight && next.animation === before.animation && config.animation === undefined;
+  return reset.includes('animation') || follows ? { ...next, animation: !next.lightweight } : next;
+}
+
+/**
+ * Puts settings back to their defaults and drops them from the config, so a
+ * length kept from YAML goes too. Custom range entries that were switched on
+ * wait, switched off, in the unused list.
+ */
+export function resetKeys(form: FormData, config: CardConfigInput, keys: string[]): { form: FormData; config: CardConfigInput } {
+  const next: FormData = { ...form };
+  const original: Record<string, unknown> = { ...config };
+  for (const key of keys) {
+    const unusedKey = UNUSED[key];
+    if (unusedKey) {
+      const defaults = BASE_FORM[key] as string[];
+      next[unusedKey] = [...tidyRangeItems(next[unusedKey]), ...tidyRangeItems(next[key]).filter((id) => !defaults.includes(id))];
+    } else if (Object.values(UNUSED).includes(key)) continue;
+    next[key] = structuredClone(BASE_FORM[key]);
+    delete original[key];
+  }
+  // The older names of the space after the end and of the grid lines.
+  if (keys.includes('x_padding_right')) delete original.now_offset;
+  if (keys.includes('y_axis_grid')) delete original.grid_style;
+  return { form: linkAnimation(form, next, original as CardConfigInput, keys), config: original as CardConfigInput };
+}
 
 /** The fields of a schema, with grid rows opened up. */
 export const fieldsOf = (schema: unknown[]): Field[] =>

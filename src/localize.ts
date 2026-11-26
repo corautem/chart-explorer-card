@@ -31,6 +31,20 @@ const STRINGS = {
   ratio_shown: 'Ratio over the whole window shown. Tap for details.',
   fade: 'Fade or show the line',
   edit_range: 'Choose a custom range',
+  // The visual editor's resets.
+  reset_to: 'Reset {label} to {value}',
+  reset_blank: 'blank',
+  reset_none: 'none',
+  reset_all_shown: 'all shown',
+  reset_standard_list: 'the standard list',
+  reset_automatic: 'automatic',
+  reset_automatic_colours: 'automatic colours',
+  reset_card_background: 'the card background',
+  reset_primary_colour: "the theme's primary colour",
+  reset_entity_name: "the entity's name",
+  reset_entity_colour: 'the automatic colour',
+  reset_entity_unit: "the entity's unit",
+  reset_entity_precision: "the entity's precision",
 } as const;
 
 const PRESET_NAMES: Record<PresetId, string> = {
@@ -49,6 +63,11 @@ export type StringKey = keyof typeof STRINGS;
 
 export function t(key: StringKey): string {
   return STRINGS[key];
+}
+
+/** "Reset Height to 300 px". */
+export function resetName(label: string, value: string): string {
+  return STRINGS.reset_to.replace('{label}', label).replace('{value}', value);
 }
 
 export function presetName(id: PresetId): string {

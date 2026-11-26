@@ -7,6 +7,7 @@ import { isStateKind, kindSettled, rowKind } from '../rows';
 import { automaticValueKey, hasKnownTimeKey, isListValue, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
+import { resetName, t } from '../localize';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
@@ -23,14 +24,20 @@ import {
   describe,
   entityFromForm,
   entityId,
+  entitySets,
   entityParts,
   entityToForm,
   fieldsOf,
   findSettings,
   fromForm,
   groupKeys,
+  linkAnimation,
+  NO_RESET,
   pickedColor,
   rangeLabel,
+  resetEntity,
+  resetKeys,
+  SHARED_RESETS,
   stateColorSchema,
   tidyMenuItems,
   tidyRangeItems,
@@ -76,6 +83,7 @@ const ICONS = {
   left: 'M15.41,16.58L10.83,12L15.41,7.41L14,6L8,12L14,18L15.41,16.58Z',
   right: 'M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z',
   download: 'M5,20H19V18H5M19,9H15V3H9V9H5L12,16L19,9Z',
+  reset: 'M13,3A9,9 0 0,0 4,12H1L4.89,15.89L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3Z',
   menuDown: 'M7,10L12,15L17,10H7Z',
   check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
   close:
@@ -97,6 +105,13 @@ const glyph = (kind: Glyph, color: string) =>
   kind === 'band'
     ? svg`<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${color}"><path d=${ICONS.band} opacity="0.35"></path><path d=${ICONS.line}></path></svg>`
     : svg`<svg viewBox="0 0 24 24" aria-hidden="true" style="color:${color}"><path d=${ICONS[kind]}></path></svg>`;
+
+/** Selects the form of one field, which a reset focuses. */
+const formAt = (key: string) => `ha-form[data-key="${key}"]`;
+
+/** A default as its field shows it; "blank" or "none" when it is empty. */
+const defaultText = (field: Field, value: unknown) =>
+  Array.isArray(value) && !value.length ? t('reset_none') : describe(field, value) || t('reset_blank');
 
 const TABS: { id: TabId; label: string; icon: keyof typeof ICONS }[] = [
   { id: 'chart', label: 'Chart', icon: 'chart' },
@@ -163,6 +178,8 @@ class ChartExplorerCardEditor extends LitElement {
   private _drag?: Drag;
   private _focusHandle?: number;
   private _focusTab = false;
+  /** What gets focus after the next render: the field a reset put back. */
+  private _focusAfter?: string;
   /** Editor narrower than 400px: two columns of picture boxes. */
   private _narrow = false;
   private _resize?: ResizeObserver;
@@ -211,6 +228,12 @@ class ChartExplorerCardEditor extends LitElement {
       this.renderRoot.querySelectorAll<HTMLElement>('.entities .handle')[this._focusHandle]?.focus();
       this._focusHandle = undefined;
     }
+    if (this._focusAfter) {
+      const target = this.renderRoot.querySelector<HTMLElement>(this._focusAfter);
+      this._focusAfter = undefined;
+      // After the form has drawn its new value; ha-form's own focus() waits for that too.
+      void Promise.resolve().then(() => target?.focus());
+    }
     if (this._focusTab) {
       this.renderRoot.querySelector<HTMLElement>('[role=tab][aria-selected=true]')?.focus();
       this._focusTab = false;
@@ -245,11 +268,11 @@ class ChartExplorerCardEditor extends LitElement {
     return keys.filter((key) => this._changedKeys.has(key));
   }
 
-  /** Puts a group's keys back to the defaults; fromForm then leaves them out. */
-  private _reset(keys: string[]): void {
-    const next = { ...this._form };
-    for (const key of keys) next[key] = structuredClone(BASE_FORM[key]);
-    this._form = next;
+  /** Puts settings back to their defaults (fromForm then leaves them out) and focuses what `focus` selects. */
+  private _reset(keys: string[], focus?: string): void {
+    if (!this._config) return;
+    ({ form: this._form, config: this._config } = resetKeys(this._form, this._config, keys));
+    this._focusAfter = focus;
     this._commit();
   }
 
@@ -276,15 +299,7 @@ class ChartExplorerCardEditor extends LitElement {
       const rgb = event.detail.value[key];
       if (Array.isArray(rgb)) next[key] = cardColor(rgb, this._form[key], shown[key]);
     }
-    // Animations follow lightweight mode until they are set on their own.
-    if (
-      next.lightweight !== this._form.lightweight &&
-      next.animation === this._form.animation &&
-      this._config?.animation === undefined
-    ) {
-      next.animation = !next.lightweight;
-    }
-    this._form = next;
+    this._form = linkAnimation(this._form, next, this._config ?? {});
     this._commit();
   };
 
@@ -294,15 +309,44 @@ class ChartExplorerCardEditor extends LitElement {
     return { toolbar_color: theme.background, selection_color: theme.primary };
   }
 
+  /** What a card setting goes back to, as its field shows it. */
+  private _defaultText(field: Field): string {
+    if (field.name === 'toolbar_color') return t('reset_card_background');
+    if (field.name === 'selection_color') return t('reset_primary_colour');
+    return defaultText(field, field.name === 'animation' ? !this._form.lightweight : BASE_FORM[field.name]);
+  }
+
   private _settingsForm(schema: unknown[], data: FormData = this._form) {
-    return html`<ha-form
-      .hass=${this.hass}
-      .data=${data}
-      .schema=${schema}
-      .computeLabel=${this._label}
-      .computeHelper=${this._helper}
-      @value-changed=${this._onSettings}
-    ></ha-form>`;
+    return this._fields(schema, (field) => {
+      const key = field.name;
+      const form = html`<ha-form
+        data-key=${key}
+        .hass=${this.hass}
+        .data=${data}
+        .schema=${[field]}
+        .computeLabel=${this._label}
+        .computeHelper=${this._helper}
+        @value-changed=${this._onSettings}
+      ></ha-form>`;
+      if (!this._changedKeys.has(key) || NO_RESET.includes(key)) return this._gutter(form);
+      return this._gutter(form, resetName(this._label(field), this._defaultText(field)), () => this._reset([key], formAt(key)));
+    });
+  }
+
+  /** One ha-form per field, so each has its own gutter; fields in a grid row sit side by side. */
+  private _fields(schema: unknown[], cell: (field: Field) => unknown) {
+    const row = (item: Field) => (item.type === 'grid' ? html`<div class="pair">${(item.schema ?? []).map(cell)}</div>` : cell(item));
+    return html`<div class="fields">${(schema as Field[]).map(row)}</div>`;
+  }
+
+  /** A setting behind a gutter on its starting side, which holds the reset button while the setting differs from its default. */
+  private _gutter(content: unknown, label?: string, reset?: () => void) {
+    return html`<div class="field">
+      <span class="gutter">
+        ${reset ? html`<button class="field-reset" aria-label=${label ?? nothing} title=${label ?? nothing} @click=${reset}>${icon('reset')}</button>` : nothing}
+      </span>
+      <div class="field-body">${content}</div>
+    </div>`;
   }
 
   private _select(tab: TabId): void {
@@ -389,50 +433,46 @@ class ChartExplorerCardEditor extends LitElement {
 
   private _renderGroup(group: Group) {
     if (group.id === 'bars' && !this._barsShown()) return nothing;
+    if (!group.fold) return html`<div class="block" data-block=${group.id}>${this._groupContent(group)}</div>`;
+    const keys = GROUP_KEYS.get(group.id) ?? [];
+    return this._group(group.id, group.title, () => this._groupContent(group), group.summary?.(this._form), this._changed(keys).length, () => this._reset(keys));
+  }
+
+  private _groupContent(group: Group) {
     const form = () => this._settingsForm(group.schema(this._form, this._narrow));
-    let content: unknown;
     switch (group.id) {
       case 'toolbar':
-        content = this._renderToolbarPicker();
-        break;
+        return this._renderToolbarPicker();
       case 'toolbar-buttons':
-        content = html`${form()}${this._renderRangeList('quick_ranges')}`;
-        break;
+        return html`${form()}${this._renderRangeList('quick_ranges')}`;
       case 'menu-entries':
-        content = this._renderRangeList('presets');
-        break;
+        return this._renderRangeList('presets');
       case 'shape': {
         const shown = this._shownColors();
         const rgb = (key: string) => {
           const value = this._form[key];
           return Array.isArray(value) ? value : toRgb(typeof value === 'string' ? value : shown[key]) ?? toRgb(shown[key]);
         };
-        content = this._settingsForm(group.schema(this._form, this._narrow), { ...this._form, toolbar_color: rgb('toolbar_color'), selection_color: rgb('selection_color') });
-        break;
+        return this._settingsForm(group.schema(this._form, this._narrow), { ...this._form, toolbar_color: rgb('toolbar_color'), selection_color: rgb('selection_color') });
       }
       case 'axes':
-        content = html`<h4>Time axis</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>Value axis</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
-        break;
+        return html`<h4>Time axis</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>Value axis</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
       case 'data':
-        content = html`<p class="note">
+        return html`<p class="note">
             Raw history keeps every change, 10 days unless the recorder is set otherwise; statistics keep averages for longer.
             The card fills older parts from statistics.
           </p>
           ${form()}`;
-        break;
       default:
-        content = form();
+        return form();
     }
-    if (!group.fold) return html`<div class="block" data-block=${group.id}>${content}</div>`;
-    const keys = GROUP_KEYS.get(group.id) ?? [];
-    return this._group(group.id, group.title, content, group.summary?.(this._form), this._changed(keys).length, () => this._reset(keys));
   }
 
   /**
    * A group of settings that folds away: its title, a line with its current
    * values and a count of changed settings; inside, a reset for those.
    */
-  private _group(id: string, title: string, content: unknown, summary?: string, changed = 0, reset?: () => void) {
+  private _group(id: string, title: string, content: () => unknown, summary?: string, changed = 0, reset?: () => void) {
     const open = this._open.has(id);
     return html`
       <div class="group ${open ? 'open' : ''}" data-group=${id}>
@@ -456,7 +496,7 @@ class ChartExplorerCardEditor extends LitElement {
         ${open
           ? html`<div class="group-body" id="body-${id}" role="region" aria-labelledby="head-${id}">
               ${changed && reset ? html`<button class="reset" @click=${reset}>Reset ${changed} to default</button>` : nothing}
-              ${content}
+              ${content()}
             </div>`
           : nothing}
       </div>
@@ -487,10 +527,12 @@ class ChartExplorerCardEditor extends LitElement {
       </button>`;
     };
     const arrows = f.show_arrows !== false;
+    const parts = SHARED_RESETS['toolbar-parts'];
+    const reset = this._changed(parts).length ? () => this._reset(parts, '.mock .part') : undefined;
     return html`
       ${this._settingsForm(TOOLBAR_POSITION_SCHEMA)}
-      <div class="mock-title">Toolbar parts</div>
-      <div class="mock ${off ? 'off' : ''}" role="group" aria-label="Toolbar parts">
+      <div class="mock-title beside">Toolbar parts</div>
+      ${this._gutter(html`<div class="mock ${off ? 'off' : ''}" role="group" aria-label="Toolbar parts">
         ${part('show_arrows', 'icon-part', icon('left'), 'Previous and next arrows')}
         ${part('show_now_button', '', 'Now', 'Now button')}
         <button
@@ -505,8 +547,8 @@ class ChartExplorerCardEditor extends LitElement {
         ${part('show_range_label', 'label', html`<span>Dates and times</span>`, 'Dates and times')}
         ${part('show_presets_menu', 'presets', html`<span>${rangeLabel(String(f.default_range))}</span>${icon('menuDown')}`, 'Presets menu')}
         ${part('show_download', 'icon-part', icon('download'), 'Download button')}
-      </div>
-      <div class="caption">${off ? 'Toolbar off' : 'Tap a part to show or hide it.'}</div>
+      </div>`, resetName('Toolbar parts', t('reset_all_shown')), reset)}
+      <div class="caption beside">${off ? 'Toolbar off' : 'Tap a part to show or hide it.'}</div>
     `;
   }
 
@@ -639,6 +681,8 @@ class ChartExplorerCardEditor extends LitElement {
    */
   private _renderRangeList(key: RangeListKey) {
     const { defaults, selected, custom } = this._lists(key);
+    const title = key === 'quick_ranges' ? 'Quick ranges' : 'Menu entries';
+    const reset = this._changedKeys.has(key) ? () => this._reset(SHARED_RESETS[key], `.range-list[data-list="${key}"] .toggle-main`) : undefined;
     const chip = (id: string, isCustom: boolean) => {
       const on = selected.includes(id);
       const label = rangeLabel(id);
@@ -660,14 +704,18 @@ class ChartExplorerCardEditor extends LitElement {
     };
     return html`
       <div class="range-list" data-list=${key}>
-        <div class="list-help">
+        <div class="list-help beside">
           ${key === 'quick_ranges'
             ? 'Each ends now. Tap one to show or hide it.'
             : 'Listed in the Presets menu, above Custom…; tap one to show or hide it. Next lengths run into the future.'}
           Lengths you add follow in their own shade; × deletes them. -12h+60h starts 12 hours ago and runs 60 hours; today+72h starts at midnight.
         </div>
-        <div class="chips">${defaults.map((id) => chip(id, false))}${custom.map((id) => chip(id, true))}</div>
-        <div class="add-range">
+        ${this._gutter(
+          html`<div class="chips">${defaults.map((id) => chip(id, false))}${custom.map((id) => chip(id, true))}</div>`,
+          resetName(title, t('reset_standard_list')),
+          reset,
+        )}
+        <div class="add-range beside">
           ${key === 'presets'
             ? html`<select class="direction" aria-label="Past or next">
                 <option value="past">Past</option>
@@ -680,7 +728,7 @@ class ChartExplorerCardEditor extends LitElement {
           </select>
           <button class="add-length" @click=${(event: Event) => this._addLength(key, event)}>Add length</button>
         </div>
-        <div class="add-range add-span">
+        <div class="add-range add-span beside">
           <input class="span-text" type="text" placeholder="-12h+60h or today+72h" aria-label="Span to add" />
           <button class="add-span-button" @click=${(event: Event) => this._addSpan(key, event)}>Add span</button>
         </div>
@@ -898,24 +946,34 @@ class ChartExplorerCardEditor extends LitElement {
       if (field.name === 'entity' || !(field.name in saved) || value === undefined || Array.isArray(value)) return help;
       return `Default: ${describe(field, value)}.${help ? ` ${help}` : ''}`;
     };
-    return html`<ha-form
-      .hass=${this.hass}
-      .data=${data}
-      .schema=${schema}
-      .computeLabel=${this._label}
-      .computeHelper=${helper}
-      @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onEntity(event, index)}
-    ></ha-form>`;
+    const special: Record<string, string> = {
+      name: t('reset_entity_name'),
+      color: t('reset_entity_colour'),
+      unit: t('reset_entity_unit'),
+      decimals: t('reset_entity_precision'),
+    };
+    return this._fields(schema, (field) => {
+      const key = field.name;
+      const form = html`<ha-form
+        data-key=${key}
+        .hass=${this.hass}
+        .data=${data}
+        .schema=${[field]}
+        .computeLabel=${this._label}
+        .computeHelper=${helper}
+        @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onEntity(event, index)}
+      ></ha-form>`;
+      if (NO_RESET.includes(key) || !entitySets(item, key)) return this._gutter(form);
+      const label = resetName(this._label(field), special[key] ?? defaultText(field, base[key]));
+      return this._gutter(form, label, () => this._resetEntity(index, [key], formAt(key)));
+    });
   }
 
-  /** Drops an entity's saved keys, so they take their defaults again. */
-  private _resetEntity(index: number, keys: string[]): void {
+  /** Puts an entity's fields back to their defaults and focuses what `focus` selects. */
+  private _resetEntity(index: number, names: string[], focus?: string): void {
     const entities = [...this._entities];
-    const item = entities[index];
-    if (typeof item === 'string') return;
-    const e: Record<string, unknown> = { ...item };
-    for (const key of keys) delete e[key];
-    entities[index] = Object.keys(e).length === 1 ? item.entity : (e as unknown as EntityConfigInput);
+    entities[index] = resetEntity(entities[index], names);
+    this._focusAfter = focus;
     this._commit(entities);
   }
 
@@ -953,7 +1011,6 @@ class ChartExplorerCardEditor extends LitElement {
     const states = isStateKind(kind) ? this._knownStates(item) : [];
     const { open, sections } = entityParts(kind, ratio ? (chartType === 'bar' ? 'bar' : 'line') : autoKind, states, list, ratio);
     const data = entityToForm(item, defaultColor, this._lineWidth);
-    const saved = typeof item === 'string' ? {} : item;
     const name = this._displayName(item);
     const reading = this._reading(id);
     const step = (to: number, dir: 'left' | 'right', label: string) => {
@@ -982,11 +1039,11 @@ class ChartExplorerCardEditor extends LitElement {
       ${this._entityForm(open, data, item, index)}
       <div class="sections">
         ${sections.map((section) => {
-          const keys = fieldsOf(section.schema).map((field) => field.name).filter((key) => key in saved);
+          const keys = fieldsOf(section.schema).map((field) => field.name).filter((key) => entitySets(item, key));
           return this._group(
             section.id,
             section.title,
-            this._entityForm(section.schema, data, item, index),
+            () => this._entityForm(section.schema, data, item, index),
             sectionSummary(section, data),
             keys.length,
             () => this._resetEntity(index, keys),
@@ -1103,21 +1160,26 @@ class ChartExplorerCardEditor extends LitElement {
     };
     const content = keys.length
       ? html`
-          <p class="list-help">
+          <p class="list-help beside">
             Each number in the list's items can be drawn as a line of its own. To shade a range, such as from pv_estimate10 to
             pv_estimate90, fill one value up to the other and set its line type to None.
           </p>
-          <ha-form
+          ${this._gutter(
+            html`<ha-form
+            data-key="attribute-values"
             .hass=${this.hass}
             .data=${form}
             .schema=${attributeValuesSchema(keys, form)}
             .computeLabel=${(schema: { name: string }) => valueFieldLabel(schema.name)}
             .computeHelper=${helper}
             @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onAttributeValues(event, index, keys, raw)}
-          ></ha-form>
+          ></ha-form>`,
+            resetName('Values to draw', t('reset_automatic')),
+            entitySets(item, 'attribute_values') ? () => this._resetEntity(index, SHARED_RESETS['attribute-values'], formAt('attribute-values')) : undefined,
+          )}
         `
       : html`<p class="list-help">The list's items hold no numbers right now.</p>`;
-    return this._group('attribute-values', 'Values to draw', content);
+    return this._group('attribute-values', 'Values to draw', () => content);
   }
 
   private _onAttributeValues(event: CustomEvent<{ value: FormData }>, index: number, keys: string[], raw: unknown): void {
@@ -1151,27 +1213,29 @@ class ChartExplorerCardEditor extends LitElement {
       return isMissingState(state) && !overrides[state] ? `${name} (striped)` : name;
     };
     const content = html`
-      <p class="list-help">
+      <p class="list-help beside">
         Each state keeps its colour. Quiet states such as off and standby are grey until you pick a colour; other states
         get one from their name. Listed first are the entity's own states if it has a list, then the states recorded in
         the last 30 days, A to Z, then Unavailable and Unknown.
       </p>
-      <ha-form
-        .hass=${this.hass}
-        .data=${data}
-        .schema=${stateColorSchema(states)}
-        .computeLabel=${label}
-        @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onStateColors(event, index, states)}
-      ></ha-form>
-      <div class="add-state">
+      ${this._gutter(
+        html`<ha-form
+          data-key="state-colors"
+          .hass=${this.hass}
+          .data=${data}
+          .schema=${stateColorSchema(states)}
+          .computeLabel=${label}
+          @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onStateColors(event, index, states)}
+        ></ha-form>`,
+        resetName('State colours', t('reset_automatic_colours')),
+        Object.keys(overrides).length ? () => this._resetEntity(index, SHARED_RESETS['state-colors'], formAt('state-colors')) : undefined,
+      )}
+      <div class="add-state beside">
         <input type="text" aria-label="State to add" placeholder="Another state, as recorded (such as defrost)" />
         <button @click=${(event: Event) => this._addState(id, event)}>Add</button>
       </div>
-      ${Object.keys(overrides).length
-        ? html`<button class="reset-colors" @click=${() => this._resetStateColors(index)}>Back to automatic colours</button>`
-        : nothing}
     `;
-    return this._group('state-colors', 'State colours', content);
+    return this._group('state-colors', 'State colours', () => content);
   }
 
   /** Saves only the colours that differ from the automatic ones. */
@@ -1195,15 +1259,6 @@ class ChartExplorerCardEditor extends LitElement {
     this._commit(entities);
   }
 
-  private _resetStateColors(index: number): void {
-    const entities = [...this._entities];
-    const item = entities[index];
-    if (typeof item === 'string') return;
-    const e = { ...item };
-    delete e.state_colors;
-    entities[index] = Object.keys(e).length === 1 ? e.entity : e;
-    this._commit(entities);
-  }
 
   static override styles = css`
     :host {
@@ -1429,6 +1484,61 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .reset:hover {
       background: var(--cec-hover);
+    }
+
+    /* Fields, each with a gutter on its starting side for its reset button */
+    .fields {
+      display: flex;
+      flex-direction: column;
+      gap: var(--ha-space-6, 24px);
+    }
+    .fields + .fields,
+    .fields + .range-list {
+      margin-top: var(--ha-space-6, 24px);
+    }
+    .pair {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: var(--ha-space-6, 24px) var(--ha-space-2, 8px);
+    }
+    .field {
+      display: grid;
+      grid-template-columns: 24px minmax(0, 1fr);
+      column-gap: var(--ha-space-1, 4px);
+      align-items: start;
+    }
+    .gutter {
+      width: 24px;
+      min-height: 24px;
+      padding-top: 16px;
+    }
+    .field-body {
+      min-width: 0;
+    }
+    .field-reset {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      color: var(--secondary-text-color);
+      background: none;
+      border: 0;
+      border-radius: 50%;
+      cursor: pointer;
+    }
+    .field-reset:hover {
+      color: var(--primary-text-color);
+      background: var(--cec-hover);
+    }
+    .field-reset svg {
+      width: 18px;
+      height: 18px;
+    }
+    /* Text that goes with a row of fields lines up with the fields, past the gutter. */
+    .beside {
+      margin-inline-start: 28px;
     }
 
     /* Toolbar picker: the card's capsule toolbar */
@@ -1840,16 +1950,14 @@ class ChartExplorerCardEditor extends LitElement {
       padding: 0 8px;
     }
     .add-range button,
-    .add-state button,
-    .reset-colors {
+    .add-state button {
       padding: 0 14px;
       border-radius: var(--cec-pill);
       background: none;
       cursor: pointer;
     }
     .add-range button:hover,
-    .add-state button:hover,
-    .reset-colors:hover {
+    .add-state button:hover {
       background: var(--cec-hover);
     }
     .add-range .amount {
@@ -1872,12 +1980,6 @@ class ChartExplorerCardEditor extends LitElement {
     .add-state input {
       flex: 1;
       min-width: 0;
-    }
-    .reset-colors {
-      height: 30px;
-      margin-top: var(--ha-space-2, 8px);
-      font-size: 13px;
-      border: 1px solid var(--divider-color);
     }
 
     @media (prefers-reduced-motion: reduce) {

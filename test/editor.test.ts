@@ -322,3 +322,144 @@ describe('editor card colours and shape', () => {
     expect(schemas.cardColor([10, 20, 30], [10, 20, 30], '#03a9f4')).toEqual([10, 20, 30]);
   });
 });
+
+
+describe('editor resets', () => {
+  type Field = { name: string; selector?: { select?: { options: { value: unknown }[] } } };
+  const B = schemas.BASE_FORM;
+  const SHOW_ALL = { ...B, show_names: true, value_position: 'above', data_source: 'auto' };
+  const FIELDS = schemas.GROUPS.flatMap((g) => schemas.fieldsOf(g.schema(SHOW_ALL, false)) as Field[]);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+  /** A card that sets every setting the form has to something other than its default. */
+  function everyKeySet(): CardConfigInput {
+    const c: Record<string, unknown> = { type: 'custom:chart-explorer-card', entities: ['sensor.a'] };
+    for (const f of FIELDS) {
+      const d = B[f.name];
+      const options = f.selector?.select?.options;
+      c[f.name] = options ? options.find((o) => o.value !== d)?.value : typeof d === 'boolean' ? !d : typeof d === 'number' ? d + 1 : 'Text';
+    }
+    return Object.assign(c, {
+      quick_ranges: ['45m', '1h'],
+      unused_quick_ranges: ['2h'],
+      presets: ['today', '+3h'],
+      unused_presets: ['+5h'],
+      toolbar_color: '#123456',
+      selection_color: '#654321',
+      faded_opacity: 0.5,
+      animation: false,
+    }) as CardConfigInput;
+  }
+  const entities = ['sensor.a'];
+  const shown = (form: schemas.FormData, config: CardConfigInput) => toForm(fromForm(form, config, entities));
+  const UNUSED: Record<string, string> = { quick_ranges: 'unused_quick_ranges', presets: 'unused_presets' };
+
+  it('starts the reset tests from a card where every setting differs', () => {
+    const form = toForm(everyKeySet());
+    for (const key of Object.keys(B)) if (key !== 'animation') expect(same(form[key], B[key]), key).toBe(false);
+  });
+
+  it('resetting one setting puts it back and leaves every other one as it was', () => {
+    const config = everyKeySet();
+    const form = toForm(config);
+    const before = shown(form, config);
+    for (const key of Object.keys(B)) {
+      if (key.startsWith('unused_')) continue;
+      const reset = schemas.resetKeys(form, config, [key]);
+      const after = shown(reset.form, reset.config);
+      const changed = Object.keys(B).filter((k) => !same(before[k], after[k]) && k !== UNUSED[key]);
+      expect(changed, key).toEqual([key]);
+      expect(after[key], key).toEqual(key === 'animation' ? !after.lightweight : B[key]);
+      expect(key in fromForm(reset.form, reset.config, entities), key).toBe(false);
+    }
+  });
+
+  it('a reset range list keeps its custom entries, switched off', () => {
+    const config = everyKeySet();
+    const reset = schemas.resetKeys(toForm(config), config, ['quick_ranges', 'presets']);
+    const saved = fromForm(reset.form, reset.config, entities);
+    expect([saved.quick_ranges, saved.presets]).toEqual([undefined, undefined]);
+    expect([(saved as any).unused_quick_ranges, (saved as any).unused_presets].map((list) => [...(list ?? [])].sort())).toEqual([['2h', '45m'], ['+3h', '+5h']]);
+  });
+
+  it('resetting the space after the end drops a length written in YAML, and its older name', () => {
+    for (const config of [{ ...base, x_padding_right: '30m' }, { ...base, now_offset: '30m' }] as CardConfigInput[]) {
+      const reset = schemas.resetKeys(toForm(config), config, ['x_padding_right']);
+      expect(fromForm(reset.form, reset.config, ['sensor.a'])).toEqual(base);
+    }
+  });
+
+  it('from lightweight off, resetting lightweight saves neither it nor animation', () => {
+    const config: CardConfigInput = { ...base, lightweight: false };
+    const reset = schemas.resetKeys(toForm(config), config, ['lightweight']);
+    expect(fromForm(reset.form, reset.config, ['sensor.a'])).toEqual(base);
+  });
+
+  it('from lightweight off and animation off, resetting animation keeps lightweight off and saves no animation', () => {
+    const config: CardConfigInput = { ...base, lightweight: false, animation: false };
+    const reset = schemas.resetKeys(toForm(config), config, ['animation']);
+    expect(fromForm(reset.form, reset.config, ['sensor.a'])).toEqual({ ...base, lightweight: false });
+  });
+
+  it('switching lightweight mode carries animation along until the config sets it', () => {
+    const form = toForm(base);
+    expect(schemas.linkAnimation(form, { ...form, lightweight: false }, base).animation).toBe(true);
+    expect(schemas.linkAnimation(form, { ...form, lightweight: false }, { ...base, animation: false }).animation).toBe(false);
+  });
+
+  const ENTITY_KINDS = [
+    schemas.entityParts('line'),
+    schemas.entityParts('bar', 'bar'),
+    schemas.entityParts('timeline', 'timeline'),
+    schemas.entityParts('band', 'line', ['on']),
+    schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when', 'v'], chosen: 'forecast', showTime: true }),
+    schemas.entityParts('bar', 'bar', [], undefined, true),
+  ];
+  const ENTITY_NAMES = [...new Set(ENTITY_KINDS.flatMap(({ open, sections }) => schemas.fieldsOf([...open, ...sections.flatMap((s) => s.schema)]).map((f) => f.name)))];
+
+  it('gives every setting a reset button, apart from a named few', () => {
+    const shared = Object.values(schemas.SHARED_RESETS).flat();
+    const fields = FIELDS.map((f) => f.name).filter((name) => !schemas.NO_RESET.includes(name));
+    for (const key of Object.keys(B)) expect(fields.includes(key) || shared.includes(key), key).toBe(true);
+    expect(ENTITY_NAMES.filter((name) => schemas.NO_RESET.includes(name)).sort()).toEqual(['attribute_name', 'entity']);
+  });
+
+  it("resetting an entity's field puts it back and leaves its other fields as they were", () => {
+    const full = {
+      entity: 'sensor.a',
+      attribute: { name: 'forecast', time: 'when' },
+      name: 'A',
+      color: '#123456',
+      type: 'bar',
+      on_states: ['on'],
+      curve: 'step',
+      line_style: 'dashed',
+      width: 3,
+      fill: true,
+      fill_opacity: 0.3,
+      show_in_chart: false,
+      show_in_header: false,
+      show_name: false,
+      show_unit: false,
+      unit: 'W',
+      decimals: 1,
+      multiply: 2,
+      y_axis: 'right',
+      statistic: 'max',
+      time_shift: '1d',
+      divide_by: 'sensor.b',
+      add: 'sensor.c',
+      min_divisor: 1,
+    } as schemas.EntityItem;
+    const before = entityToForm(full, '#000000');
+    const plain = entityToForm('sensor.a', '#000000');
+    for (const name of ENTITY_NAMES.filter((n) => !schemas.NO_RESET.includes(n))) {
+      expect(schemas.entitySets(full, name), name).toBe(true);
+      const after = entityToForm(schemas.resetEntity(full, [name]), '#000000');
+      const gone = name === 'divide_by' ? ['divide_by', 'add', 'min_divisor'] : [name];
+      for (const key of ENTITY_NAMES) expect(after[key], `${name}: ${key}`).toEqual(gone.includes(key) ? plain[key] : before[key]);
+    }
+    expect(schemas.resetEntity({ entity: 'sensor.a', name: 'A' }, ['name'])).toBe('sensor.a');
+    expect(schemas.resetEntity({ entity: 'sensor.a', attribute: { name: 'forecast', values: [{ key: 'v' }] } }, ['attribute_values'])).toEqual({ entity: 'sensor.a', attribute: 'forecast' });
+  });
+});

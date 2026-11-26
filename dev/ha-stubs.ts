@@ -104,7 +104,7 @@ class FakeHaForm extends HTMLElement {
 
   connectedCallback() {
     if (!this.shadowRoot) {
-      const root = this.attachShadow({ mode: 'open' });
+      const root = this.attachShadow({ mode: 'open', delegatesFocus: true });
       const style = document.createElement('style');
       style.textContent = FORM_CSS;
       this.body = document.createElement('div');

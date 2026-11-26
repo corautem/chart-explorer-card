@@ -4,6 +4,7 @@
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
 import { mkdirSync, readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 
 const OUT = 'dev-output/screens';
 mkdirSync(OUT, { recursive: true });
@@ -1098,6 +1099,57 @@ try {
     check('lightweight off without writing animation', advanced.lightweight === false && !('animation' in advanced));
     await page.screenshot({ path: `${OUT}/editor-advanced.png`, fullPage: true });
     check('no page errors in the editor', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
+  // ---- Editor resets: one per field, the toolbar parts and each range list ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const order = ['24h', '1h', '6h', '12h', '7d', '30d', '1y'];
+    const { page, context, errors } = await open(`?editor=1&only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify({ quick_ranges: order }))}`, { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const saved = async () => JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    const active = () => page.evaluate((sel) => {
+      const el = document.querySelector(sel).shadowRoot.activeElement;
+      return el ? (el.dataset.key ?? el.className) : null;
+    }, ed);
+    const resetOf = (key) => page.locator(`${ed} .field`).filter({ has: page.locator(`ha-form[data-key="${key}"]`) }).locator('.field-reset');
+    check('the starting config is on the page before any change', isDeepStrictEqual((await saved()).quick_ranges, order));
+
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${ed} .group[data-group="values"] .group-head`).click();
+    await page.waitForTimeout(200);
+    const noButton = await resetOf('value_position').count();
+    await page.locator(`${ed} [data-field="value_position"] label.opt`, { hasText: 'Below' }).click();
+    await page.waitForTimeout(300);
+    const changed = await saved();
+    const name = await resetOf('value_position').getAttribute('aria-label');
+    check('a changed field gets a reset button named with its default', noButton === 0 && changed.value_position === 'below' && /^Reset .+ to Above$/.test(name ?? ''), `${noButton} ${name}`);
+    await resetOf('value_position').click();
+    await page.waitForTimeout(300);
+    const expected = { ...changed };
+    delete expected.value_position;
+    check('its reset leaves the config as it was without that key', isDeepStrictEqual(await saved(), expected), JSON.stringify(await saved()));
+    check('and puts focus in the field', (await active()) === 'value_position', String(await active()));
+    check('the gutter stays when the button goes', (await resetOf('value_position').count()) === 0 &&
+      (await page.locator(`${ed} .field`).filter({ has: page.locator('ha-form[data-key="value_position"]') }).locator('.gutter').count()) === 1);
+
+    await page.locator(`${ed} .tabs button`, { hasText: 'Time' }).click();
+    await page.locator(`${ed} .mock button[aria-label="Now button"]`).click();
+    await page.waitForTimeout(300);
+    const partsReset = page.locator(`${ed} .field`).filter({ has: page.locator('.mock') }).locator('.field-reset');
+    const hidden = (await saved()).show_now_button === false;
+    await partsReset.click();
+    await page.waitForTimeout(300);
+    check('the toolbar parts reset shows them all again', hidden && !('show_now_button' in (await saved())) && (await partsReset.count()) === 0);
+
+    await page.locator(`${ed} .group[data-group="toolbar-buttons"] .group-head`).click();
+    await page.waitForTimeout(200);
+    await page.locator(`${ed} .range-list[data-list="quick_ranges"] .field-reset`).click();
+    await page.waitForTimeout(300);
+    check('the quick ranges reset restores the default order', !('quick_ranges' in (await saved())), JSON.stringify((await saved()).quick_ranges));
+    check('and focuses the first entry', (await active()) === 'range-list' || /toggle-main/.test(String(await page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.className, ed))));
+    check('no page errors in the editor resets', errors.length === 0, errors.join(' | '));
     await context.close();
   }
 

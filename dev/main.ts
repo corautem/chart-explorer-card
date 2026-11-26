@@ -268,6 +268,8 @@ if (params.get('editor')) {
   const saved = document.createElement('pre');
   saved.id = 'saved-config';
   saved.style.cssText = 'font-size:11px;white-space:pre-wrap';
+  // The starting config, so checks can compare against it before any change.
+  saved.textContent = JSON.stringify(CONFIGS[(Number(only) || 1) - 1], null, 2);
   editor.addEventListener('config-changed', (event) => {
     const config = (event as CustomEvent<{ config: CardConfigInput }>).detail.config;
     cards[0]?.setConfig(config);

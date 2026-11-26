@@ -1432,6 +1432,7 @@ export class ChartExplorerCard extends LitElement {
         fillOpacity: row.fillOpacity,
         width: row.width,
         faded: this._faded.has(row.key),
+        shifted: Boolean(row.timeShift),
         axisIndex,
         data,
         band,

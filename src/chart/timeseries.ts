@@ -1,5 +1,5 @@
 import type { CardConfig, Curve, GridStyle, LineStyle } from '../config';
-import type { TimeWindow } from '../time/range';
+import { containsNow, type TimeWindow } from '../time/range';
 import { toRgb, withAlpha, type Theme } from './theme';
 
 const gridLine = (style: GridStyle, color: string) => ({
@@ -18,6 +18,8 @@ export interface PlotSeries {
   fillOpacity?: number;
   width: number;
   faded: boolean;
+  /** Drawn moved in time (yesterday shown today): its last point is not the present. */
+  shifted: boolean;
   axisIndex: number;
   /** Already thinned to the chart width; NaN values are gaps. */
   data: { t: number[]; v: number[] };
@@ -222,7 +224,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
       yAxis.push({ type: 'value', show: false, min: 0, max: 1 });
       const full = yAxis.length - 1;
       for (const band of input.bands) series.push(bandSeries(band, full, input));
-      if (nowShown) series.push(nowLine(input.now, 0, full, theme, true));
+      if (nowShown) series.push(nowLine(input.now, 0, full, theme, isLive(input)));
     }
     for (const bar of input.bars) series.push(barSeries(bar, input));
     for (const line of input.series) if (line.band) series.push(rangeSeries(line, input));
@@ -247,7 +249,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
     const axisIndex = yAxis.length - 1;
     series.push(timelineFrame(strips, gridIndex, axisIndex, input));
     strips.rows.forEach((row, r) => series.push(timelineSeries(row, r, strips, gridIndex, axisIndex, input)));
-    if (nowShown) series.push({ ...nowLine(input.now, gridIndex, axisIndex, theme, !main), id: `${NOW_LINE_ID}-strips` });
+    if (nowShown) series.push({ ...nowLine(input.now, gridIndex, axisIndex, theme, !main && isLive(input)), id: `${NOW_LINE_ID}-strips` });
   }
 
   return {
@@ -660,9 +662,14 @@ function nowLine(now: number, xAxisIndex: number, axisIndex: number, theme: Them
   };
 }
 
+/** Whether the window holds the present; a rolling window's end moves once a minute, so the minute counts. */
+function isLive(input: PlotInput): boolean {
+  return containsNow(input.window, input.now - 60_000);
+}
+
 /** A dot on the last point of each line that reaches the present, ringed in the card colour. */
 function liveTip(s: PlotSeries, input: PlotInput): Record<string, unknown> | undefined {
-  if (s.stack !== undefined || s.lineStyle === 'none' || s.faded) return undefined;
+  if (s.stack !== undefined || s.lineStyle === 'none' || s.faded || s.shifted || !isLive(input)) return undefined;
   const { t, v } = s.data;
   let i = t.length - 1;
   while (i >= 0 && Number.isNaN(v[i])) i--;

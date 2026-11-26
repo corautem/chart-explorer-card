@@ -1205,6 +1205,8 @@ try {
     await page.locator(`${list} .order-toggle`).click();
     await page.waitForTimeout(200);
     check(`Change order opens the quick ranges as rows${phone ? ' on a phone' : ''}`, (await page.locator(`${list} .order-row`).count()) === 7);
+    const nameFits = await page.locator(`${list} .order-row .row-name`).first().evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientWidth > 60);
+    check(`an order row shows its whole label${phone ? ' on a phone' : ''}`, nameFits);
     await handle(0).scrollIntoViewIfNeeded();
     const hb = await handle(0).boundingBox();
     const rowHeight = (await page.locator(`${list} .order-row`).first().boundingBox()).height;

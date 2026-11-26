@@ -1431,7 +1431,7 @@ class ChartExplorerCardEditor extends LitElement {
       position: relative;
       margin-bottom: var(--ha-space-2, 8px);
     }
-    .order-row {
+    .row.order-row {
       grid-template-columns: 32px minmax(0, 1fr);
       min-height: 44px;
     }

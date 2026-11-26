@@ -41,7 +41,7 @@ import {
   type PlotSeries,
   type PlotTimelineRow,
 } from './chart/timeseries';
-import { buildPieOption, pieCentre, type PlotPie } from './chart/pie';
+import { DONUT_HOLE, buildPieOption, pieCentre, pieRadius, type PlotPie } from './chart/pie';
 import { buildHeatmapOption, heatColor, valueRange, type HeatCell } from './chart/heatmap';
 import { isMissingState, isOnState, isQuietState, stateColor } from './chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments, type PeriodStates } from './chart/timeline';
@@ -202,6 +202,12 @@ export class ChartExplorerCard extends LitElement {
   private _inset?: { left: number; right: number };
   /** Entity names under each pie when there are several. */
   private _pieNames: { text: string; x: number }[] = [];
+  /** The total in a donut's hole, when its slices are meters in one unit. */
+  private _pieTotal?: { text: string; unit: string; x: number; y: number; size: number };
+  /** The row whose value the pointer or keyboard rests on; the chart dims the others. */
+  private _focus?: string;
+  /** Set while a draw should not animate. */
+  private _still = false;
   private _refreshing = false;
 
   // ---- Home Assistant card API ----
@@ -386,7 +392,8 @@ export class ChartExplorerCard extends LitElement {
     const upwards = this._config?.toolbarPosition === 'bottom';
     const inCard = upwards ? bar.top - card.top : card.bottom - bar.bottom;
     const inView = upwards ? bar.top : window.innerHeight - bar.bottom;
-    const room = Math.min(Math.max(inCard - 8, 220), inView - 8, 440);
+    // 16 px: the menu sits 12 px from the toolbar (6 px gap plus the toolbar's own margin), and keeps 4 px of air.
+    const room = Math.min(Math.max(inCard - 16, 220), inView - 16, 440);
     menu.style.maxHeight = `${Math.max(140, room)}px`;
   }
 
@@ -1247,6 +1254,16 @@ export class ChartExplorerCard extends LitElement {
     this._requestDraw(true);
   }
 
+  private _setFocus(key: string | undefined): void {
+    if (key === this._focus) return;
+    this._focus = key;
+    this.requestUpdate();
+    // Without animation, so the lines do not grow in again as the pointer moves along the row.
+    this._still = true;
+    this._requestDraw(true);
+    this._still = false;
+  }
+
   private _setCursor(time: number | undefined): void {
     if (time === this._cursor) return;
     this._cursor = time;
@@ -1325,12 +1342,21 @@ export class ChartExplorerCard extends LitElement {
     chart.setOption({ grid: [{}, inset] });
   }
 
-  private _setOverlays(units: { text: string; x: number }[], pies: { text: string; x: number }[]): void {
-    if (JSON.stringify(units) === JSON.stringify(this._unitLabels) && JSON.stringify(pies) === JSON.stringify(this._pieNames)) {
+  private _setOverlays(
+    units: { text: string; x: number }[],
+    pies: { text: string; x: number }[],
+    total?: ChartExplorerCard['_pieTotal'],
+  ): void {
+    if (
+      JSON.stringify(units) === JSON.stringify(this._unitLabels) &&
+      JSON.stringify(pies) === JSON.stringify(this._pieNames) &&
+      JSON.stringify(total) === JSON.stringify(this._pieTotal)
+    ) {
       return;
     }
     this._unitLabels = units;
     this._pieNames = pies;
+    this._pieTotal = total;
     this.requestUpdate();
   }
 
@@ -1498,7 +1524,8 @@ export class ChartExplorerCard extends LitElement {
       theme,
       fadedOpacity: config.fadedOpacity,
       fadeRescale: config.fadeRescale,
-      animation: this._animate() && !this._preview,
+      focus: this._focus,
+      animation: this._animate() && !this._preview && !this._still,
       showNowLine: config.showNowLine,
       xAxis: config.xAxis,
       yAxis: config.yAxis,
@@ -1694,7 +1721,33 @@ export class ChartExplorerCard extends LitElement {
       { notMerge: true },
     );
     const labelled = names.filter(Boolean).length > 0 && pies.length > 1;
-    this._setOverlays([], labelled ? names.map((text, i) => ({ text, x: pieCentre(i, pies.length) * 100 })) : []);
+    this._setOverlays(
+      [],
+      labelled ? names.map((text, i) => ({ text, x: pieCentre(i, pies.length) * 100 })) : [],
+      config.chartType === 'donut' ? this._donutTotal(chart, config, pies.length) : undefined,
+    );
+  }
+
+  /** The numbers' total for the hole of the first donut, when they are meters in one unit (kWh and Wh alike). */
+  private _donutTotal(chart: EChartsType, config: CardConfig, count: number): ChartExplorerCard['_pieTotal'] {
+    const rows = this._pieRows();
+    if (!rows.length || rows.some((item) => this._buckets(item.row)?.meanType !== false)) return undefined;
+    const unit = this._view(rows[0].row).unit;
+    if (!unit || rows.some(({ row }) => this._view(row).unit !== unit && !sameFamily(this._view(row).unit, unit))) return undefined;
+    const width = chart.getWidth() || this._chartWidth || 600;
+    const height = chart.getHeight() || config.height;
+    const named = count > 1;
+    const hole = pieRadius(width, height, count, named) * DONUT_HOLE;
+    // Too small a hole for a readable number: leave it empty.
+    if (hole < 30) return undefined;
+    const total = rows.reduce((sum, item) => sum + item.drawn, 0);
+    return {
+      text: this._numbers.format(total, this._view(rows[0].row).decimals),
+      unit,
+      x: pieCentre(0, count) * 100,
+      y: named ? 54 : 50,
+      size: Math.round(Math.min(24, hole * 0.42)),
+    };
   }
 
   /** The drawn time axis: the window plus the space set before and after it. */
@@ -2100,7 +2153,10 @@ export class ChartExplorerCard extends LitElement {
     const values = this._renderValues(config);
     const below = config.valuesPlacement === 'below';
     return html`
-      <ha-card class=${bottom ? 'bottom' : ''} style=${`--chart-height:${this._chartHeight(config)}px`}>
+      <ha-card
+        class=${[bottom ? 'bottom' : '', this._dark ? 'dark' : '', this._animate() ? 'animate' : ''].join(' ').trim()}
+        style=${`--chart-height:${this._chartHeight(config)}px`}
+      >
         ${config.title ? html`<div class="title">${config.title}</div>` : nothing}
         ${this._notice ? html`<div class="notice" role="alert">${this._notice}</div>` : nothing}
         ${bottom ? nothing : toolbar} ${below ? nothing : values}
@@ -2120,6 +2176,14 @@ export class ChartExplorerCard extends LitElement {
           ${this._pieNames.map(
             (name) => html`<span class="pie-name" style=${`left:${name.x}%`}>${name.text}</span>`,
           )}
+          ${this._pieTotal
+            ? html`<div
+                class="pie-total"
+                style=${`left:${this._pieTotal.x}%;top:${this._pieTotal.y}%;--total-size:${this._pieTotal.size}px`}
+              >
+                <b>${this._pieTotal.text}<small>${this._pieTotal.unit}</small></b><span>${t('total')}</span>
+              </div>`
+            : nothing}
           ${this._renderTooltip(config)} ${this._renderMessage()}
         </div>
         ${this._renderHeatScale(config)}
@@ -2154,7 +2218,15 @@ export class ChartExplorerCard extends LitElement {
                 ${icon('chevronLeft')}
               </button>`
             : nothing}
-          ${show.now ? html`<button class="now" title=${t('now_hint')} @click=${this._goNow}>${t('now')}</button>` : nothing}
+          ${show.now
+            ? html`<button
+                class="now ${w && containsNow(w, Date.now() - MINUTE) ? 'live' : ''}"
+                title=${t('now_hint')}
+                @click=${this._goNow}
+              >
+                ${t('now')}
+              </button>`
+            : nothing}
           ${show.arrows
             ? html`<button class="icon-button" title=${t('next')} aria-label=${t('next')} @click=${() => this._step(1)}>
                 ${icon('chevronRight')}
@@ -2197,12 +2269,14 @@ export class ChartExplorerCard extends LitElement {
 
   /** A quick range at the top of the Presets menu, such as "24h". */
   private _renderButton(item: RangeItem) {
+    const active = this._isActive(item);
     return html`<button
-      class=${this._isActive(item) ? 'active' : ''}
-      role="menuitem"
+      class=${active ? 'active' : ''}
+      role="menuitemradio"
+      aria-checked=${active ? 'true' : 'false'}
       @click=${() => this._applySpec(rangeItemSpec(item), true)}
     >
-      ${buttonLabel(item)}
+      ${active ? icon('check') : nothing}${buttonLabel(item)}
     </button>`;
   }
 
@@ -2217,14 +2291,17 @@ export class ChartExplorerCard extends LitElement {
           : nothing}
         <div class="menu-list">
           ${config.presets.map(
-            (item) =>
-              html`<button
-                role="menuitem"
-                class=${this._isActive(item) ? 'active' : ''}
+            (item) => {
+              const active = this._isActive(item);
+              return html`<button
+                role="menuitemradio"
+                aria-checked=${active ? 'true' : 'false'}
+                class=${active ? 'active' : ''}
                 @click=${() => this._applySpec(rangeItemSpec(item), true)}
               >
-                ${menuLabel(item)}
-              </button>`,
+                ${menuLabel(item)}${active ? icon('check') : nothing}
+              </button>`;
+            },
           )}
         </div>
         <div class="menu-bottom">
@@ -2260,8 +2337,9 @@ export class ChartExplorerCard extends LitElement {
   private _renderValues(config: CardConfig) {
     const rows = config.entities.filter((row) => row.showInHeader);
     if (!rows.length) return nothing;
+    const focusing = this._focus !== undefined && rows.some((row) => row.key === this._focus);
     return html`<div
-      class="values pos-${config.valuePosition} color-${config.valuesColor} align-${config.valuesAlign} name-${config.nameAlign} ${config.valuesPlacement}"
+      class="values pos-${config.valuePosition} color-${config.valuesColor} align-${config.valuesAlign} name-${config.nameAlign} ${config.valuesPlacement} ${focusing ? 'focusing' : ''}"
       style=${`--value-size:${config.valueSize}px;--name-size:${config.nameSize}px;--values-gap:${config.valuesGap}px`}
     >
       ${rows.map((row) => this._renderValue(row))}
@@ -2277,8 +2355,19 @@ export class ChartExplorerCard extends LitElement {
     const title = reading.title ?? t('more_info');
     const theme = (this._theme ??= readTheme(this, this._dark));
     const valueColor = readableColor(view.color, theme.text, theme.background);
+    // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap.
+    const type = this._config?.chartType;
+    const focusable = row.showInChart && type !== 'pie' && type !== 'donut' && type !== 'heatmap';
+    const focus = (key: string | undefined) => focusable && this._setFocus(key);
     return html`
-      <div class="item ${faded ? 'faded' : ''}" style=${`--item-color:${view.color};--value-color:${valueColor}`}>
+      <div
+        class="item ${faded ? 'faded' : ''} ${this._focus === row.key ? 'focus' : ''}"
+        style=${`--item-color:${view.color};--value-color:${valueColor}`}
+        @pointerenter=${(e: PointerEvent) => e.pointerType === 'mouse' && focus(row.key)}
+        @pointerleave=${() => focus(undefined)}
+        @focusin=${() => focus(row.key)}
+        @focusout=${() => focus(undefined)}
+      >
         <button
           class="value ${reading.numeric ? '' : 'text'}"
           style=${reading.color ? `color:${reading.color}` : nothing}
@@ -2358,6 +2447,7 @@ export class ChartExplorerCard extends LitElement {
   private _renderMessage() {
     if (this._error) {
       return html`<div class="message">
+        ${icon('alert')}
         <span>${t('load_failed')}</span>
         <small>${this._error}</small>
         <button @click=${this._retry}>${t('retry')}</button>
@@ -2367,7 +2457,7 @@ export class ChartExplorerCard extends LitElement {
     if (!this._loading && this._data && !this._hasVisibleData()) {
       // A ratio that cannot be worked out says why, instead of "No data for this range".
       const problem = this._config?.entities.map((row) => (row.ratio ? this._ratioProblem(row) : undefined)).find(Boolean);
-      return html`<div class="message">${problem ?? t('no_data')}</div>`;
+      return html`<div class="message">${icon('chartLine')}<span>${problem ?? t('no_data')}</span></div>`;
     }
     return nothing;
   }

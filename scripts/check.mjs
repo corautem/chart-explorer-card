@@ -827,7 +827,7 @@ try {
     check('the card line width is saved', wide.line_width === 4, String(wide.line_width));
     const ownWidth = (index) => (typeof wide.entities[index] === 'string' ? undefined : wide.entities[index].width);
     const lineWidths = (await option('series'))
-      .filter((s) => s.type === 'line' && /^\d+:[^#]+$/.test(s.id))
+      .filter((s) => s.type === 'line' && /^\d+:[^#]+$/.test(s.id) && !s.id.endsWith(':live'))
       .map((s) => ({ id: s.id, width: s.lineStyle.width, expected: ownWidth(Number(s.id.split(':')[0])) ?? 4 }));
     check('lines take the card width unless their entity sets one',
       lineWidths.length > 1 && lineWidths.some((l) => l.expected !== 4) && lineWidths.every((l) => l.width === l.expected), JSON.stringify(lineWidths));

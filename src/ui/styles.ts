@@ -3,24 +3,36 @@ import { css } from 'lit';
 export const cardStyles = css`
   :host {
     display: block;
+    /* One recipe for every picked part: a primary tint with a hairline ring, text in the text colour. */
+    --cec-track: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.05);
+    --cec-hover: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.07);
+    --cec-tint: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
+    --cec-ring: rgba(var(--rgb-primary-color, 3, 169, 244), 0.6);
+    --cec-surface: var(--card-background-color, #fff);
+    --cec-shadow: 0 1px 2px rgba(0, 0, 0, 0.08), 0 8px 24px rgba(0, 0, 0, 0.16);
+    --cec-fast: var(--ha-animation-duration-fast, 150ms);
   }
   ha-card {
     display: flex;
     flex-direction: column;
     height: 100%;
     box-sizing: border-box;
-    padding: 8px 12px 6px;
+    padding: 10px 12px 8px;
     overflow: visible;
+  }
+  /* In a dark theme a raised surface is a step lighter than the card, so menus stand off it. */
+  ha-card.dark {
+    --cec-surface: color-mix(in srgb, var(--card-background-color, #1c1c1c) 94%, #fff);
   }
   .title {
     font-size: 16px;
     font-weight: 500;
     line-height: 1.3;
     color: var(--primary-text-color);
-    padding: 2px 0 4px;
+    padding: 2px 2px 8px;
   }
 
-  /* Toolbar */
+  /* Toolbar: one capsule, its parts pills on a faint track */
   .toolbar-wrap {
     position: relative;
   }
@@ -29,43 +41,48 @@ export const cardStyles = css`
     align-items: center;
     gap: 2px;
     min-height: 34px;
+    padding: 2px;
+    box-sizing: border-box;
+    border-radius: var(--ha-border-radius-pill, 9999px);
+    background: var(--cec-track);
     overflow: hidden;
   }
   .bottom .toolbar-wrap {
-    padding-top: 4px;
+    padding-top: 6px;
   }
   button {
     font: inherit;
+    font-size: 13px;
     color: var(--primary-text-color);
     background: none;
     border: 0;
-    border-radius: 6px;
-    height: 28px;
-    padding: 0 8px;
+    border-radius: var(--ha-border-radius-pill, 9999px);
+    height: 30px;
+    padding: 0 10px;
     cursor: pointer;
     white-space: nowrap;
     flex: none;
-    font-size: 13px;
+    transition: background-color var(--cec-fast) ease;
   }
   button:hover {
-    background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.06);
+    background: var(--cec-hover);
   }
   button:focus-visible {
-    outline: 2px solid var(--primary-color);
+    outline: 2px solid var(--primary-text-color);
     outline-offset: -2px;
   }
-  /* Text in the text colour: the primary colour on its own tint was hard to read in light themes. */
+  /* Text stays in the text colour: the default primary is 2.6:1 on white. */
   button.active {
-    color: var(--primary-text-color);
-    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
-    box-shadow: inset 0 -2px 0 var(--primary-color);
+    background: var(--cec-tint);
+    box-shadow: inset 0 0 0 1px var(--cec-ring);
   }
   button:disabled {
     opacity: 0.4;
     cursor: default;
+    background: none;
   }
   .icon-button {
-    width: 28px;
+    width: 30px;
     padding: 0;
     display: inline-flex;
     align-items: center;
@@ -75,17 +92,69 @@ export const cardStyles = css`
     width: 20px;
     height: 20px;
     fill: currentColor;
+    flex: none;
   }
   .with-icon {
     display: inline-flex;
     align-items: center;
-    padding-right: 2px;
+    gap: 2px;
+    padding: 0 6px 0 12px;
+  }
+  /* A dot on Now: filled while the window runs up to the present and follows it,
+     hollow otherwise, so the button keeps one width. */
+  .now {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .now::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1.5px currentColor;
+    opacity: 0.45;
+  }
+  .now.live::before {
+    background: var(--success-color, #4caf50);
+    box-shadow: none;
+    opacity: 1;
+  }
+  .animate .now.live::before {
+    animation: pulse 2.4s ease-out infinite;
+  }
+  @keyframes pulse {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--success-color, #4caf50) 50%, transparent);
+    }
+    60%,
+    100% {
+      box-shadow: 0 0 0 5px transparent;
+    }
   }
   .label {
     flex: 1 0 auto;
     text-align: center;
     color: var(--primary-text-color);
-    padding: 0 6px;
+    padding: 0 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Narrow cards: tighter parts, so the two date lines keep their full text. */
+  .toolbar.stacked {
+    gap: 0;
+  }
+  .stacked button {
+    padding: 0 7px;
+  }
+  .stacked .icon-button {
+    width: 28px;
+    padding: 0;
+  }
+  .stacked .with-icon {
+    padding: 0 2px 0 8px;
+  }
+  .stacked .now {
+    gap: 4px;
   }
   .stacked .label {
     display: inline-flex;
@@ -93,7 +162,9 @@ export const cardStyles = css`
     justify-content: center;
     font-size: 12px;
     line-height: 1.2;
-    height: 32px;
+    height: 30px;
+    padding: 0 4px;
+    border-radius: 15px;
   }
   .stacked .label span {
     display: block;
@@ -111,16 +182,16 @@ export const cardStyles = css`
   .menu,
   .popover {
     position: absolute;
-    top: 100%;
+    top: calc(100% + 6px);
     right: 0;
     z-index: 8;
-    background: var(--card-background-color, #fff);
+    background: var(--cec-surface);
     color: var(--primary-text-color);
     border: 1px solid var(--divider-color);
-    border-radius: 8px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
-    padding: 4px 0;
-    min-width: 170px;
+    border-radius: var(--ha-border-radius-lg, 12px);
+    box-shadow: var(--cec-shadow);
+    padding: 6px;
+    min-width: 200px;
     box-sizing: border-box;
   }
   /* The middle list scrolls; quick ranges and Custom stay in view. */
@@ -137,14 +208,14 @@ export const cardStyles = css`
   .menu-top {
     flex: none;
     border-bottom: 1px solid var(--divider-color);
-    padding-bottom: 2px;
-    margin-bottom: 2px;
+    margin: 0 -6px 6px;
+    padding: 0 6px 8px;
   }
   .menu-bottom {
     flex: none;
     border-top: 1px solid var(--divider-color);
-    padding-top: 2px;
-    margin-top: 2px;
+    margin: 6px -6px 0;
+    padding: 6px 6px 0;
   }
   .popover {
     overflow-y: auto;
@@ -152,64 +223,123 @@ export const cardStyles = css`
   .bottom .menu,
   .bottom .popover {
     top: auto;
-    bottom: 100%;
+    bottom: calc(100% + 6px);
+  }
+  .animate .menu,
+  .animate .popover {
+    animation: rise var(--cec-fast) cubic-bezier(0.2, 0, 0, 1);
+  }
+  .animate.bottom .menu,
+  .animate.bottom .popover {
+    animation-name: drop;
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+  @keyframes drop {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
   }
   .menu button {
     display: flex;
+    align-items: center;
+    gap: 8px;
     width: 100%;
     justify-content: flex-start;
-    border-radius: 0;
-    height: 32px;
-    padding: 0 14px;
+    border-radius: var(--ha-border-radius-md, 8px);
+    height: 36px;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  /* In a list the picked row shows its tint and a tick, without the ring. */
+  .menu-list button.active {
+    box-shadow: none;
+  }
+  .menu-list svg {
+    margin-left: auto;
+    width: 18px;
+    height: 18px;
   }
   .menu .section {
-    font-size: 11px;
+    font-size: 12px;
+    font-weight: 500;
     color: var(--secondary-text-color);
-    padding: 6px 14px 2px;
+    padding: 4px 10px 6px;
   }
   .menu .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px;
-    padding: 2px 10px 4px;
+    gap: 4px;
+    padding: 0 4px;
   }
   .menu .chips button {
     width: auto;
-    padding: 0 8px;
-    border-radius: 6px;
-    height: 28px;
+    height: 30px;
+    padding: 0 12px;
+    font-size: 13px;
+    border-radius: var(--ha-border-radius-pill, 9999px);
+    box-shadow: inset 0 0 0 1px var(--divider-color);
+  }
+  .menu .chips button.active {
+    box-shadow: inset 0 0 0 1px var(--cec-ring);
+  }
+  /* The tick carries the state; the tint and ring alone are under 3:1 in light themes. */
+  .menu .chips button {
+    gap: 4px;
+  }
+  .menu .chips svg {
+    width: 16px;
+    height: 16px;
+    margin-left: -4px;
   }
   .menu hr {
     border: 0;
     border-top: 1px solid var(--divider-color);
-    margin: 4px 0;
+    margin: 6px -6px;
   }
   .popover {
-    padding: 10px 12px;
-    min-width: 240px;
+    padding: 12px;
+    min-width: 260px;
   }
   .popover label {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 4px;
     font-size: 12px;
     color: var(--secondary-text-color);
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
   .popover input {
     font: inherit;
     font-size: 14px;
     color: var(--primary-text-color);
-    background: var(--secondary-background-color, transparent);
+    background: var(--cec-track);
     border: 1px solid var(--divider-color);
-    border-radius: 6px;
-    padding: 4px 6px;
+    border-radius: var(--ha-border-radius-md, 8px);
+    height: 36px;
+    padding: 0 10px;
+    box-sizing: border-box;
     color-scheme: light dark;
+    font-variant-numeric: tabular-nums;
+  }
+  .popover input:focus-visible {
+    outline: 2px solid var(--primary-text-color);
+    outline-offset: -1px;
   }
   .popover .actions {
     display: flex;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .popover .actions button {
+    height: 32px;
+    padding: 0 16px;
   }
   /* Home Assistant's red reads at 4.29:1 on white and 3.97:1 on #1c1c1c; 15 % of the text colour lifts it to 5.28:1 and 4.62:1. Without color-mix() the text colour is inherited. */
   .popover .error,
@@ -223,8 +353,8 @@ export const cardStyles = css`
   .values {
     display: flex;
     flex-wrap: wrap;
-    gap: 2px var(--values-gap, 18px);
-    padding: 4px 0 2px;
+    gap: 4px var(--values-gap, 18px);
+    padding: 8px 0 4px;
   }
   .align-center {
     justify-content: center;
@@ -247,7 +377,7 @@ export const cardStyles = css`
     align-items: center;
     white-space: nowrap;
     font-size: 13px;
-    height: 28px;
+    height: 30px;
   }
   .stacked .label.placeholder {
     flex-direction: column;
@@ -265,34 +395,63 @@ export const cardStyles = css`
     pointer-events: none;
     white-space: nowrap;
   }
+  /* The total in the middle of a donut of meters. */
+  .pie-total {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .pie-total b {
+    font-size: var(--total-size, 20px);
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+    color: var(--primary-text-color);
+  }
+  .pie-total b small {
+    font-size: 0.6em;
+    font-weight: 500;
+    margin-left: 0.15em;
+    letter-spacing: 0;
+  }
+  .pie-total span {
+    font-size: 11px;
+    color: var(--secondary-text-color);
+  }
   .heat-scale {
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
-    padding: 0 12px 8px;
+    gap: 8px;
+    padding: 2px 12px 8px;
     color: var(--secondary-text-color);
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
   }
   .heat-scale i {
-    width: 80px;
-    height: 8px;
-    border-radius: 4px;
+    width: 96px;
+    height: 6px;
+    border-radius: 3px;
   }
   .heat-scale.states {
     flex-wrap: wrap;
-    column-gap: 12px;
-    row-gap: 2px;
+    column-gap: 14px;
+    row-gap: 4px;
   }
   .heat-scale .state-key {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
   }
   .heat-scale .state-key i {
     width: 10px;
     height: 10px;
-    border-radius: 2px;
+    border-radius: 3px;
   }
   .heat-scale .state-key i.striped {
     background: repeating-linear-gradient(
@@ -316,26 +475,34 @@ export const cardStyles = css`
     flex-direction: column;
     align-items: flex-start;
     min-width: 0;
+    transition: opacity var(--cec-fast) ease;
   }
   .item button {
     height: auto;
     padding: 0 2px;
-    border-radius: 4px;
+    border-radius: 6px;
     text-align: left;
   }
   .item .value {
     color: var(--primary-text-color);
     font-size: var(--value-size, 22px);
     font-weight: 500;
-    line-height: 1.2;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
   }
   .item .unit {
-    font-size: 0.6em;
-    font-weight: 400;
-    margin-left: 2px;
+    font-size: 0.55em;
+    font-weight: 500;
+    margin-left: 0.2em;
+    letter-spacing: 0;
   }
   .item .value.text {
     font-size: calc(var(--value-size, 22px) * 0.72);
+  }
+  /* While the pointer rests on one value, the other values step back with their lines. */
+  .values.focusing .item:not(.focus) {
+    opacity: 0.4;
   }
   /* The name is the last child, or the value when names are hidden, so a hidden name still leaves the colour somewhere. */
   :is(.color-value, .color-both) .item .value,
@@ -345,22 +512,22 @@ export const cardStyles = css`
   :is(.color-dot, .color-line) .item > :last-child::before {
     content: '';
     display: inline-block;
-    width: 10px;
-    height: 10px;
-    margin-right: 5px;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
     border-radius: 50%;
     background: var(--item-color);
-    vertical-align: -1px;
+    vertical-align: 0;
   }
   .color-line .item > :last-child::before {
-    width: 16px;
+    width: 14px;
     height: 3px;
-    margin-right: 6px;
-    border-radius: 0;
+    border-radius: 2px;
     vertical-align: middle;
   }
   .color-bar_bottom .item {
     border-bottom: 3px solid var(--item-color);
+    border-radius: 0 0 2px 2px;
     padding-bottom: 2px;
   }
   /* Where the value sits relative to the name. */
@@ -375,7 +542,7 @@ export const cardStyles = css`
     align-items: flex-end;
   }
   .values.below {
-    padding: 4px 0 0;
+    padding: 6px 0 0;
   }
   .pos-left .item,
   .pos-right .item {
@@ -442,26 +609,28 @@ export const cardStyles = css`
     bottom: 22px;
     display: none;
     pointer-events: none;
-    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
-    border-left: 1px solid var(--primary-color);
-    border-right: 1px solid var(--primary-color);
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.12);
+    border-left: 1px solid var(--cec-ring);
+    border-right: 1px solid var(--cec-ring);
   }
   .loading-bar {
     position: absolute;
     top: 0;
     left: 0;
     right: 0;
-    height: 3px;
+    height: 2px;
     overflow: hidden;
     z-index: 3;
-    border-radius: 2px;
+    border-radius: 1px;
+    background: rgba(var(--rgb-primary-color, 3, 169, 244), 0.15);
   }
   .loading-bar::before {
     content: '';
     position: absolute;
     top: 0;
     bottom: 0;
-    width: 35%;
+    width: 30%;
+    border-radius: 1px;
     background: var(--primary-color);
     animation: slide 1.1s ease-in-out infinite;
   }
@@ -470,12 +639,16 @@ export const cardStyles = css`
       transform: translateX(-100%);
     }
     to {
-      transform: translateX(300%);
+      transform: translateX(340%);
     }
   }
   @media (prefers-reduced-motion: reduce) {
     .loading-bar::before {
       animation-duration: 3s;
+    }
+    button,
+    .item {
+      transition: none;
     }
   }
   .tooltip {
@@ -518,16 +691,41 @@ export const cardStyles = css`
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 8px;
+    gap: 6px;
     pointer-events: none;
     color: var(--secondary-text-color);
     font-size: 14px;
     text-align: center;
     padding: 0 16px;
   }
+  .message svg {
+    width: 28px;
+    height: 28px;
+    opacity: 0.55;
+  }
+  .message small {
+    font-size: 12px;
+    max-width: 36em;
+  }
   .message button {
     pointer-events: auto;
-    color: var(--primary-color);
-    border: 1px solid var(--primary-color);
+    margin-top: 4px;
+    height: 32px;
+    padding: 0 16px;
+    background: var(--cec-track);
+    box-shadow: inset 0 0 0 1px var(--divider-color);
+  }
+  /* Windows high contrast and other forced colours: states keep a visible edge. */
+  @media (forced-colors: active) {
+    .toolbar,
+    .menu,
+    .popover,
+    .tooltip {
+      border: 1px solid CanvasText;
+    }
+    button.active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
   }
 `;

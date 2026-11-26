@@ -55,11 +55,12 @@ export function buildHeatmapOption(input: HeatmapInput): Record<string, unknown>
   const span = max - min || 1;
   const pointerLabel = {
     color: theme.background,
-    backgroundColor: theme.secondaryText,
+    backgroundColor: theme.text,
     fontSize: 11,
+    fontWeight: 500,
     fontFamily: theme.fontFamily,
-    padding: [2, 6],
-    borderRadius: 4,
+    padding: [3, 8],
+    borderRadius: 999,
   };
   return {
     animation: input.animation,
@@ -130,11 +131,13 @@ export function buildHeatmapOption(input: HeatmapInput): Record<string, unknown>
           const b = api.coord([api.value(1), api.value(3)]);
           const width = b[0] - a[0];
           const height = b[1] - a[1];
-          // A hairline between cells once they are big enough to show it.
-          const gap = width > 4 ? 1 : 0;
+          // Cells parted by a gap of card, and rounded, once they are big enough to show it.
+          const gapX = width > 8 ? 2 : width > 4 ? 1 : 0;
+          const gapY = height > 8 ? 2 : height > 4 ? 1 : 0;
+          const r = width > 8 && height > 8 ? 2 : 0;
           return {
             type: 'rect',
-            shape: { x: a[0], y: a[1], width: Math.max(0.5, width - gap), height: Math.max(0.5, height - (height > 4 ? 1 : 0)) },
+            shape: { x: a[0], y: a[1], width: Math.max(0.5, width - gapX), height: Math.max(0.5, height - gapY), r },
             style: {
               fill:
                 cell?.state !== undefined

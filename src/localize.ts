@@ -23,6 +23,7 @@ const STRINGS = {
   retry: 'Retry',
   load_failed: 'Could not load the data.',
   no_data: 'No data for this range',
+  total: 'Total',
   not_found: 'Entity not found',
   no_history: 'No history for this period',
   more_info: 'Show details',

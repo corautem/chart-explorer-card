@@ -97,6 +97,8 @@ export interface PlotInput {
   theme: Theme;
   fadedOpacity: number;
   fadeRescale: boolean;
+  /** The row whose value the pointer rests on: it stays bright and the others step back. */
+  focus?: string;
   animation: boolean;
   showNowLine: boolean;
   xAxis: CardConfig['xAxis'];
@@ -108,6 +110,14 @@ export interface PlotInput {
 }
 
 const NOW_LINE_ID = '__now';
+const FOCUS_DIM = 0.2;
+const LIVE_SLACK = 5 * 60_000;
+
+/** How strongly a row is drawn: the row in focus stands out, the others and faded rows step back. */
+function strength(input: PlotInput, key: string, faded: boolean): number {
+  if (input.focus) return input.focus === key ? 1 : FOCUS_DIM;
+  return faded ? input.fadedOpacity : 1;
+}
 const NAME_SIZE = 11;
 const ROW_GAP = 4;
 
@@ -158,22 +168,25 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
       snap: false,
       type: 'line',
       triggerTooltip: false,
-      lineStyle: { color: theme.secondaryText, width: 1 },
+      lineStyle: { color: theme.secondaryText, width: 1, opacity: 0.7 },
+      // The time under the cursor as a pill in the text colour, the strongest contrast the theme has.
       label: {
         show: labels,
         formatter: (p: { value: number | string }) => input.cursorTime(Number(p.value)),
         color: theme.background,
-        backgroundColor: theme.secondaryText,
+        backgroundColor: theme.text,
         fontSize: 11,
+        fontWeight: 500,
         fontFamily: theme.fontFamily,
-        padding: [2, 6],
-        borderRadius: 4,
+        padding: [3, 8],
+        borderRadius: 999,
       },
     },
   });
 
   if (main) {
-    grid.push({ left: 4, right: 4, top, bottom: strips ? stripHeight + labelRoom + 6 : 4 });
+    // 8 px on the right leaves room for the dot on a line's live end.
+    grid.push({ left: 4, right: 8, top, bottom: strips ? stripHeight + labelRoom + 6 : 4 });
     xAxis.push(timeAxis(0, !strips, true, input.xAxis.grid));
     const padded = paddedBounds(input.yPadding, input.yAxis.zero);
     const paddedZero = paddedBounds(input.yPadding, true);
@@ -209,11 +222,16 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
       yAxis.push({ type: 'value', show: false, min: 0, max: 1 });
       const full = yAxis.length - 1;
       for (const band of input.bands) series.push(bandSeries(band, full, input));
-      if (nowShown) series.push(nowLine(input.now, 0, full, theme));
+      if (nowShown) series.push(nowLine(input.now, 0, full, theme, true));
     }
     for (const bar of input.bars) series.push(barSeries(bar, input));
     for (const line of input.series) if (line.band) series.push(rangeSeries(line, input));
     for (const line of input.series) series.push(lineSeries(line, input));
+    // In reverse, so where end dots overlap the first entity's stays on top.
+    for (const line of [...input.series].reverse()) {
+      const tip = liveTip(line, input);
+      if (tip) series.push(tip);
+    }
   }
 
   if (strips) {
@@ -229,7 +247,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
     const axisIndex = yAxis.length - 1;
     series.push(timelineFrame(strips, gridIndex, axisIndex, input));
     strips.rows.forEach((row, r) => series.push(timelineSeries(row, r, strips, gridIndex, axisIndex, input)));
-    if (nowShown) series.push({ ...nowLine(input.now, gridIndex, axisIndex, theme), id: `${NOW_LINE_ID}-strips` });
+    if (nowShown) series.push({ ...nowLine(input.now, gridIndex, axisIndex, theme, !main), id: `${NOW_LINE_ID}-strips` });
   }
 
   return {
@@ -289,7 +307,7 @@ export function placeBars(
 }
 
 function barSeries(bar: PlotBar, input: PlotInput): Record<string, unknown> {
-  const opacity = bar.faded ? input.fadedOpacity : 1;
+  const opacity = strength(input, bar.key, bar.faded);
   return {
     type: 'custom',
     id: bar.key,
@@ -301,13 +319,24 @@ function barSeries(bar: PlotBar, input: PlotInput): Record<string, unknown> {
     z: bar.faded ? 1 : 2,
     animation: input.animation,
     renderItem: (_params: unknown, api: CustomApi) => {
-      const topLeft = api.coord([api.value(0), api.value(3)]);
-      const bottomRight = api.coord([api.value(1), api.value(2)]);
-      const width = Math.max(1, bottomRight[0] - topLeft[0] - 1);
-      const height = bottomRight[1] - topLeft[1];
+      const low = api.value(2);
+      const high = api.value(3);
+      const topLeft = api.coord([api.value(0), high]);
+      const bottomRight = api.coord([api.value(1), low]);
+      // Thin bars with a 2 px gap, centred in their slot, at most 40 px wide.
+      const slot = bottomRight[0] - topLeft[0];
+      const width = Math.max(1, Math.min(40, slot - 2));
+      let top = topLeft[1];
+      let bottom = bottomRight[1];
+      // A part stacked on another leaves a 2 px gap of card behind it.
+      if (low > 0 && bottom - top > 4) bottom -= 2;
+      if (high < 0 && bottom - top > 4) top += 2;
+      const height = bottom - top;
+      // The end away from zero is rounded: the top of a bar, the bottom of one below zero.
+      const r = Math.min(width >= 8 ? 4 : width >= 4 ? 2 : 0, height / 2);
       return {
         type: 'rect',
-        shape: { x: topLeft[0], y: topLeft[1], width, height, r: width > 6 ? [2, 2, 0, 0] : 0 },
+        shape: { x: topLeft[0] + (slot - width) / 2, y: top, width, height, r: high <= 0 && low < 0 ? [0, 0, r, r] : [r, r, 0, 0] },
         style: { fill: bar.color, opacity },
       };
     },
@@ -315,7 +344,7 @@ function barSeries(bar: PlotBar, input: PlotInput): Record<string, unknown> {
 }
 
 function bandSeries(band: PlotBand, axisIndex: number, input: PlotInput): Record<string, unknown> {
-  const fill = withAlpha(band.color, band.faded ? 0.14 * input.fadedOpacity : 0.14);
+  const fill = withAlpha(band.color, 0.14 * strength(input, band.key, band.faded));
   return {
     type: 'custom',
     id: band.key,
@@ -364,7 +393,7 @@ function timelineFrame(
       const children: Record<string, unknown>[] = [
         {
           type: 'rect',
-          shape: { x: box.x, y: top + nameRoom, width: box.width, height, r: 3 },
+          shape: { x: box.x, y: top + nameRoom, width: box.width, height, r: Math.min(4, height / 2) },
           style: { fill: theme.divider, opacity: row.faded ? input.fadedOpacity : 0.6 },
         },
       ];
@@ -399,7 +428,7 @@ function timelineSeries(
 ): Record<string, unknown> {
   const { theme } = input;
   const nameRoom = strips.names ? NAME_SIZE + 4 : 0;
-  const opacity = row.faded ? input.fadedOpacity : 1;
+  const opacity = strength(input, row.key, row.faded);
   const labelSize = Math.min(12, Math.max(9, strips.rowHeight - 8));
   return {
     type: 'custom',
@@ -422,8 +451,11 @@ function timelineSeries(
       const x1 = Math.min(box.x + box.width, api.coord([api.value(1), 0])[0]);
       if (x1 - x0 < 0.5) return null;
       const fill = segment.color ?? stripes(theme.secondaryText);
+      // Each stretch is its own rounded block with a 1 px gap, once there is room for it.
+      const gap = x1 - x0 > 3 ? 1 : 0;
+      const round = x1 - x0 > 8 ? Math.min(4, height / 2) : 0;
       const children: Record<string, unknown>[] = [
-        { type: 'rect', shape: { x: x0, y: top, width: x1 - x0, height }, style: { fill, opacity } },
+        { type: 'rect', shape: { x: x0, y: top, width: x1 - x0 - gap, height, r: round }, style: { fill, opacity } },
       ];
       if (segment.color && strips.labels && x1 - x0 > 44 && height >= 12) {
         children.push({
@@ -504,7 +536,7 @@ interface CustomApi {
 function rangeSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
   const band = s.band as NonNullable<PlotSeries['band']>;
   const { t } = s.data;
-  const fill = withAlpha(s.color, s.faded ? band.opacity * input.fadedOpacity : band.opacity);
+  const fill = withAlpha(s.color, band.opacity * strength(input, s.key, s.faded));
   const step = s.curve === 'step';
   const runs: number[][] = [];
   let run: number[] = [];
@@ -550,7 +582,8 @@ function rangeSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
 }
 
 function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
-  const opacity = s.faded ? input.fadedOpacity : 1;
+  const opacity = strength(input, s.key, s.faded);
+  const hidden = s.lineStyle === 'none';
   const data = new Array<[number, number | null]>(s.data.t.length);
   for (let i = 0; i < data.length; i++) {
     const value = s.data.v[i];
@@ -571,19 +604,19 @@ function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
     connectNulls: false,
     stack: s.stack,
     silent: true,
-    z: s.faded ? 1 : 2,
+    z: input.focus === s.key ? 3 : s.faded ? 1 : 2,
     animation: input.animation,
     lineStyle: {
       color: s.color,
-      width: s.lineStyle === 'none' ? 0 : s.width,
-      opacity: s.lineStyle === 'none' ? 0 : opacity,
+      width: hidden ? 0 : s.width,
+      opacity: hidden ? 0 : opacity,
       type: s.lineStyle === 'dashed' ? [6, 4] : s.lineStyle === 'dotted' ? [1, 4] : 'solid',
       cap: 'round',
       join: 'round',
     },
     itemStyle: { color: s.color, opacity },
     areaStyle: s.stack
-      ? { opacity: opacity * 0.45, color: s.color }
+      ? { opacity: opacity * 0.5, color: s.color }
       : s.fill && s.fillOpacity !== undefined
       ? { opacity, color: withAlpha(s.color, s.fillOpacity) }
       : s.fill
@@ -596,7 +629,8 @@ function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
             x2: 0,
             y2: 1,
             colorStops: [
-              { offset: 0, color: withAlpha(s.color, 0.28) },
+              { offset: 0, color: withAlpha(s.color, 0.24) },
+              { offset: 0.6, color: withAlpha(s.color, 0.08) },
               { offset: 1, color: withAlpha(s.color, 0) },
             ],
           },
@@ -606,22 +640,47 @@ function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
   };
 }
 
-function nowLine(now: number, xAxisIndex: number, axisIndex: number, theme: Theme): Record<string, unknown> {
+/** A hairline at the present; over the plot it ends in a small dot at the top. */
+function nowLine(now: number, xAxisIndex: number, axisIndex: number, theme: Theme, cap = false): Record<string, unknown> {
   return {
     type: 'line',
     id: NOW_LINE_ID,
     xAxisIndex,
     yAxisIndex: axisIndex,
-    data: [
-      [now, 0],
-      [now, 1],
-    ],
+    data: [[now, 0], cap ? { value: [now, 1], symbol: 'circle', symbolSize: 6 } : [now, 1]],
     silent: true,
     animation: false,
-    showSymbol: false,
+    showSymbol: cap,
     symbol: 'none',
+    clip: false,
     z: 0,
-    lineStyle: { color: theme.secondaryText, width: 1, type: [3, 3], opacity: 0.7 },
+    itemStyle: { color: theme.secondaryText },
+    lineStyle: { color: theme.secondaryText, width: 1, opacity: 0.55 },
+    emphasis: { disabled: true },
+  };
+}
+
+/** A dot on the last point of each line that reaches the present, ringed in the card colour. */
+function liveTip(s: PlotSeries, input: PlotInput): Record<string, unknown> | undefined {
+  if (s.stack !== undefined || s.lineStyle === 'none' || s.faded) return undefined;
+  const { t, v } = s.data;
+  let i = t.length - 1;
+  while (i >= 0 && Number.isNaN(v[i])) i--;
+  if (i < 0 || t[i] < input.now - LIVE_SLACK || t[i] > input.now + 60_000) return undefined;
+  return {
+    type: 'line',
+    id: `${s.key}:live`,
+    yAxisIndex: s.axisIndex,
+    data: [[t[i], v[i]]],
+    symbol: 'circle',
+    symbolSize: 8,
+    showSymbol: true,
+    silent: true,
+    animation: false,
+    clip: false,
+    z: 3,
+    lineStyle: { width: 0 },
+    itemStyle: { color: s.color, borderColor: input.theme.background, borderWidth: 2, opacity: strength(input, s.key, false) },
     emphasis: { disabled: true },
   };
 }

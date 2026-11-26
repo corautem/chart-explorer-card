@@ -26,13 +26,20 @@ export interface PieInput {
 /** Centre of pie `i` of `count`, as a share of the chart width. */
 export const pieCentre = (i: number, count: number) => (i + 0.5) / count;
 
+/** Outer radius of each of `count` pies, leaving room for the labels outside and the names above. */
+export const pieRadius = (width: number, height: number, count: number, named: boolean) =>
+  Math.max(20, Math.min(width / (2 * count), height / 2 - (named ? 10 : 0)) * 0.6);
+
+/** A donut's hole, as a share of its outer radius. */
+export const DONUT_HOLE = 0.62;
+
 /** Pies side by side: one for the entities' totals, one per entity with states. */
 export function buildPieOption(input: PieInput): Record<string, unknown> {
   const { theme } = input;
   const count = Math.max(1, input.pies.length);
   // Room for the labels outside each pie, and for the names above them.
   const named = input.pies.length > 1;
-  const radius = Math.max(20, Math.min(input.width / (2 * count), input.height / 2 - (named ? 10 : 0)) * 0.6);
+  const radius = pieRadius(input.width, input.height, count, named);
   return {
     animation: input.animation,
     animationDuration: 300,
@@ -43,12 +50,14 @@ export function buildPieOption(input: PieInput): Record<string, unknown> {
       id: pie.key,
       center: [`${pieCentre(i, count) * 100}%`, named ? '54%' : '50%'],
       percentPrecision: 0,
-      radius: input.donut ? [radius * 0.58, radius] : [0, radius],
+      radius: input.donut ? [radius * DONUT_HOLE, radius] : [0, radius],
+      // Slices parted by a gap of card, with softened corners.
+      padAngle: 1.5,
       startAngle: 90,
       clockwise: true,
       silent: !input.hover,
       emphasis: input.hover ? { scale: true, scaleSize: 4 } : { disabled: true },
-      itemStyle: { borderColor: theme.background, borderWidth: 1 },
+      itemStyle: { borderRadius: 4, borderWidth: 0 },
       label: {
         show: true,
         position: 'outside',

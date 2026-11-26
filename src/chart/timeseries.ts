@@ -704,10 +704,10 @@ function liveTip(s: PlotSeries, input: PlotInput): Record<string, unknown> | und
   const { t, v } = s.data;
   let i = t.length - 1;
   while (i >= 0 && Number.isNaN(v[i])) i--;
+  if (i < 0 || t[i] < input.now - LIVE_SLACK || t[i] > input.now + 60_000) return undefined;
   // clip is off, so a value beyond a fixed axis bound would land outside the plot.
   const axis = input.axes[s.axisIndex];
   if ((axis?.min !== undefined && v[i] < axis.min) || (axis?.max !== undefined && v[i] > axis.max)) return undefined;
-  if (i < 0 || t[i] < input.now - LIVE_SLACK || t[i] > input.now + 60_000) return undefined;
   return {
     type: 'line',
     id: `${s.key}:live`,

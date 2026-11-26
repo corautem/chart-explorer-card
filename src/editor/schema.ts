@@ -460,13 +460,13 @@ export const LABELS: Record<string, string> = {
 
 export const HELPERS: Record<string, string> = {
   chart_type:
-    'Text and on/off entities draw as strips under lines and bars. Pie and donut show totals for meters, averages for the rest. A heatmap shows one entity hour by hour; tap a name to switch it.',
+    "With Lines, Areas or Bars each entity can be drawn its own way, under Draw as on its page, so lines can share the chart with status strips or bars. A pie or donut shows each entity's total (meters) or average over the window, and for an entity with states the time spent in each. A heatmap shows the first entity that is not faded, hour by hour (tap names to choose): numbers by value, states by the state that held longest in each hour. In these three, Draw as only decides whether an entity counts as numbers or as states.",
   stacked: 'Bars on the same scale stand on top of each other instead of side by side.',
   period: 'Automatic uses hours for windows up to two days, then days, weeks (up to about six months) and months. Meters show how much they rose in each bar; other entities their average.',
   timeline_row_height: 'Height of each strip in pixels.',
   timeline_names: 'The entity name above each strip, so strips can be told apart.',
   timeline_labels: 'The state, such as Standby, inside each part of a strip that is wide enough.',
-  type: 'Automatic draws numbers as lines (bars in a bar chart) and text or on/off states, such as a heat pump status, as a strip under the chart. A band shades the chart behind the lines while the entity is on.',
+  type: 'For Lines, Areas and Bars charts. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states, such as a heat pump status, as a strip under the chart. A band shades the chart behind the lines while the entity is on. A pie, donut or heatmap counts an entity drawn as a strip or band by its states, and any other by its numbers.',
   on_states: 'Leave empty to shade every state except off, idle, standby and the like.',
   default_range: 'The window the card opens with: any quick range, menu entry or preset.',
   toolbar_position: 'Where the time controls and the download button sit.',

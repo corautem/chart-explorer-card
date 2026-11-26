@@ -804,6 +804,8 @@ try {
     };
 
     check('editor shows four tabs', (await page.locator(`${ed} .tabs button`).count()) === 4);
+    const chartHelp = (await page.locator(`${ed} [data-helper="chart_type"]`).textContent()) ?? '';
+    check('the Chart type helper says each entity can be drawn its own way', /each entity can be drawn its own way, under Draw as/.test(chartHelp), chartHelp);
     const addFirst = await page.evaluate((sel) => {
       const root = document.querySelector(sel).shadowRoot;
       const add = root.querySelector('.add');
@@ -840,6 +842,8 @@ try {
     await group('e-data');
     check('the entity page is one scroll: scale and long-window value show straight away',
       (await page.locator(`${ed} [data-field="y_axis"]`).count()) === 1 && (await page.locator(`${ed} [data-field="statistic"]`).count()) === 1);
+    const drawHelp = (await page.locator(`${ed} [data-helper="type"]`).textContent()) ?? '';
+    check('the Draw as helper names the charts it applies to', /^For Lines, Areas and Bars charts\. Automatic draws numbers as lines/.test(drawHelp), drawHelp);
     await change(`${ed} [data-field="name"]`, 'Flow temp');
     await change(`${ed} [data-field="color"]`, '#ff0000');
     await group('e-line');

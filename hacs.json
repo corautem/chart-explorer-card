@@ -1,4 +1,5 @@
 {
   "name": "Chart Explorer Card",
-  "filename": "chart-explorer-card.js"
+  "filename": "chart-explorer-card.js",
+  "homeassistant": "2025.3.0"
 }

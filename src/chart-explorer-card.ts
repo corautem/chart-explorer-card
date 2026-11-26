@@ -210,7 +210,7 @@ export class ChartExplorerCard extends LitElement {
   private _pieTotal?: { text: string; unit: string; x: number; y: number; size: number };
   /** The row whose value the pointer or keyboard rests on; the chart dims the others. */
   private _focus?: string;
-  /** Set while a draw should not animate. */
+  /** Set while a background reload runs, so another one does not start. */
   private _refreshing = false;
 
   // ---- Home Assistant card API ----

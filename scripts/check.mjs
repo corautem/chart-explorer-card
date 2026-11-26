@@ -397,6 +397,63 @@ try {
     check('selection_color colours the ring', red.includes('rgba(255, 0, 0, 0.6)'), red);
   }
   {
+    // Line focus, in lightweight mode (the default): one opacity patch, no full draw.
+    const lines = (page) => page.locator(card()).evaluate((el) =>
+      el._chart.getOption().series.filter((s) => s.type === 'line' && !String(s.id).includes(':live') && !String(s.id).startsWith('__now')).map((s) => s.lineStyle.opacity));
+    const draws = (page) => page.evaluate(() => window.__draws);
+    const countDraws = (page) => page.locator(card()).evaluate((el) => {
+      window.__draws = 0;
+      const draw = el._draw.bind(el);
+      el._draw = () => { window.__draws++; draw(); };
+    });
+    const { page, context } = await open('?only=1&live=0');
+    await page.waitForTimeout(1000);
+    await countDraws(page);
+    await page.locator(`${card()} .item .value`).first().hover();
+    await page.waitForTimeout(200);
+    const hovered = await lines(page);
+    const drawn = await draws(page);
+    check('line focus: resting the mouse on a value dims the other lines without a full draw',
+      hovered[0] === 1 && hovered.length > 1 && hovered.slice(1).every((o) => o === 0.2) && drawn === 0, `${hovered} | ${drawn} draws`);
+    await page.mouse.move(2, 2);
+    await page.waitForTimeout(200);
+    const left = await lines(page);
+    check('line focus: moving away brings the lines back', left.every((o) => o === 1), String(left));
+    await page.locator(`${card()} .toolbar button`).last().focus();
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(200);
+    const tabbed = await lines(page);
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(200);
+    const onName = await lines(page);
+    const nameFocused = await page.locator(card()).evaluate((el) => el.shadowRoot.activeElement?.classList.contains('name'));
+    check('line focus: Tab to a value picks out its line, and Tab on to its name keeps it',
+      tabbed[0] === 1 && tabbed.slice(1).every((o) => o === 0.2) && nameFocused && onName[0] === 1 && onName.slice(1).every((o) => o === 0.2), `${tabbed} | ${onName} | name ${nameFocused}`);
+    await page.locator(`${card()} .toolbar button`).first().focus();
+    await page.waitForTimeout(200);
+    const away = await lines(page);
+    check('line focus: focus on a toolbar button brings the lines back', away.every((o) => o === 1), String(away));
+    await context.close();
+  }
+  {
+    const lines = (page) => page.locator(card()).evaluate((el) =>
+      el._chart.getOption().series.filter((s) => s.type === 'line' && !String(s.id).includes(':live') && !String(s.id).startsWith('__now')).map((s) => s.lineStyle.opacity));
+    const touch = await open('?only=1&live=0', { width: 390, height: 900 }, { hasTouch: true, isMobile: true });
+    await touch.page.waitForTimeout(1000);
+    await touch.page.locator(`${card()} .item .value`).first().tap();
+    await touch.page.waitForTimeout(200);
+    const tapped = await lines(touch.page);
+    check('line focus: a tap on a value dims nothing', tapped.every((o) => o === 1), String(tapped));
+    await touch.context.close();
+    const off = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ line_focus: false }))}`);
+    await off.page.waitForTimeout(1000);
+    await off.page.locator(`${card()} .item .value`).first().hover();
+    await off.page.waitForTimeout(200);
+    const still = await lines(off.page);
+    check('line focus: with line_focus false a hover dims nothing', still.every((o) => o === 1), String(still));
+    await off.context.close();
+  }
+  {
     // After a good first load, later loads fail: dragging must not start a request loop.
     const { page, context } = await open('?only=1&live=0&delay=50');
     await instrument(page);

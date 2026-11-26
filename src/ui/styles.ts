@@ -524,9 +524,10 @@ export const cardStyles = css`
   .item .value.text {
     font-size: calc(var(--value-size, 22px) * 0.72);
   }
-  /* While the pointer rests on one value, the other values step back with their lines. */
-  .values.focusing .item:not(.focus) {
-    opacity: 0.4;
+  /* The value whose line is picked out sits on a track; the others keep full contrast. */
+  .item.focus {
+    background: var(--cec-hover);
+    border-radius: 6px;
   }
   /* The name is the last child, or the value when names are hidden, so a hidden name still leaves the colour somewhere. */
   :is(.color-value, .color-both) .item .value,

@@ -114,7 +114,7 @@ export interface PlotInput {
 }
 
 const NOW_LINE_ID = '__now';
-const FOCUS_DIM = 0.2;
+export const FOCUS_DIM = 0.2;
 const LIVE_SLACK = 5 * 60_000;
 
 /** How strongly a row is drawn: the row in focus stands out, the others and faded rows step back. */
@@ -275,6 +275,36 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
  * a list, rows marked true pile up in one slot and the others (ratios, which
  * cannot be added up) stand beside it.
  */
+/**
+ * Only what line focus changes, merged by id into the chart already drawn: no data, so the
+ * lines are not rebuilt. Lines take opacities and z; the custom series take a new renderItem,
+ * since their opacity sits inside it.
+ */
+export function focusPatch(input: PlotInput): { series: Record<string, unknown>[] } {
+  const strips = input.timeline?.rows.length ? input.timeline : undefined;
+  const series: Record<string, unknown>[] = [];
+  const renderOnly = (s: Record<string, unknown>) => ({ id: s.id, renderItem: s.renderItem });
+  if (input.hasMain || !strips) {
+    for (const band of input.bands) series.push(renderOnly(bandSeries(band, 0, input)));
+    for (const bar of input.bars) series.push(renderOnly(barSeries(bar, input)));
+    for (const s of input.series) {
+      if (s.band) series.push(renderOnly(rangeSeries(s, input)));
+      const opacity = strength(input, s.key, s.faded);
+      series.push({
+        id: s.key,
+        z: input.focus === s.key ? 3 : s.faded ? 1 : 2,
+        lineStyle: { opacity: s.lineStyle === 'none' ? 0 : opacity },
+        itemStyle: { opacity },
+        // A line without an area must not get one.
+        ...(s.stack || s.fill ? { areaStyle: { opacity: s.stack ? opacity * 0.5 : opacity } } : {}),
+      });
+      if (liveTip(s, input)) series.push({ id: `${s.key}:live`, itemStyle: { opacity: strength(input, s.key, false) } });
+    }
+  }
+  strips?.rows.forEach((row, r) => series.push(renderOnly(timelineSeries(row, r, strips, 0, 0, input))));
+  return { series };
+}
+
 export function placeBars(
   rows: { t: number[]; end: number[]; v: number[] }[],
   stacked: boolean | boolean[],

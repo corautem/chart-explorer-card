@@ -31,6 +31,7 @@ import type { BucketPeriod, LoadedData, Resolution, Series } from './data/types'
 import { init, type EChartsType } from './chart/echarts';
 import {
   buildOption,
+  focusPatch,
   placeBars,
   timeLabelHeight,
   timelineHeight,
@@ -184,6 +185,9 @@ export class ChartExplorerCard extends LitElement {
   private _minuteAlign?: number;
   private _releaseTimer?: number;
   private _cursorFrame?: number;
+  private _focusFrame?: number;
+  /** The input of the time chart on screen, which focus patches; undefined while a pie or heatmap shows. */
+  private _drawn?: PlotInput;
   private _requestId = 0;
   private _meta = new MetaCache();
   private readonly _cache = new WindowCache(6);
@@ -207,7 +211,6 @@ export class ChartExplorerCard extends LitElement {
   /** The row whose value the pointer or keyboard rests on; the chart dims the others. */
   private _focus?: string;
   /** Set while a draw should not animate. */
-  private _still = false;
   private _refreshing = false;
 
   // ---- Home Assistant card API ----
@@ -229,6 +232,7 @@ export class ChartExplorerCard extends LitElement {
     const sameData = previous !== undefined && dataKey === this._dataKey;
     this._config = config;
     this._dataKey = dataKey;
+    if (!config.lineFocus) this._focus = undefined;
     this.style.setProperty('--cec-radius', `${config.cornerRadius}px`);
     this._toolbarLevel = 0;
     this._levelWidths.length = 0;
@@ -462,6 +466,7 @@ export class ChartExplorerCard extends LitElement {
     this._intersection = undefined;
     this._chart?.dispose();
     this._chart = undefined;
+    this._drawn = undefined;
   }
 
   // ---- Locale and live states ----
@@ -1259,10 +1264,14 @@ export class ChartExplorerCard extends LitElement {
     if (key === this._focus) return;
     this._focus = key;
     this.requestUpdate();
-    // Without animation, so the lines do not grow in again as the pointer moves along the row.
-    this._still = true;
-    this._requestDraw(true);
-    this._still = false;
+    // One opacity patch per frame, outside lightweight mode's wait between draws and without rebuilding data.
+    if (this._focusFrame !== undefined) return;
+    this._focusFrame = requestAnimationFrame(() => {
+      this._focusFrame = undefined;
+      if (!this._chart || !this._drawn || this._drawn.focus === this._focus) return;
+      this._drawn = { ...this._drawn, focus: this._focus };
+      this._chart.setOption(focusPatch(this._drawn));
+    });
   }
 
   private _setCursor(time: number | undefined): void {
@@ -1311,6 +1320,7 @@ export class ChartExplorerCard extends LitElement {
     if (!chart || !config || !w) return;
     this._dirty = false;
     this._lastDraw = Date.now();
+    this._drawn = undefined;
     const theme = (this._theme ??= readTheme(this, this._dark));
     if (config.chartType === 'pie' || config.chartType === 'donut') {
       this._drawPie(chart, config, theme);
@@ -1323,6 +1333,7 @@ export class ChartExplorerCard extends LitElement {
     }
     const input = this._plotInput(chart, config, w, theme);
     chart.setOption(buildOption(input), { notMerge: true });
+    this._drawn = input;
     if (input.timeline && input.hasMain) this._alignStrips(chart, input);
     this._placeUnits(chart, config, input);
   }
@@ -1527,7 +1538,7 @@ export class ChartExplorerCard extends LitElement {
       fadedOpacity: config.fadedOpacity,
       fadeRescale: config.fadeRescale,
       focus: this._focus,
-      animation: this._animate() && !this._preview && !this._still,
+      animation: this._animate() && !this._preview,
       showNowLine: config.showNowLine,
       xAxis: config.xAxis,
       yAxis: config.yAxis,
@@ -2363,9 +2374,8 @@ export class ChartExplorerCard extends LitElement {
   private _renderValues(config: CardConfig) {
     const rows = config.entities.filter((row) => row.showInHeader);
     if (!rows.length) return nothing;
-    const focusing = this._focus !== undefined && rows.some((row) => row.key === this._focus);
     return html`<div
-      class="values pos-${config.valuePosition} color-${config.valuesColor} align-${config.valuesAlign} name-${config.nameAlign} ${config.valuesPlacement} ${focusing ? 'focusing' : ''}"
+      class="values pos-${config.valuePosition} color-${config.valuesColor} align-${config.valuesAlign} name-${config.nameAlign} ${config.valuesPlacement}"
       style=${`--value-size:${config.valueSize}px;--name-size:${config.nameSize}px;--values-gap:${config.valuesGap}px`}
     >
       ${rows.map((row) => this._renderValue(row))}
@@ -2383,16 +2393,20 @@ export class ChartExplorerCard extends LitElement {
     const valueColor = readableColor(view.color, theme.text, theme.background);
     // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap.
     const type = this._config?.chartType;
-    const focusable = row.showInChart && type !== 'pie' && type !== 'donut' && type !== 'heatmap';
-    const focus = (key: string | undefined) => focusable && this._setFocus(key);
+    // With line_focus off, no listeners at all.
+    const focusable = this._config?.lineFocus && row.showInChart && type !== 'pie' && type !== 'donut' && type !== 'heatmap';
+    const on = <E extends Event>(handler: (e: E) => void) => (focusable ? handler : nothing);
     return html`
       <div
         class="item ${faded ? 'faded' : ''} ${this._focus === row.key ? 'focus' : ''}"
         style=${`--item-color:${view.color};--value-color:${valueColor}`}
-        @pointerenter=${(e: PointerEvent) => e.pointerType === 'mouse' && focus(row.key)}
-        @pointerleave=${() => focus(undefined)}
-        @focusin=${() => focus(row.key)}
-        @focusout=${() => focus(undefined)}
+        @pointerenter=${on((e: PointerEvent) => e.pointerType === 'mouse' && this._setFocus(row.key))}
+        @pointerleave=${on(() => this._setFocus(undefined))}
+        @focusin=${on((e: FocusEvent) => (e.target as Element).matches(':focus-visible') && this._setFocus(row.key))}
+        @focusout=${on((e: FocusEvent) => {
+          // Tab from the value to its own name keeps the line picked out.
+          if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) this._setFocus(undefined);
+        })}
       >
         <button
           class="value ${reading.numeric ? '' : 'text'}"

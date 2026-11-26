@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOption, type PlotInput, type PlotSeries } from '../src/chart/timeseries';
+import { buildOption, FOCUS_DIM, focusPatch, type PlotBar, type PlotInput, type PlotSeries } from '../src/chart/timeseries';
 import type { Theme } from '../src/chart/theme';
 
 const MINUTE = 60_000;
@@ -97,5 +97,49 @@ describe('corner radius', () => {
     };
     expect(label(0)).toBe(0);
     expect(label(12)).toBe(12);
+  });
+});
+
+describe('line focus', () => {
+  type Line = { id: string; z: number; lineStyle: { opacity: number }; itemStyle: { opacity: number }; areaStyle?: { opacity: number } };
+  const opacities = (option: Record<string, unknown>) =>
+    Object.fromEntries((option.series as Line[]).filter((s) => s.lineStyle).map((s) => [s.id, s.lineStyle.opacity]));
+
+  it('dims every other line to FOCUS_DIM and keeps the focused one at 1', () => {
+    const option = buildOption({ ...input(NOW - HOUR, [line('a'), line('b'), line('c')]), focus: 'b' });
+    expect(opacities(option)).toEqual({ a: FOCUS_DIM, b: 1, c: FOCUS_DIM });
+  });
+
+  it('dims nothing without a focused line', () => {
+    expect(opacities(buildOption(input(NOW - HOUR, [line('a'), line('b')])))).toEqual({ a: 1, b: 1 });
+  });
+
+  it('patches the lines and their live dots as a full draw would, without data', () => {
+    const filled = { ...line('b'), fill: true };
+    const focused = { ...input(NOW + HOUR, [line('a'), filled]), focus: 'a' };
+    const patch = focusPatch(focused).series as Line[];
+    const full = buildOption(focused).series as Line[];
+    for (const part of patch) {
+      const drawn = full.find((s) => s.id === part.id) as Line;
+      expect(part).not.toHaveProperty('data');
+      if ('z' in part) expect(part.z).toBe(drawn.z);
+      if (part.lineStyle) expect(part.lineStyle.opacity).toBe(drawn.lineStyle.opacity);
+      expect(part.itemStyle.opacity).toBe(drawn.itemStyle.opacity);
+      expect(part.areaStyle?.opacity).toBe(drawn.areaStyle?.opacity);
+    }
+    expect(patch.map((s) => s.id).sort()).toEqual(['a', 'a:live', 'b', 'b:live']);
+  });
+
+  it("gives a bar a renderItem drawn at the new focus", () => {
+    const bar = (key: string): PlotBar => ({ key, color: '#2c7be5', faded: false, axisIndex: 0, bars: [{ start: NOW - HOUR, end: NOW, low: 0, high: 5 }] });
+    const api = { value: (d: number) => [NOW - HOUR, NOW, 0, 5][d], coord: ([x, y]: [number, number]) => [(x - NOW) / 60_000 + 100, 100 - y * 10] };
+    const opacity = (focus: string, key: string) => {
+      const patch = focusPatch({ ...input(NOW, []), bars: [bar('a'), bar('b')], focus }).series as { id: string; data?: unknown; renderItem(p: unknown, a: typeof api): { style: { opacity: number } } }[];
+      const part = patch.find((s) => s.id === key);
+      expect(part).not.toHaveProperty('data');
+      return part?.renderItem({}, api).style.opacity;
+    };
+    expect(opacity('a', 'b')).toBe(FOCUS_DIM);
+    expect(opacity('a', 'a')).toBe(1);
   });
 });

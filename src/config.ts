@@ -151,6 +151,8 @@ export interface CardConfigInput {
   values_color?: ValuesColor;
   /** Pixels, 0 to 20: how round the toolbar, its buttons and the menu chips are. */
   corner_radius?: number;
+  /** Resting the mouse or keyboard focus on a value picks out its line. */
+  line_focus?: boolean;
   /** The faint capsule behind the toolbar buttons. */
   toolbar_background?: boolean;
   /** The capsule's colour: CSS text, or [r, g, b] from the colour picker. */
@@ -286,6 +288,7 @@ export interface CardConfig {
   valuePosition: ValuePosition;
   valuesColor: ValuesColor;
   cornerRadius: number;
+  lineFocus: boolean;
   toolbarBackground: boolean;
   toolbarColor?: string;
   selectionOutline: boolean;
@@ -386,6 +389,7 @@ export function normalizeConfig(input: unknown): CardConfig {
     valuesColor: oneOf(c.values_color, 'values_color', ['value', 'name', 'both', 'dot', 'line', 'bar_bottom'], 'value'),
     // Lenient on purpose: a slider value, and nothing to break the card over.
     cornerRadius: typeof c.corner_radius === 'number' && Number.isFinite(c.corner_radius) ? clamp(c.corner_radius, 0, 20) : 20,
+    lineFocus: bool(c.line_focus, 'line_focus', true),
     toolbarBackground: bool(c.toolbar_background, 'toolbar_background', true),
     toolbarColor: cssColor(c.toolbar_color),
     selectionOutline: bool(c.selection_outline, 'selection_outline', true),

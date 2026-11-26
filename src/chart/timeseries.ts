@@ -269,12 +269,6 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
   };
 }
 
-/** Where each bar goes: side by side within its period, or stacked when `stacked` is set. */
-/**
- * Bars side by side in each period, or piled up where `stacked` is true. With
- * a list, rows marked true pile up in one slot and the others (ratios, which
- * cannot be added up) stand beside it.
- */
 /**
  * Only what line focus changes, merged by id into the chart already drawn: no data, so the
  * lines are not rebuilt. Lines take opacities and z; the custom series take a new renderItem,
@@ -305,6 +299,11 @@ export function focusPatch(input: PlotInput): { series: Record<string, unknown>[
   return { series };
 }
 
+/**
+ * Bars side by side in each period, or piled up where `stacked` is true. With
+ * a list, rows marked true pile up in one slot and the others (ratios, which
+ * cannot be added up) stand beside it.
+ */
 export function placeBars(
   rows: { t: number[]; end: number[]; v: number[] }[],
   stacked: boolean | boolean[],

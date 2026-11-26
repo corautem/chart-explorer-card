@@ -41,7 +41,7 @@ import {
   type PlotSeries,
   type PlotTimelineRow,
 } from './chart/timeseries';
-import { DONUT_HOLE, buildPieOption, pieCentre, pieRadius, type PlotPie } from './chart/pie';
+import { buildPieOption, donutTotal, pieCentre, type PlotPie } from './chart/pie';
 import { buildHeatmapOption, heatColor, valueRange, type HeatCell } from './chart/heatmap';
 import { isMissingState, isOnState, isQuietState, stateColor } from './chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments, type PeriodStates } from './chart/timeline';
@@ -1732,22 +1732,21 @@ export class ChartExplorerCard extends LitElement {
   /** The numbers' total for the hole of the first donut, when they are meters in one unit (kWh and Wh alike). */
   private _donutTotal(chart: EChartsType, config: CardConfig, count: number): ChartExplorerCard['_pieTotal'] {
     const rows = this._pieRows();
-    if (!rows.length || rows.some((item) => this._buckets(item.row)?.meanType !== false)) return undefined;
-    const unit = this._view(rows[0].row).unit;
-    if (!unit || rows.some(({ row }) => this._view(row).unit !== unit && !sameFamily(this._view(row).unit, unit))) return undefined;
     const width = chart.getWidth() || this._chartWidth || 600;
     const height = chart.getHeight() || config.height;
-    const named = count > 1;
-    const hole = pieRadius(width, height, count, named) * DONUT_HOLE;
-    // Too small a hole for a readable number: leave it empty.
-    if (hole < 30) return undefined;
-    const total = rows.reduce((sum, item) => sum + item.drawn, 0);
+    const shown = donutTotal(
+      rows.map((item) => ({ meter: this._buckets(item.row)?.meanType === false, unit: this._view(item.row).unit, drawn: item.drawn })),
+      width,
+      height,
+      count,
+    );
+    if (!shown) return undefined;
     return {
-      text: this._numbers.format(total, this._view(rows[0].row).decimals),
-      unit,
+      text: this._numbers.format(shown.total, this._view(rows[0].row).decimals),
+      unit: shown.unit,
       x: pieCentre(0, count) * 100,
-      y: named ? 54 : 50,
-      size: Math.round(Math.min(24, hole * 0.42)),
+      y: count > 1 ? 54 : 50,
+      size: Math.round(Math.min(24, shown.hole * 0.42)),
     };
   }
 
@@ -2131,6 +2130,14 @@ export class ChartExplorerCard extends LitElement {
         fadedOpacity: config.fadedOpacity,
         units: this._unitLabels,
         unitSize: config.yAxis.labelSize,
+        total: this._pieTotal && {
+          text: this._pieTotal.text,
+          unit: this._pieTotal.unit,
+          label: t('total'),
+          x: (this._pieTotal.x / 100) * chart.getWidth(),
+          y: (this._pieTotal.y / 100) * chart.getHeight(),
+          size: this._pieTotal.size,
+        },
         scale: this._heatScale(config, theme),
       });
       await saveFile(blob, exportFileName(config.title, w, 'png'));

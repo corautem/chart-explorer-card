@@ -19,6 +19,8 @@ export interface PngOptions {
   /** Units above the scales, placed by the card in chart pixels. */
   units?: { text: string; x: number }[];
   unitSize?: number;
+  /** A donut's total, centred at x and y in chart pixels; `size` is the number's height in pixels. */
+  total?: { text: string; unit: string; label: string; x: number; y: number; size: number };
   /** A heatmap's colour key, drawn at the right of the range line. */
   scale?: { min: string; max: string; from: string; to: string };
 }
@@ -116,6 +118,32 @@ export async function chartPng(chart: EChartsType, options: PngOptions): Promise
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     for (const unit of options.units) ctx.fillText(unit.text, unit.x * SCALE, headerHeight + 4 * SCALE);
+  }
+  if (options.total) {
+    // Laid out as the card's overlay is: the number with a small unit, and the word Total under it.
+    const { text, unit, label, x, y, size } = options.total;
+    const lineHeight = 1.2;
+    const top = y - (size * lineHeight + 11 * lineHeight) / 2;
+    const unitSize = size * 0.6;
+    const unitGap = unitSize * 0.15;
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = font(size, 500);
+    const textWidth = ctx.measureText(text).width;
+    ctx.font = font(unitSize, 500);
+    const unitWidth = ctx.measureText(unit).width;
+    const left = x - (textWidth + unitGap * SCALE + unitWidth) / (2 * SCALE);
+    const baseline = headerHeight + (top + size * 0.6 + size * 0.35) * SCALE;
+    ctx.textAlign = 'left';
+    ctx.fillStyle = theme.text;
+    ctx.font = font(size, 500);
+    ctx.fillText(text, left * SCALE, baseline);
+    ctx.font = font(unitSize, 500);
+    ctx.fillText(unit, left * SCALE + textWidth + unitGap * SCALE, baseline);
+    ctx.font = font(11);
+    ctx.fillStyle = theme.secondaryText;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, x * SCALE, headerHeight + (top + size * lineHeight + 11 * 0.6) * SCALE);
   }
 
   return new Promise((resolve, reject) =>

@@ -1,3 +1,4 @@
+import { sameFamily } from '../units';
 import type { Theme } from './theme';
 
 export interface PieSlice {
@@ -32,6 +33,32 @@ export const pieRadius = (width: number, height: number, count: number, named: b
 
 /** A donut's hole, as a share of its outer radius. */
 export const DONUT_HOLE = 0.62;
+
+/** A donut's slice as the total reads it: whether it is a meter, its unit and its value already in the common unit. */
+export interface TotalSlice {
+  meter: boolean;
+  unit: string;
+  drawn: number;
+}
+
+/**
+ * What the donut's hole shows: the slices' sum, in the first slice's unit, when
+ * every slice is a meter in one unit family and the hole is wide enough (30 px)
+ * for a readable number.
+ */
+export function donutTotal(
+  slices: TotalSlice[],
+  width: number,
+  height: number,
+  count: number,
+): { total: number; unit: string; hole: number } | undefined {
+  if (!slices.length || slices.some((slice) => !slice.meter)) return undefined;
+  const unit = slices[0].unit;
+  if (!unit || slices.some((slice) => slice.unit !== unit && !sameFamily(slice.unit, unit))) return undefined;
+  const hole = pieRadius(width, height, count, count > 1) * DONUT_HOLE;
+  if (hole < 30) return undefined;
+  return { total: slices.reduce((sum, slice) => sum + slice.drawn, 0), unit, hole };
+}
 
 /** Pies side by side: one for the entities' totals, one per entity with states. */
 export function buildPieOption(input: PieInput): Record<string, unknown> {

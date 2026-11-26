@@ -18,7 +18,7 @@ export type FormData = Record<string, unknown>;
 export type EntityItem = string | EntityConfigInput;
 
 /** Card settings left out of the saved config when they equal these. */
-export const DEFAULTS: Readonly<Record<string, unknown>> = {
+const DEFAULTS: Readonly<Record<string, unknown>> = {
   chart_type: 'line',
   stacked: false,
   period: 'auto',
@@ -559,11 +559,11 @@ const CHART_TYPES = boxOptions(
   chartThumb,
 );
 
-export function chartTypeSchema(narrow: boolean): unknown[] {
+function chartTypeSchema(narrow: boolean): unknown[] {
   return [{ name: 'chart_type', selector: box(CHART_TYPES, narrow ? 2 : 3) }];
 }
 
-export function startSchema(form: FormData): unknown[] {
+function startSchema(form: FormData): unknown[] {
   // The starting window may be any entry, or a span written in YAML that is in neither list.
   const ids = [
     ...new Set([...tidyRangeItems(form.quick_ranges), ...tidyRangeItems(form.presets), ...PRESET_IDS, ...tidyRangeItems([form.default_range])]),
@@ -571,7 +571,7 @@ export function startSchema(form: FormData): unknown[] {
   return [{ name: 'default_range', selector: select(ids.map((id): Option => [id, rangeLabel(id)])) }];
 }
 
-export const DRAG_SCHEMA: unknown[] = [
+const DRAG_SCHEMA: unknown[] = [
   {
     name: 'drag_action',
     selector: select([
@@ -581,12 +581,9 @@ export const DRAG_SCHEMA: unknown[] = [
   },
 ];
 
-export const TITLE_SCHEMA: unknown[] = [{ name: 'title', selector: { text: {} } }];
+const TITLE_SCHEMA: unknown[] = [{ name: 'title', selector: { text: {} } }];
 
-// shortcut: kept for test/editor.test.ts, which lists the old schemas; drop when the tests move to GROUPS.
-export const generalSchema = (form: FormData) => [...TITLE_SCHEMA, ...chartTypeSchema(false), ...startSchema(form), ...DRAG_SCHEMA];
-
-export const TOOLBAR_POSITIONS: Option[] = [
+const TOOLBAR_POSITIONS: Option[] = [
   ['top', 'Top'],
   ['bottom', 'Bottom'],
   ['off', 'Off'],
@@ -596,7 +593,7 @@ export const TOOLBAR_POSITION_SCHEMA: unknown[] = [
   { name: 'toolbar_position', selector: box(boxOptions(TOOLBAR_POSITIONS, toolbarThumb), 3) },
 ];
 
-export const LAYOUT_SCHEMA: unknown[] = [
+const LAYOUT_SCHEMA: unknown[] = [
   ...TOOLBAR_POSITION_SCHEMA,
   { name: 'show_arrows', selector: { boolean: {} } },
   { name: 'show_now_button', selector: { boolean: {} } },
@@ -627,7 +624,7 @@ const VALUES_ALIGNS = boxOptions([
   ['even', 'Even'],
 ], (v, d) => valuesThumb('align', v, d));
 
-export function valuesSchema(form: FormData, narrow: boolean): unknown[] {
+function valuesSchema(form: FormData, narrow: boolean): unknown[] {
   const names = form.show_names !== false;
   const stacked = form.value_position === 'above' || form.value_position === 'below';
   return [
@@ -651,7 +648,7 @@ const GRID_OPTIONS: Option[] = [
   ['none', 'None'],
 ];
 
-export const CHART_SCHEMA: unknown[] = [
+const CHART_SCHEMA: unknown[] = [
   { name: 'line_width', selector: number(0.5, 8, 0.5, 'px', 'slider') },
   { name: 'faded_opacity', selector: number(0, 100, 5, '%', 'slider') },
   { name: 'show_now_line', selector: { boolean: {} } },
@@ -673,7 +670,7 @@ export const Y_AXIS_SCHEMA: unknown[] = [
   { name: 'y_axis_grid', selector: select(GRID_OPTIONS) },
 ];
 
-export const SPACE_SCHEMA: unknown[] = [
+const SPACE_SCHEMA: unknown[] = [
   { name: 'height', selector: number(80, 1200, 10, 'px') },
   { name: 'y_padding_top', selector: number(0, 50, 1, '%', 'slider') },
   { name: 'y_padding_bottom', selector: number(0, 50, 1, '%', 'slider') },
@@ -681,7 +678,7 @@ export const SPACE_SCHEMA: unknown[] = [
   { name: 'x_padding_right', selector: number(0, 30, 1, '%', 'slider') },
 ];
 
-export const BARS_SCHEMA: unknown[] = [
+const BARS_SCHEMA: unknown[] = [
   {
     name: 'period',
     selector: select([
@@ -695,18 +692,18 @@ export const BARS_SCHEMA: unknown[] = [
   { name: 'stacked', selector: { boolean: {} } },
 ];
 
-export const TIMELINE_SCHEMA: unknown[] = [
+const TIMELINE_SCHEMA: unknown[] = [
   { name: 'timeline_row_height', selector: number(8, 80, 1, 'px') },
   { name: 'timeline_names', selector: { boolean: {} } },
   { name: 'timeline_labels', selector: { boolean: {} } },
 ];
 
-export const PERFORMANCE_SCHEMA: unknown[] = [
+const PERFORMANCE_SCHEMA: unknown[] = [
   { name: 'lightweight', selector: { boolean: {} } },
   { name: 'animation', selector: { boolean: {} } },
 ];
 
-export function dataSchema(form: FormData): unknown[] {
+function dataSchema(form: FormData): unknown[] {
   return [
     {
       name: 'data_source',
@@ -728,7 +725,7 @@ export function dataSchema(form: FormData): unknown[] {
 }
 
 
-export const STATISTIC_SCHEMA: unknown[] = [
+const STATISTIC_SCHEMA: unknown[] = [
   {
     name: 'statistic',
     selector: select([
@@ -740,7 +737,7 @@ export const STATISTIC_SCHEMA: unknown[] = [
   },
 ];
 
-export const CSV_SCHEMA: unknown[] = [
+const CSV_SCHEMA: unknown[] = [
   grid(
     { name: 'csv_separator', selector: select([[',', 'Comma ( , )'], [';', 'Semicolon ( ; )'], ['tab', 'Tab']]) },
     { name: 'csv_decimal', selector: select([['.', 'Point ( . )'], [',', 'Comma ( , )']]) },
@@ -888,7 +885,7 @@ export function valueFieldLabel(name: string): string {
   return labels[field as (typeof VALUE_FIELDS)[number]] ?? name;
 }
 
-export interface EntitySection {
+interface EntitySection {
   id: 'e-line' | 'e-show' | 'e-number' | 'e-data';
   title: string;
   schema: unknown[];
@@ -1247,7 +1244,7 @@ export const GROUPS: Group[] = [
 /** The saved keys each group edits, read from its fields at the defaults. */
 export const groupKeys = (group: Group): string[] => [...fieldsOf(group.schema(BASE_FORM, false)).map((f) => f.name), ...(group.extra ?? [])];
 
-export interface Hit {
+interface Hit {
   field: Field;
   group?: Group;
   /** For a field on each entity's page: the folded section that holds it, if any. */
@@ -1292,6 +1289,3 @@ export function findSettings(query: string, form: FormData, narrow: boolean, bar
   return hits.slice(0, 12);
 }
 
-// shortcut: kept for test/editor.test.ts, which lists the old schemas; drop when the tests move to GROUPS.
-export const VALUES_SCHEMA = valuesSchema(BASE_FORM, false);
-export const DATA_SCHEMA = dataSchema(BASE_FORM);

@@ -229,19 +229,7 @@ describe('editor layout', () => {
     return 'box';
   };
   const forms: Field[][] = [
-    schemas.generalSchema(toForm(base)),
-    schemas.LAYOUT_SCHEMA,
-    schemas.VALUES_SCHEMA,
-    schemas.CHART_SCHEMA,
-    schemas.X_AXIS_SCHEMA,
-    schemas.Y_AXIS_SCHEMA,
-    schemas.SPACE_SCHEMA,
-    schemas.PERFORMANCE_SCHEMA,
-    schemas.DATA_SCHEMA,
-    schemas.STATISTIC_SCHEMA,
-    schemas.CSV_SCHEMA,
-    schemas.BARS_SCHEMA,
-    schemas.TIMELINE_SCHEMA,
+    ...schemas.GROUPS.map((group) => group.schema(toForm(base), false)),
     schemas.entitySchema(),
     schemas.entitySchema('bar'),
     schemas.entitySchema('timeline', 'timeline'),
@@ -282,5 +270,29 @@ describe('editor summaries', () => {
   it('names the axis grid by its label', () => {
     const axes = schemas.GROUPS.find((g) => g.id === 'axes')!;
     expect(axes.summary!({ ...schemas.BASE_FORM, x_axis_grid: 'solid' })).toContain('Time: 11 px, solid grid');
+  });
+});
+
+describe('editor groups', () => {
+  type Field = { name: string };
+  // Keys a group edits that a card with nothing set leaves out of the form.
+  const UNSET_AT_DEFAULTS = ['title'];
+  const keys = schemas.GROUPS.flatMap(schemas.groupKeys);
+
+  it('puts every setting of the form in exactly one group', () => {
+    for (const key of Object.keys(schemas.BASE_FORM)) expect(keys.filter((k) => k === key), key).toHaveLength(1);
+  });
+
+  it('edits only settings the form has', () => {
+    for (const key of keys) expect(key in schemas.BASE_FORM || UNSET_AT_DEFAULTS.includes(key), key).toBe(true);
+  });
+
+  it('finds each setting by its label', () => {
+    for (const group of schemas.GROUPS) {
+      for (const { name } of schemas.fieldsOf(group.schema(schemas.BASE_FORM, false)) as Field[]) {
+        const hits = schemas.findSettings(schemas.LABELS[name], schemas.BASE_FORM, false);
+        expect(hits.some((hit) => hit.field.name === name && hit.group === group), name).toBe(true);
+      }
+    }
   });
 });

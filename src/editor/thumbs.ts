@@ -79,7 +79,7 @@ const align = (xs: number[]) => (c: Colours) =>
   `<path d='M1 4V20M51 4V20' stroke='${c.grey}' stroke-width='1' stroke-dasharray='2 2'/>` +
   xs.map((x) => `<rect x='${x}' y='8' width='10' height='5' rx='1.5' fill='${c.a}'/><rect x='${x}' y='15' width='8' height='2' rx='1' fill='${c.grey}'/>`).join('');
 
-export type ValuesPicker = 'color' | 'position' | 'align';
+type ValuesPicker = 'color' | 'position' | 'align';
 
 export function valuesThumb(picker: ValuesPicker, option: string, dark: boolean): string {
   const draw = picker === 'color' ? COLOR[option] : picker === 'position' ? POSITION[option] : align(ALIGN_X[option]);

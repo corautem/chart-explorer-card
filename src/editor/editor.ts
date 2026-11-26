@@ -149,7 +149,7 @@ interface Drag {
   height: number;
 }
 
-export class ChartExplorerCardEditor extends LitElement {
+class ChartExplorerCardEditor extends LitElement {
   static override properties = { hass: { attribute: false } };
 
   declare hass?: HomeAssistant;

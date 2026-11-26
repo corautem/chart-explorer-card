@@ -66,6 +66,14 @@ describe('live dots', () => {
     expect(ids(option)).not.toContain('a:live');
   });
 
+  it('draws none when the last value lies beyond a fixed axis bound', () => {
+    const over = { ...input(NOW, [line('a')]), axes: [{ position: 'left' as const, show: true, max: 2 }] };
+    const under = { ...input(NOW, [line('a')]), axes: [{ position: 'left' as const, show: true, min: 5 }] };
+    expect(ids(buildOption(over))).not.toContain('a:live');
+    expect(ids(buildOption(under))).not.toContain('a:live');
+    expect(ids(buildOption({ ...over, axes: [{ position: 'left', show: true, max: 3 }] }))).toContain('a:live');
+  });
+
   it('draws one when the window ended 30 seconds ago', () => {
     const option = buildOption(input(NOW - 30_000, [line('a')]));
     expect(ids(option)).toContain('a:live');

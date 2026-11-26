@@ -2214,17 +2214,26 @@ export class ChartExplorerCard extends LitElement {
     `;
   }
 
+  /** A setting's colour as the browser reads it: var() resolved, undefined when it is not a colour. */
+  private _resolveColor(value: string | undefined): string | undefined {
+    if (!value || !CSS.supports('color', value)) return undefined;
+    this.style.setProperty('--cec-probe', value);
+    return getComputedStyle(this).getPropertyValue('--cec-probe').trim() || undefined;
+  }
+
   /** toolbar_color and selection_color, on the toolbar alone so the menu and the drag selection keep the theme's. */
   private _toolbarStyle(config: CardConfig): string {
     const parts: string[] = [];
-    if (config.toolbarBackground && config.toolbarColor) {
+    const toolbarColor = this._resolveColor(config.toolbarColor);
+    const selectionColor = this._resolveColor(config.selectionColor);
+    if (config.toolbarBackground && toolbarColor) {
       const theme = this._theme ?? readTheme(this, this._dark);
       // The theme's text colour if it reads on the capsule, otherwise the card background.
-      const ink = readableColor(theme.text, theme.background, config.toolbarColor) === theme.text ? theme.text : theme.background;
-      parts.push(`background:${config.toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
+      const ink = readableColor(theme.text, theme.background, toolbarColor) === theme.text ? theme.text : theme.background;
+      parts.push(`background:${toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
     }
-    if (config.selectionColor) {
-      parts.push(`--cec-tint:${withAlpha(config.selectionColor, 0.2)}`, `--cec-ring:${withAlpha(config.selectionColor, 0.6)}`);
+    if (selectionColor) {
+      parts.push(`--cec-tint:${withAlpha(selectionColor, 0.2)}`, `--cec-ring:${withAlpha(selectionColor, 0.6)}`);
     }
     return parts.join(';');
   }

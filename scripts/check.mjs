@@ -375,9 +375,15 @@ try {
   }
   {
     // toolbar_color, toolbar_background, selection_outline and selection_color, each through set=.
-    const read = async (settings, theme, fn) => {
+    const read = async (settings, theme, fn, accent) => {
       const { page, context } = await open(`?only=1&live=0${theme ? '&theme=dark' : ''}&set=${encodeURIComponent(JSON.stringify(settings))}`);
       await page.waitForTimeout(800);
+      // The dev page defines no --accent-color, so give it one and render again.
+      if (accent) await page.locator(card()).evaluate(async (el) => {
+        document.documentElement.style.setProperty('--accent-color', '#ff9800');
+        el.requestUpdate();
+        await el.updateComplete;
+      });
       const value = await page.locator(`${card()} .toolbar`).evaluate(fn);
       await context.close();
       return value;
@@ -395,6 +401,16 @@ try {
     check('selection_outline: false leaves the chosen button without a ring', noRing === 'none', noRing);
     const red = await read({ selection_color: '#ff0000' }, false, ring);
     check('selection_color colours the ring', red.includes('rgba(255, 0, 0, 0.6)'), red);
+    // A var() or a misspelt colour: the canvas reads both as black, so the card asks the browser instead.
+    const bgAndLabel = (el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el.querySelector('.label')).color];
+    const fromVar = await read({ toolbar_color: 'var(--accent-color)' }, false, bgAndLabel, true);
+    check('toolbar_color: var() gives the theme colour, with dark text on it',
+      fromVar[0] === 'rgb(255, 152, 0)' && channels(fromVar[1]).every((c) => c < 80), fromVar.join(' | '));
+    const plain = await read({}, false, bgAndLabel);
+    const typo = await read({ toolbar_color: 'oragne' }, false, bgAndLabel);
+    check('toolbar_color: a misspelt colour leaves the default capsule', typo.join() === plain.join(), typo.join(' | '));
+    const ringVar = await read({ selection_color: 'var(--accent-color)' }, false, ring, true);
+    check('selection_color: var() colours the ring', ringVar.includes('rgba(255, 152, 0, 0.6)'), ringVar);
   }
   {
     // Line focus, in lightweight mode (the default): one opacity patch, no full draw.

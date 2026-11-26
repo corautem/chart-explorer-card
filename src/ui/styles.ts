@@ -753,10 +753,17 @@ export const cardStyles = css`
       outline: 2px solid Highlight;
       outline-offset: -2px;
     }
-    /* The focus ring sits inside the chosen button's outline, in another colour. */
+    /* The chosen button keeps its Highlight outline; the focus ring is an inner border in another colour. */
     button.active:focus-visible {
-      outline: 2px solid CanvasText;
-      outline-offset: -5px;
+      position: relative;
+    }
+    button.active:focus-visible::after {
+      content: '';
+      position: absolute;
+      inset: 3px;
+      border: 2px solid CanvasText;
+      border-radius: inherit;
+      pointer-events: none;
     }
     /* Backgrounds and shadows are forced away: the dot on Now becomes a ring, filled while live. */
     .now::before {

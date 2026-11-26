@@ -336,7 +336,8 @@ try {
     await page.keyboard.press('Shift+Tab');
     await page.keyboard.press('Tab');
     const focused = await ring();
-    check('forced colours: the focused chosen button has an outline unlike the chosen state', !focused.startsWith('none') && focused !== resting, `${resting} | ${focused}`);
+    const inner = await chosen.evaluate((el) => getComputedStyle(el, '::after').borderTopStyle);
+    check('forced colours: the focused chosen button keeps its chosen outline and adds an inner focus ring', focused === resting && inner === 'solid', `${resting} | ${focused} | ${inner}`);
     await context.close();
   }
   {

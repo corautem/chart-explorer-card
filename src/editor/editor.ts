@@ -225,7 +225,8 @@ class ChartExplorerCardEditor extends LitElement {
       const narrow = entry.contentRect.width < 400;
       if (narrow !== this._narrow) {
         this._narrow = narrow;
-        this.requestUpdate();
+        // Next frame: a render in this one changes the height and trips the browser's loop error.
+        requestAnimationFrame(() => this.requestUpdate());
       }
     });
     this._resize.observe(this);

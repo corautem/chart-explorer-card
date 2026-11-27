@@ -1153,6 +1153,14 @@ try {
     await context.close();
   }
 
+  // ---- F15: no ResizeObserver loop error at 360 px ----
+  {
+    const { page, context, errors } = await open('?editor=1&only=1&live=0', { width: 360, height: 900 });
+    await page.waitForTimeout(1200);
+    check('opening the editor at 360 px logs no window error', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
   // ---- Editor Reset all, and Undo ----
   {
     const ed = 'chart-explorer-card-editor';
@@ -1187,6 +1195,17 @@ try {
     await page.locator(`${ed} [data-field="value_position"] label.opt`, { hasText: 'Below' }).click();
     await page.waitForTimeout(300);
     check('a change after Reset all removes Undo', (await saved()).value_position === 'below' && (await button.textContent()).trim() === 'Reset all');
+    // F12: a config from outside ends Undo; the echo of the saved config keeps it.
+    await button.click();
+    await page.waitForTimeout(300);
+    const setIt = (c) => page.evaluate(([sel, cfg]) => document.querySelector(sel).setConfig(cfg), [ed, c]);
+    const echo = await saved();
+    await setIt(echo);
+    await page.waitForTimeout(200);
+    const keepsUndo = (await button.textContent()).trim() === 'Undo';
+    await setIt({ ...echo, height: 200 });
+    await page.waitForTimeout(200);
+    check('Undo survives the echo of the saved config and ends on a config from outside', keepsUndo && (await button.textContent()).trim() === 'Reset all');
     check('no page errors in Reset all', errors.length === 0, errors.join(' | '));
     await context.close();
   }

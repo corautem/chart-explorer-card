@@ -25,7 +25,7 @@ It brings a time-range toolbar, zooming and export into a dashboard card, so his
 
 | `chart_type` | Draws |
 |---|---|
-| `line` (default) | One line per entity. Each entity can be drawn its own way: entities with states draw as strips under the chart, or as shaded bands behind the lines, and any entity can be bars, apart from a list read from an attribute. |
+| `line` (default) | One line per entity. Each entity can be drawn its own way: entities with states draw as strips under the chart, or as shaded bands behind the lines, and any entity can be bars, apart from values read from an attribute. |
 | `area` | The lines stacked as filled areas. |
 | `bar` | One bar per hour, day, week or month; meters show how much they rose. |
 | `pie`, `donut` | Each entity's share of the window; an entity with states gets a pie of the time spent in each state. |

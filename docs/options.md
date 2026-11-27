@@ -97,7 +97,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `add` | none | With `divide_by`: further meters whose rise is added to this one's before dividing. |
 | `min_divisor` | 50 Wh for energy meters | With `divide_by`: the smallest divisor rise, in the first divisor's unit, for which a period shows a ratio. Other units count anything above zero. |
 | `attribute` | none | Draw values from a list kept in an attribute instead of the recorded history, such as a solar forecast: `{ name, values }`, with one entry per value to draw (`key`, and optionally `name`, `color`, `line_style`, `fill`, `fill_opacity`, `show_in_header`). An attribute that holds a single number, such as `attribute: threshold`, is drawn from its recorded history instead. See [Forecasts and other lists](chart-types.md#forecasts-and-other-lists-from-attributes). |
-| `type` | automatic | How the entity is drawn, for each entity on its own in line, area and bar charts: `line`, `bar`, `timeline` or `band`. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states as a timeline strip. |
+| `type` | automatic | How the entity is drawn, for each entity on its own in line, area and bar charts: `line`, `bar`, `timeline` or `band`. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states as a timeline strip. Not used with `attribute`. |
 | `state_colors` | automatic | Colours for states of a timeline or band, such as `{ standby: "#9e9e9e", defrost: "#3987e5" }`. |
 | `on_states` | all but quiet states | For bands: the states that shade the chart, such as `[heat, defrost]`. |
 | `name` | friendly name | Name under the value. |

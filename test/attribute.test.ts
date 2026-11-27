@@ -174,7 +174,13 @@ describe('units on one scale', () => {
     expect(bounds.max({ min: 0, max: 0 })).toBe(1);
     expect(bounds.min({ min: 20, max: 20 })).toBe(19);
     const numbers = new NumberFormatter({ language: 'en' });
-    expect(numbers.compact(-0.04)).toBe('0');
+    expect(numbers.compact(-0.0004)).toBe('0');
+    expect(numbers.compact(-0.04)).toBe('-0.04');
+    expect(new Set([2.34, 2.36, 2.38].map((v) => numbers.compact(v))).size).toBe(3);
+    expect(numbers.compact(0.02)).toBe('0.02');
+    expect(numbers.compact(1234)).toBe('1.2K');
+    expect(numbers.compact(950)).toBe('950');
+    expect(numbers.compact(1e-7)).toBe('0');
     expect(numbers.format(-0.001, 0)).toBe('0');
     expect(numbers.format(-0.004)).toBe('0');
     expect(numbers.format(-0.5, 0)).not.toBe('0');

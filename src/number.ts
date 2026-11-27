@@ -43,13 +43,19 @@ export class NumberFormatter {
     return formatter.format(value);
   }
 
-  /** Short axis labels: 950, 1.2K, 3.4M. */
+  /** Short axis labels: 950, 2.34, 1.2K, 3.4M. Below 1000 a label keeps the decimals its tick has, up to 3, so close ticks read differently. */
   compact(value: number): string {
-    if (Math.abs(value) < 0.05) value = 0;
-    let formatter = this.cache.get('compact');
+    // shortcut: a tick written in exponent form (1e-7) gets the cap of 3 decimals, upgrade if axes ever span that fine.
+    const places = Math.abs(value) < 1000 ? (decimalsOf(String(value)) ?? 3) : -1;
+    const decimals = Math.min(places, 3);
+    if (Math.abs(value) < (decimals < 0 ? 0.05 : 0.5 * 10 ** -decimals)) value = 0;
+    const key = decimals < 0 ? 'compact' : `compact${decimals}`;
+    let formatter = this.cache.get(key);
     if (!formatter) {
-      formatter = this.create({ notation: 'compact', maximumFractionDigits: 1 });
-      this.cache.set('compact', formatter);
+      formatter = this.create(
+        decimals < 0 ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: decimals },
+      );
+      this.cache.set(key, formatter);
     }
     return formatter.format(value);
   }

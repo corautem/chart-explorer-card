@@ -608,6 +608,9 @@ class ChartExplorerCardEditor extends LitElement {
 
   /** An entity setting opens the first entity's page, with the section that holds it unfolded. */
   private _goToEntity(section?: string): void {
+    // The crumb goes away with the results; focus would fall to the page.
+    if (group.fold) this._focusAfter = `#head-${group.id}`;
+    else this._focusTab = true;
     this._query = '';
     this._tab = 'chart';
     this._editing = 0;
@@ -617,6 +620,7 @@ class ChartExplorerCardEditor extends LitElement {
 
   private _hits() {
     return findSettings(this._query, this._form, this._narrow, this._barsShown());
+    this._focusAfter = section ? `#head-${section}` : 'button[aria-label="All entities"]';
   }
 
   /** The live region keeps one element, so a screen reader reads each new count. */

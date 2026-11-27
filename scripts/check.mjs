@@ -822,6 +822,24 @@ try {
     await page.waitForTimeout(250);
     const when = await page.locator(`${ed} .hit .when`).allTextContents();
     check('a setting the chart type hides is found, with when it shows', when.includes('Shown for bar charts, or with an entity drawn as bars'), when.join(' | '));
+    // F14: a crumb leaves focus on what it opens. F16: a hit's colour picker gets the colour in use.
+    await search.fill('Background colour');
+    await page.waitForTimeout(250);
+    const hitColour = await page.evaluate((sel) => document.querySelector(sel).shadowRoot.querySelector('.hit ha-form')?.data?.toolbar_color, ed);
+    check('a search hit hands the colour picker an RGB array', Array.isArray(hitColour) && hitColour.length === 3, JSON.stringify(hitColour));
+    await page.locator(`${ed} .crumb`).first().click();
+    await page.waitForTimeout(300);
+    const focusId = await page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.id, ed);
+    check('a crumb leaves focus on the head of the group it opens', focusId === 'head-shape', String(focusId));
+    // F18: the magnifier follows the reading direction.
+    await page.evaluate((sel) => { document.querySelector(sel).dir = 'rtl'; }, ed);
+    const rtl = await page.evaluate((sel) => {
+      const r = document.querySelector(sel).shadowRoot;
+      return r.querySelector('.search svg').getBoundingClientRect().left > r.querySelector('.search input').getBoundingClientRect().left + 100;
+    }, ed);
+    await page.evaluate((sel) => { document.querySelector(sel).dir = 'ltr'; }, ed);
+    check('in a right-to-left editor the magnifier sits at the start, on the right', rtl);
+    await page.locator(`${ed} .tabs button`).first().click();
     await search.fill('');
     await page.waitForTimeout(250);
     const addFirst = await page.evaluate((sel) => {

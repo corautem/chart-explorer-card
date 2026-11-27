@@ -494,6 +494,7 @@ describe('editor resets', () => {
       view_layout: { position: 'main' },
       layout_options: { grid_columns: 4 },
       visibility: [{ condition: 'screen', media_query: '(min-width: 0px)' }],
+      disabled: true,
     };
     const kept = {
       entity: 'sensor.a',

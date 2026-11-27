@@ -359,7 +359,7 @@ export function resetEntity(item: EntityItem, names: string[]): EntityItem {
 }
 
 // What Reset all keeps: what the card shows, and Home Assistant's own keys.
-const KEEP_CARD = ['type', 'title', 'entities', 'grid_options', 'view_layout', 'layout_options', 'visibility'];
+const KEEP_CARD = ['type', 'title', 'entities', 'grid_options', 'view_layout', 'layout_options', 'visibility', 'disabled'];
 const KEEP_ENTITY = ['entity', 'name', 'attribute', 'statistic', 'unit', 'multiply', 'divide_by', 'add', 'min_divisor', 'time_shift'];
 const pick = (from: object, keys: string[]) => Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)));
 

@@ -42,7 +42,7 @@ body:
     attributes:
       label: Card version
       description: Shown in the browser console as CHART-EXPLORER-CARD followed by the version, and in HACS.
-      placeholder: "0.8.4"
+      placeholder: "0.9.0"
     validations:
       required: true
   - type: dropdown

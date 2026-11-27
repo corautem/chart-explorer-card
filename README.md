@@ -13,9 +13,9 @@ A Home Assistant dashboard card for exploring history: lines, stacked areas, bar
 - **Forecasts and other lists:** the values in a list kept in an attribute, such as a solar forecast or electricity prices, are drawn into the future, each with its own colour, line and fill, and with shaded ranges between them.
 - **Time controls in one row:** previous and next, Now, and a Presets menu with quick ranges from 1 hour to 1 year, presets such as Today or Last month, spans across the past and the future (12 hours back to 48 ahead, or today and the next two days), and a custom range.
 - **Drag to move, pinch to zoom:** the card loads finer data as you zoom in; a double-tap goes back.
-- **Values that follow the cursor:** each entity's value sits above the chart in its colour; tap a name to fade that entity.
+- **Values that follow the cursor:** each entity's value sits above the chart in its colour; rest the mouse on a value to pick out its line, or tap a name to fade that entity.
 - **Export:** a CSV of exactly what is shown, or a PNG with the title and legend.
-- **Visual editor** for every setting, and **light by default:** only the chart parts in use are bundled, animations are off, and nothing redraws while the card is off-screen.
+- **Visual editor** for every setting, with a reset button on each one and a choice of corner radius and toolbar colours, and **light by default:** only the chart parts in use are bundled, animations are off, and nothing redraws while the card is off-screen.
 
 It brings a time-range toolbar, zooming and export into a dashboard card, so history can be browsed without leaving the dashboard. Charts are drawn with [Apache ECharts](https://echarts.apache.org/) 6. Version 0.6.2 is the first public release.
 
@@ -25,7 +25,7 @@ It brings a time-range toolbar, zooming and export into a dashboard card, so his
 
 | `chart_type` | Draws |
 |---|---|
-| `line` (default) | One line per entity. Entities with states draw as strips under the chart, or as shaded bands behind the lines. |
+| `line` (default) | One line per entity. Each entity can be drawn its own way: entities with states draw as strips under the chart, or as shaded bands behind the lines, and any entity can be bars. |
 | `area` | The lines stacked as filled areas. |
 | `bar` | One bar per hour, day, week or month; meters show how much they rose. |
 | `pie`, `donut` | Each entity's share of the window; an entity with states gets a pie of the time spent in each state. |
@@ -41,7 +41,7 @@ From Home Assistant 2026.11, HACS is built in as the **Marketplace**, under **Se
 
 [![Open this repository in the Marketplace or HACS on your Home Assistant](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=corautem&repository=chart-explorer-card&category=plugin)
 
-The button opens the card's page on your Home Assistant. Select **Install** in the Marketplace, or **Download** in HACS, and reload the browser. Or add it yourself in the Marketplace:
+HACS asks for Home Assistant 2025.3 or newer, the first release with the picture boxes the visual editor uses. The button opens the card's page on your Home Assistant. Select **Install** in the Marketplace, or **Download** in HACS, and reload the browser. Or add it yourself in the Marketplace:
 
 1. Open **Settings** > **Marketplace**, then **Add from link** in the upper-right corner.
 2. Paste `https://github.com/corautem/chart-explorer-card` and select **Add**. If GitHub isn't connected yet, the Marketplace asks you to connect it first.
@@ -85,7 +85,7 @@ entities:
   - binary_sensor.heating
 ```
 
-![The visual editor beside the card: adding an entity, then the General, Visual and Advanced tabs](docs/images/editor-demo.gif)
+![The visual editor beside the card: adding an entity, then the Chart, Time, Style and Data tabs](docs/images/editor-demo.gif)
 
 *Recorded on the card's test page with made-up data; in Home Assistant the editor shows its usual switches and drop-downs.*
 

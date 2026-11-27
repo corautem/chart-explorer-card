@@ -4,16 +4,18 @@ The visual editor covers every option except those marked YAML only. In YAML, on
 
 ## Visual editor
 
-![The visual editor's Entities tab beside the card](images/editor.png)
+![The visual editor's Chart tab beside the card](images/editor.png)
 
-Edit the card from the dashboard editor like any built-in card. The editor has four tabs:
+Edit the card from the dashboard editor like any built-in card. A search box at the top finds a setting by its name, its help text or its YAML key, in every tab, and lists each match with its tab and group. The Help text button beside the box hides the explanations under the settings and brings them back; the choice is remembered in that browser. The editor has four tabs:
 
 | Tab | What it holds |
 |---|---|
-| Entities | A search box at the top adds an entity. Below it, the entities in order, each with its colour: drag the handle to reorder (or focus it and use the arrow keys), the pencil opens the entity's settings in one scroll, and the bin removes. The entity page shows Divide by (with the meters to add and the smallest divisor once it is set) for a ratio, where the line comes from (Draw from: the recorded history, or a list in one of the entity's attributes, with the keys in each item) and how the entity is drawn (Draw as): line shape, type, width and fill for lines; the states that shade a band; a colour picker per state for timelines and bands (states from the last 30 days, and any you add); then name, colour, show in the values row, show the name, show unit, unit, decimal places, scale and the value drawn on long windows. |
-| General | Title, chart type, starting window and what dragging the chart does, then folding groups: Bars (length of each bar, stacking; shown for bar charts), Quick ranges (the seven standard lengths at the top of the Presets menu; tap to show or hide), Menu entries (the nine presets, the same way) and Toolbar (position top, bottom or off, and a switch for each control). Quick ranges add lengths with "Past [number] [unit] Add length"; menu entries choose Past or Next, so a length can run into the future ("Next day"). Added lengths follow the standard ones in an amber shade, switch on and off, and × deletes them. |
-| Visual | Folding groups: values (above or below the chart, row alignment, value position, name alignment, entity colour, value and name text size, space between values, show names), chart (line width, faded line opacity, the now line, floating tooltip, rescaling), height and space inside the chart, timeline strips (strip height, names above the strips, states written inside), x-axis (time labels, their size, vertical grid lines) and y-axis (value labels, their size, units above the axes, starting at zero, horizontal grid lines). |
-| Advanced | Lightweight mode and animations, data sources, the value drawn on long windows for every entity, CSV export. Each setting has an explanation under it. |
+| Chart | Chart type, as a row of pictures. Bars (shown for bar charts): the length of each bar and stacking. Entities: the Add an entity box, then the entities in order, each with its colour; drag the handle to reorder (or focus it and use the arrow keys), select a row to open the entity's page, and the bin removes. Title. The entity page has Draw from (the recorded history, or a list in one of the entity's attributes, with Values to draw for the keys in each item) and Draw as (line, bars, timeline strip or band, chosen for each entity). Below them are folding sections: Line (shape, type, width and fill), Where it shows, Number and unit, and Scale and data (scale, the value drawn on long windows, time shift, and Divide by for a ratio). Timelines and bands get a colour picker per state (states from the last 30 days, and any you add). |
+| Time | Starting window. Toolbar: its position (top, bottom or off) and a picture of the toolbar, where tapping a part switches it on or off. Dragging: what dragging across the chart does. Quick ranges (the seven standard lengths at the top of the Presets menu; tap to show or hide) and Menu entries (the nine presets, the same way), each with a Change order button that opens the list as rows with drag handles, which also move with the arrow keys. Quick ranges add lengths with "Past [number] [unit] Add length"; menu entries choose Past or Next, so a length can run into the future ("Next day"). Added lengths follow the standard ones in an amber shade, switch on and off, and × deletes them. |
+| Style | Folding groups: Values row (above or below the chart, row alignment, value position, name alignment, entity colour, value and name text size, space between values, show names, line focus), Height and spacing, Lines and tooltip (line width, faded line opacity, the now line, floating tooltip, rescaling), Axes (time labels and their size, vertical grid lines, value labels and their size, units above the axes, starting at zero, horizontal grid lines), Timeline strips (strip height, names above the strips, states written inside) and Shape and toolbar (corner radius, the toolbar's background and its colour, the outline around the chosen button and its colour). |
+| Data | Long windows (the value drawn on long windows for every entity), then folding groups: Data source, Performance (lightweight mode and animations) and CSV export. |
+
+A setting that differs from its default has a small reset button at its start, labelled with the value it returns to, such as "Reset Height to 250 px". The same holds for the toolbar parts, the two range lists, and on an entity's page the values to draw and the state colours. A group's header has one that resets the group. Reset all settings, the last button in the editor, puts every setting back at once, keeping the title, the entities and what defines each entity's data. It then reads Undo until the next change. Neither asks for confirmation, so Undo is the way back.
 
 The editor saves only what differs from the defaults, so the YAML stays short, and it keeps any option it does not show.
 
@@ -23,16 +25,16 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 |---|---|---|
 | `entities` | required | List of entities (see below). |
 | `title` | none | Card title. |
-| `chart_type` | `line` | `line`, `area` (stacked), `bar`, `pie`, `donut` or `heatmap`. See [Chart types](chart-types.md). |
+| `chart_type` | `line` | `line`, `area` (stacked), `bar`, `pie`, `donut` or `heatmap`. With `line`, `area` and `bar`, each entity can be drawn its own way with its `type`, so lines can share the chart with timeline strips, bands or bars. In a pie, donut or heatmap `type` only decides whether an entity counts as numbers or as states. See [Chart types](chart-types.md). |
 | `period` | `auto` | Length of each bar: `hour`, `day`, `week` or `month`. Automatic uses hours for windows up to two days, days up to 45 days, weeks up to 200 days, then months. |
 | `stacked` | `false` | `true` stacks bars on the same scale. |
 | `timeline_row_height` | `22` | Height of each timeline strip in pixels. |
 | `timeline_names` | `true` | The entity name above each strip. |
 | `timeline_labels` | `true` | The state written inside each part of a strip that is wide enough. |
 | `default_range` | `24h` | Window when the card opens: a quick range (`6h`, `7d`), a span (`-12h+60h`, `today+72h`) or a preset (`today`, `this_week`, `last_month` …). See [Windows across the past and the future](usage.md#windows-across-the-past-and-the-future). |
-| `quick_ranges` | `[1h, 6h, 12h, 24h, 7d, 30d, 1y]` | Quick ranges at the top of the Presets menu: lengths (a number followed by `m`, `h`, `d`, `w`, `mo` or `y`, such as `45m` or `6d`), spans (`-12h+60h`) or presets. |
+| `quick_ranges` | `[1h, 6h, 12h, 24h, 7d, 30d, 1y]` | Quick ranges at the top of the Presets menu: lengths (a number followed by `m`, `h`, `d`, `w`, `mo` or `y`, such as `45m` or `6d`), spans (`-12h+60h`) or presets. The order saved is the order shown; the editor's Change order moves them. |
 | `unused_quick_ranges`, `unused_presets` | none | Lengths you added in the editor and switched off; the editor keeps them so you can switch them on again. The card ignores them. |
-| `presets` | all nine presets | Menu entries, the same kinds as `quick_ranges`. A length with a plus sign, such as `+1d` ("Next day"), starts now and runs into the future, for forecasts. The presets are `today`, `yesterday`, `tomorrow`, `this_week`, `last_week`, `this_month`, `last_month`, `this_year` and `last_year`. |
+| `presets` | all nine presets | Menu entries, the same kinds as `quick_ranges`. A length with a plus sign, such as `+1d` ("Next day"), starts now and runs into the future, for forecasts. The presets are `today`, `yesterday`, `tomorrow`, `this_week`, `last_week`, `this_month`, `last_month`, `this_year` and `last_year`. The order saved is the order shown. |
 | `toolbar_position` | `top` | `top`, `bottom` or `off`. |
 | `show_range_label` | `true` | The dates and times in the middle of the toolbar. Turned off, their space stays empty, so nothing else moves into it. |
 | `show_arrows` | `true` | The previous and next arrows. |
@@ -41,6 +43,11 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `show_presets_menu` | `true` | The Presets menu, which holds the quick ranges, the menu entries and Custom…; turned off, none of them are shown. |
 | `show_download` | `true` | The download button. With every toolbar control off, the toolbar row goes. |
 | `drag_action` | `pan` | What dragging across the chart does: `pan` moves the time window, `zoom` selects a part to zoom into. |
+| `corner_radius` | `20` | How round the toolbar, its buttons, the Presets menu's quick ranges and the cursor's time label are, from `0` (square) to `20` pixels. The menu and the date popover are rounded less and only become squarer below that. |
+| `toolbar_background` | `true` | The faint capsule behind the toolbar buttons. |
+| `toolbar_color` | the theme's | The capsule's colour, as CSS text or `[r, g, b]` from the editor's colour picker. Set `selection_color` with it: on a capsule close to the theme's primary colour the chosen button's tint and ring do not show. |
+| `selection_outline` | `true` | The ring around the chosen toolbar button and menu entry. |
+| `selection_color` | the theme's primary colour | The ring's colour, written like `toolbar_color`. |
 | `values_placement` | `above` | The values row `above` or `below` the chart. |
 | `value_position` | `above` | Where each value sits relative to its name: `above`, `below`, `left` or `right`. |
 | `values_color` | `value` | Where each entity's colour shows in the values row: `value`, `name`, `both`, `dot` or `line` before the name, or `bar_bottom`, a bar under each value and its name. Text in the colour is made darker or lighter where the plain colour would be hard to read. |
@@ -50,6 +57,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `values_align` | `left` | Row alignment, how the entities spread across the card: `left`, `center`, `right`, `spread` (first and last at the edges) or `even` (the same room around each). |
 | `values_gap` | `18` | Space between one entity's value and the next, in pixels. |
 | `show_names` | `true` | The entity names with the values. `false` shows the values or states alone; hovering a value then shows whose it is. Tapping a name is what fades an entity, so without names entities cannot be faded by tapping. |
+| `line_focus` | `true` | Resting the mouse on a value, or moving keyboard focus to it, dims the other lines to 20 % and marks the value with a track behind it. A tap never does. `false` turns it off. |
 | `y_padding_top` | `5` | Space above the highest value, as a percentage of the value range. `0` puts the highest value on the top edge. |
 | `y_padding_bottom` | `5` | Space below the lowest value, as a percentage of the value range. |
 | `x_padding_left` | `0` | Space before the start of the window: a percentage of the window (`5`) or a length (`30m`). |
@@ -89,7 +97,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `add` | none | With `divide_by`: further meters whose rise is added to this one's before dividing. |
 | `min_divisor` | 50 Wh for energy meters | With `divide_by`: the smallest divisor rise, in the first divisor's unit, for which a period shows a ratio. Other units count anything above zero. |
 | `attribute` | none | Draw values from a list kept in an attribute instead of the recorded history, such as a solar forecast: `{ name, values }`, with one entry per value to draw (`key`, and optionally `name`, `color`, `line_style`, `fill`, `fill_opacity`, `show_in_header`). An attribute that holds a single number, such as `attribute: threshold`, is drawn from its recorded history instead. See [Forecasts and other lists](chart-types.md#forecasts-and-other-lists-from-attributes). |
-| `type` | automatic | How the entity is drawn: `line`, `bar`, `timeline` or `band`. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states as a timeline strip. |
+| `type` | automatic | How the entity is drawn, for each entity on its own in line, area and bar charts: `line`, `bar`, `timeline` or `band`. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states as a timeline strip. |
 | `state_colors` | automatic | Colours for states of a timeline or band, such as `{ standby: "#9e9e9e", defrost: "#3987e5" }`. |
 | `on_states` | all but quiet states | For bands: the states that shade the chart, such as `[heat, defrost]`. |
 | `name` | friendly name | Name under the value. |

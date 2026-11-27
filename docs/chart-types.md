@@ -32,6 +32,10 @@ entities:
 
 Entities can also be listed as plain IDs: `entities: [sensor.flow_temperature, sensor.return_temperature]`. Entities with different units get their own scales: the first unit on the left, the second on the right.
 
+**Live dots.** While the window includes the present, each line that reaches it ends in a dot in the line's colour, with a ring in the card's colour, and the now line carries one too. A window that ended earlier, a faded line, a stacked area, a line with `line_style: none`, an entity with `time_shift` and a value outside a fixed scale have no dot.
+
+**Line focus.** Resting the mouse on a value above the chart, or moving keyboard focus to it, picks out its line: the other lines drop to 20 % opacity, and a track behind the value marks it. Moving away brings them back, and a tap never changes them. Turn it off with `line_focus: false`.
+
 ## Stacked areas
 
 ![The power of the house and the heat pump stacked as filled areas](images/area.png)

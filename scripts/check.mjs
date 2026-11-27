@@ -1201,29 +1201,33 @@ try {
       editor.style.cssText += `;width:${w}px;min-width:${w}px;flex:none`;
     }, width);
     await page.waitForTimeout(1200);
-    const cut = await page.evaluate(() => {
-      const found = [];
+    const ed = 'chart-explorer-card-editor';
+    // One walk counts the labels and finds the cut ones.
+    const labels = () => page.evaluate(() => {
+      const found = { n: 0, cut: [] };
       const walk = (root) => {
         for (const el of root.querySelectorAll('*')) {
-          if (el.matches('.opt .head span') && el.scrollWidth > el.clientWidth) found.push(el.textContent.trim());
+          if (el.matches('.opt .head span')) {
+            found.n++;
+            if (el.scrollWidth > el.clientWidth) found.cut.push(el.textContent.trim());
+          }
           if (el.shadowRoot) walk(el.shadowRoot);
         }
       };
       walk(document);
       return found;
     });
-    const seen = await page.evaluate(() => {
-      let n = 0;
-      const walk = (root) => {
-        for (const el of root.querySelectorAll('*')) {
-          if (el.matches('.opt .head span')) n++;
-          if (el.shadowRoot) walk(el.shadowRoot);
-        }
-      };
-      walk(document);
-      return n;
-    });
-    check(`picture-box labels at ${width} px are not cut`, seen > 0 && cut.length === 0, `${seen} labels, cut: ${cut.join(', ')}`);
+    const chart = await labels();
+    // F17's columns are in the Values row group on the Style tab.
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${ed} .group[data-group="values"] .group-head`).click();
+    await page.waitForTimeout(300);
+    const style = await labels();
+    check(`picture-box labels at ${width} px are not cut`, chart.n > 0 && style.n > chart.n && chart.cut.length + style.cut.length === 0, `Chart ${chart.n}, Style ${style.n} labels, cut: ${[...chart.cut, ...style.cut].join(', ')}`);
+    await page.locator(`${ed} .tabs button`, { hasText: 'Time' }).click();
+    await page.waitForTimeout(300);
+    const edges = await page.locator(ed).evaluate((el) => [el.shadowRoot.querySelector('.mock-title'), el.shadowRoot.querySelector('.field ha-form')].map((x) => x && Math.round(x.getBoundingClientRect().left)));
+    check(`the Toolbar parts heading at ${width} px lines up with the fields`, edges[0] !== null && edges[0] === edges[1], edges.join(' vs '));
     await context.close();
   }
 

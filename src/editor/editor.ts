@@ -205,6 +205,8 @@ class ChartExplorerCardEditor extends LitElement {
   private readonly _fetching = new Set<string>();
 
   public setConfig(config: CardConfigInput): void {
+    // A config from outside (the YAML editor) ends Undo; the echo of our own save compares equal.
+    if (JSON.stringify(config) !== JSON.stringify(this._config)) this._undo = undefined;
     this._config = config;
     this._form = toForm(config);
     if (this._editing !== undefined && this._editing >= (config.entities?.length ?? 0)) this._editing = undefined;

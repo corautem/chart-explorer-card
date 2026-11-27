@@ -608,24 +608,24 @@ class ChartExplorerCardEditor extends LitElement {
     this._tab = group.tab;
     this._editing = undefined;
     if (group.fold) this._open.add(group.id);
+    // The crumb goes away with the results; focus would fall to the page.
+    if (group.fold) this._focusAfter = `#head-${group.id}`;
+    else this._focusTab = true;
     this.requestUpdate();
   }
 
   /** An entity setting opens the first entity's page, with the section that holds it unfolded. */
   private _goToEntity(section?: string): void {
-    // The crumb goes away with the results; focus would fall to the page.
-    if (group.fold) this._focusAfter = `#head-${group.id}`;
-    else this._focusTab = true;
     this._query = '';
     this._tab = 'chart';
     this._editing = 0;
     if (section) this._open.add(section);
+    this._focusAfter = section ? `#head-${section}` : 'button[aria-label="All entities"]';
     this.requestUpdate();
   }
 
   private _hits() {
     return findSettings(this._query, this._form, this._narrow, this._barsShown());
-    this._focusAfter = section ? `#head-${section}` : 'button[aria-label="All entities"]';
   }
 
   /** The live region keeps one element, so a screen reader reads each new count. */
@@ -1453,7 +1453,7 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .search svg {
       position: absolute;
-      left: 12px;
+      inset-inline-start: 12px;
       top: 10px;
       color: var(--secondary-text-color);
       pointer-events: none;
@@ -1462,7 +1462,8 @@ class ChartExplorerCardEditor extends LitElement {
       box-sizing: border-box;
       width: 100%;
       height: 40px;
-      padding: 0 12px 0 40px;
+      padding-block: 0;
+      padding-inline: 40px 12px;
       font: inherit;
       font-size: 14px;
       color: var(--primary-text-color);
@@ -1693,7 +1694,7 @@ class ChartExplorerCardEditor extends LitElement {
 
     /* Toolbar picker: the card's capsule toolbar */
     .mock-title {
-      margin: var(--ha-space-4, 16px) 0 var(--ha-space-2, 8px);
+      margin-block: var(--ha-space-4, 16px) var(--ha-space-2, 8px);
       font-size: 14px;
     }
     .mock {

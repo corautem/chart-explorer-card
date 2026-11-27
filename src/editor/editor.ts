@@ -76,6 +76,8 @@ const ICONS = {
   style:
     'M12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2C17.5,2 22,6 22,11A6,6 0 0,1 16,17H14.2C13.9,17 13.7,17.2 13.7,17.5C13.7,17.6 13.8,17.7 13.8,17.8C14.2,18.3 14.4,18.9 14.4,19.5C14.5,20.9 13.4,22 12,22M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C12.3,20 12.5,19.8 12.5,19.5C12.5,19.3 12.4,19.2 12.4,19.1C12,18.6 11.8,18.1 11.8,17.5C11.8,16.1 12.9,15 14.3,15H16A4,4 0 0,0 20,11C20,7.1 16.4,4 12,4M6.5,10C7.3,10 8,10.7 8,11.5C8,12.3 7.3,13 6.5,13C5.7,13 5,12.3 5,11.5C5,10.7 5.7,10 6.5,10M9.5,6C10.3,6 11,6.7 11,7.5C11,8.3 10.3,9 9.5,9C8.7,9 8,8.3 8,7.5C8,6.7 8.7,6 9.5,6M14.5,6C15.3,6 16,6.7 16,7.5C16,8.3 15.3,9 14.5,9C13.7,9 13,8.3 13,7.5C13,6.7 13.7,6 14.5,6M17.5,10C18.3,10 19,10.7 19,11.5C19,12.3 18.3,13 17.5,13C16.7,13 16,12.3 16,11.5C16,10.7 16.7,10 17.5,10Z',
   data: 'M12,3C7.58,3 4,4.79 4,7V17C4,19.21 7.59,21 12,21C16.41,21 20,19.21 20,17V7C20,4.79 16.42,3 12,3M18,17C18,17.5 15.87,19 12,19C8.13,19 6,17.5 6,17V14.77C7.61,15.55 9.72,16 12,16C14.28,16 16.39,15.55 18,14.77V17M18,12.45C16.7,13.4 14.42,14 12,14C9.58,14 7.3,13.4 6,12.45V9.64C7.47,10.47 9.61,11 12,11C14.39,11 16.53,10.47 18,9.64V12.45M12,9C8.13,9 6,7.5 6,7C6,6.5 8.13,5 12,5C15.87,5 18,6.5 18,7C18,7.5 15.87,9 12,9Z',
+  help: 'M15.07,11.25L14.17,12.17C13.45,12.89 13,13.5 13,15H11V14.5C11,13.39 11.45,12.39 12.17,11.67L13.41,10.41C13.78,10.05 14,9.55 14,9C14,7.89 13.1,7 12,7A2,2 0 0,0 10,9H8A4,4 0 0,1 12,5A4,4 0 0,1 16,9C16,9.88 15.64,10.67 15.07,11.25M13,19H11V17H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12C22,6.47 17.5,2 12,2Z',
+  helpOff: 'M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
   magnify:
     'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
   delete: 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z',
@@ -195,6 +197,14 @@ class ChartExplorerCardEditor extends LitElement {
   private _narrow = false;
   private _resize?: ResizeObserver;
   private _query = '';
+  /** Help text shown; kept in this browser, not in the card config. */
+  private _help = (() => {
+    try {
+      return localStorage.getItem('chart-explorer-card-editor-help') !== 'off';
+    } catch {
+      return true;
+    }
+  })();
   /** Keys the saved config writes, the same call that saves, so counts match the YAML. */
   private _changedKeys = new Set<string>();
   /** Which foldable groups are open. Values to draw start open, as the list is chosen for them; Bars too. */
@@ -281,6 +291,18 @@ class ChartExplorerCardEditor extends LitElement {
     const before = this._config;
     this._save(this._undo ?? resetAll(before));
     this._undo = this._undo ? undefined : before;
+    // The reset can change the height above; keep the button in sight.
+    void this.updateComplete.then(() => this.renderRoot.querySelector('.reset-all')?.scrollIntoView({ block: 'nearest' }));
+  }
+
+  private _toggleHelp(): void {
+    this._help = !this._help;
+    try {
+      localStorage.setItem('chart-explorer-card-editor-help', this._help ? 'on' : 'off');
+    } catch {
+      // storage blocked: the choice lasts until the editor closes
+    }
+    this.requestUpdate();
   }
 
   private _save(config: CardConfigInput): void {
@@ -311,7 +333,7 @@ class ChartExplorerCardEditor extends LitElement {
 
   /** The helper text, led by the default when the saved config sets another value. */
   private _helper = (schema: Field) => {
-    const help = HELPERS[schema.name];
+    const help = this._help ? HELPERS[schema.name] : undefined;
     const base = BASE_FORM[schema.name];
     if (!this._changedKeys.has(schema.name) || base === undefined) return help;
     return defaultLead(describe(schema, base), help);
@@ -422,9 +444,15 @@ class ChartExplorerCardEditor extends LitElement {
           }}
         />
       </div>
-      ${resettable
-        ? html`<button class="reset-all" @click=${() => this._resetAllOrUndo()}>${t(this._undo ? 'undo' : 'reset_all')}</button>`
-        : nothing}
+      <button
+        class="help-toggle"
+        aria-pressed=${this._help ? 'true' : 'false'}
+        aria-label=${t('help_text')}
+        title=${t('help_text')}
+        @click=${() => this._toggleHelp()}
+      >
+        ${icon(this._help ? 'help' : 'helpOff')}
+      </button>
       </div>
       <div class="tabs" role="tablist" aria-label="Settings">
         ${TABS.map((tab, index) => {
@@ -453,6 +481,9 @@ class ChartExplorerCardEditor extends LitElement {
       <div class="panel" id="panel" role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
         ${searching ? this._renderSearch() : this._renderTab()}
       </div>
+      ${resettable
+        ? html`<button class="reset-all" @click=${() => this._resetAllOrUndo()}>${t(this._undo ? 'undo' : 'reset_all')}</button>`
+        : nothing}
     `;
   }
 
@@ -498,7 +529,7 @@ class ChartExplorerCardEditor extends LitElement {
       case 'axes':
         return html`<h4>${t('time_axis')}</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>${t('value_axis')}</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
       case 'data':
-        return html`<p class="note">${t('data_note')}</p>
+        return html`${this._help ? html`<p class="note">${t('data_note')}</p>` : nothing}
           ${form()}`;
       default:
         return form();
@@ -595,7 +626,7 @@ class ChartExplorerCardEditor extends LitElement {
         ${part('show_presets_menu', 'presets', html`<span>${rangeLabel(String(f.default_range))}</span>${icon('menuDown')}`)}
         ${part('show_download', 'icon-part', icon('download'))}
       </div>`, resetName(t('toolbar_parts'), t('reset_all_shown')), reset)}
-      <div class="caption beside">${off ? t('toolbar_off') : t('toolbar_tap')}</div>
+      ${off || this._help ? html`<div class="caption beside">${off ? t('toolbar_off') : t('toolbar_tap')}</div>` : nothing}
     `;
   }
 
@@ -807,10 +838,12 @@ class ChartExplorerCardEditor extends LitElement {
     };
     return html`
       <div class="range-list" data-list=${key}>
-        <div class="list-help beside">
-          ${key === 'quick_ranges' ? t('list_help_quick') : t('list_help_menu')}
-          ${t('list_help_custom')}
-        </div>
+        ${this._help
+          ? html`<div class="list-help beside">
+              ${key === 'quick_ranges' ? t('list_help_quick') : t('list_help_menu')}
+              ${t('list_help_custom')}
+            </div>`
+          : nothing}
         ${this._gutter(
           html`<div class="chips">${defaults.map((id) => chip(id, false))}${custom.map((id) => chip(id, true))}</div>`,
           resetName(title, t('reset_standard_list')),
@@ -1000,7 +1033,7 @@ class ChartExplorerCardEditor extends LitElement {
             ? entities.map((item, index) => this._renderEntityRow(item, index, theme))
             : html`<div class="note">No entities yet. Search for one above.</div>`}
         </div>
-        ${entities.length > 1 ? html`<p class="note">Drag the handle to reorder, or focus it and use the arrow keys.</p>` : nothing}
+        ${entities.length > 1 && this._help ? html`<p class="note">Drag the handle to reorder, or focus it and use the arrow keys.</p>` : nothing}
       </div>
     `;
   }
@@ -1055,7 +1088,7 @@ class ChartExplorerCardEditor extends LitElement {
     const base = entityToForm(entityId(item), seriesColor(index, this._dark).color, this._lineWidth);
     // Changed fields lead with their default, as on the card settings.
     const helper = (field: Field) => {
-      const help = ENTITY_HELPERS[field.name] ?? HELPERS[field.name];
+      const help = this._help ? (ENTITY_HELPERS[field.name] ?? HELPERS[field.name]) : undefined;
       const value = base[field.name];
       if (field.name === 'entity' || !(field.name in saved) || value === undefined || Array.isArray(value)) return help;
       return defaultLead(describe(field, value), help);
@@ -1267,6 +1300,7 @@ class ChartExplorerCardEditor extends LitElement {
     const friendly = this.hass?.states[e.entity]?.attributes.friendly_name;
     const defaultName = (key: string) => (values.length <= 1 ? (e.name ?? String(friendly ?? e.entity)) : key);
     const helper = (schema: { name: string }) => {
+      if (!this._help) return undefined;
       const [field, key] = schema.name.split(/:(.*)/s);
       if (field === 'name') return `Leave empty for "${defaultName(key)}".`;
       if (field === 'opacity') return form[`fill:${key}`] === 'zero' ? 'Leave empty for a fill that fades downwards.' : 'Leave empty for 18 %.';
@@ -1274,10 +1308,12 @@ class ChartExplorerCardEditor extends LitElement {
     };
     const content = keys.length
       ? html`
-          <p class="list-help beside">
-            Each number in the list's items can be drawn as a line of its own. To shade a range, such as from pv_estimate10 to
-            pv_estimate90, fill one value up to the other and set its line type to None.
-          </p>
+          ${this._help
+            ? html`<p class="list-help beside">
+                Each number in the list's items can be drawn as a line of its own. To shade a range, such as from pv_estimate10 to
+                pv_estimate90, fill one value up to the other and set its line type to None.
+              </p>`
+            : nothing}
           ${this._gutter(
             html`<ha-form
             data-key="attribute-values"
@@ -1329,11 +1365,13 @@ class ChartExplorerCardEditor extends LitElement {
       return isMissingState(state) && !overrides[state] ? `${name} (striped)` : name;
     };
     const content = html`
-      <p class="list-help beside">
-        Each state keeps its colour. Quiet states such as off and standby are grey until you pick a colour; other states
-        get one from their name. Listed first are the entity's own states if it has a list, then the states recorded in
-        the last 30 days, A to Z, then Unavailable and Unknown.
-      </p>
+      ${this._help
+        ? html`<p class="list-help beside">
+            Each state keeps its colour. Quiet states such as off and standby are grey until you pick a colour; other states
+            get one from their name. Listed first are the entity's own states if it has a list, then the states recorded in
+            the last 30 days, A to Z, then Unavailable and Unknown.
+          </p>`
+        : nothing}
       ${this._gutter(
         html`<ha-form
           data-key="state-colors"
@@ -1407,7 +1445,7 @@ class ChartExplorerCardEditor extends LitElement {
       flex: none;
     }
 
-    /* Search, with Reset all beside it */
+    /* Search, with the help button beside it */
     .search-row {
       display: flex;
       gap: 8px;
@@ -1418,6 +1456,7 @@ class ChartExplorerCardEditor extends LitElement {
       flex: 1;
       min-width: 0;
     }
+    .help-toggle,
     .reset-all,
     .order-toggle {
       flex: none;
@@ -1443,6 +1482,16 @@ class ChartExplorerCardEditor extends LitElement {
       grid-template-columns: 32px minmax(0, 1fr);
       min-height: 44px;
     }
+    .help-toggle {
+      width: 40px;
+      padding: 0;
+      display: grid;
+      place-items: center;
+    }
+    .reset-all {
+      margin-top: var(--ha-space-4, 16px);
+    }
+    .help-toggle:hover,
     .reset-all:hover,
     .order-toggle:hover {
       background: var(--cec-hover);

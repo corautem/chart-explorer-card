@@ -1196,6 +1196,7 @@ try {
       }),
     });
     const before = await saved();
+    check('Reset all settings is the last element, not in the search row', (await page.locator(`${ed} .panel + .reset-all`).count()) === 1 && (await page.locator(`${ed} .search-row .reset-all`).count()) === 0);
     await button.click();
     await page.waitForTimeout(300);
     const after = await saved();
@@ -1212,7 +1213,7 @@ try {
     await page.waitForTimeout(200);
     await page.locator(`${ed} [data-field="value_position"] label.opt`, { hasText: 'Below' }).click();
     await page.waitForTimeout(300);
-    check('a change after Reset all removes Undo', (await saved()).value_position === 'below' && (await button.textContent()).trim() === 'Reset all');
+    check('a change after Reset all removes Undo', (await saved()).value_position === 'below' && (await button.textContent()).trim() === 'Reset all settings');
     // F12: a config from outside ends Undo; the echo of the saved config keeps it.
     await button.click();
     await page.waitForTimeout(300);
@@ -1223,8 +1224,39 @@ try {
     const keepsUndo = (await button.textContent()).trim() === 'Undo';
     await setIt({ ...echo, height: 200 });
     await page.waitForTimeout(200);
-    check('Undo survives the echo of the saved config and ends on a config from outside', keepsUndo && (await button.textContent()).trim() === 'Reset all');
+    check('Undo survives the echo of the saved config and ends on a config from outside', keepsUndo && (await button.textContent()).trim() === 'Reset all settings');
     check('no page errors in Reset all', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
+  // ---- F20: the Help text button ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const q = '?editor=1&only=1&live=0&delay=50';
+    const { page, context, errors } = await open(q, { width: 360, height: 1200 });
+    await page.waitForTimeout(1200);
+    let fired = 0;
+    await page.exposeFunction('__cfg', () => fired++);
+    await page.evaluate((sel) => document.querySelector(sel).addEventListener('config-changed', () => window.__cfg()), ed);
+    const btn = page.locator(`${ed} .help-toggle`);
+    const helpers = () => page.locator(`${ed} [data-helper]`).evaluateAll((els) => els.map((e) => e.textContent.trim()));
+    const startsPressed = (await btn.getAttribute('aria-pressed')) === 'true' && (await helpers()).some((h) => /each entity can be drawn its own way/.test(h));
+    check('Help text starts pressed with the helpers shown', startsPressed);
+    await btn.click();
+    await page.waitForTimeout(300);
+    check('a press hides every helper but the Default: leads', (await btn.getAttribute('aria-pressed')) === 'false' && (await helpers()).every((h) => h.startsWith('Default:')));
+    await page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
+    await page.waitForTimeout(200);
+    check('and the Data note', (await page.locator(`${ed} .panel .note`).count()) === 0);
+    check('the search row does not overflow at 360 px', await page.locator(`${ed} .search-row`).evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.reload();
+    await page.waitForTimeout(1200);
+    check('after a reload the text stays hidden', (await btn.getAttribute('aria-pressed')) === 'false');
+    await btn.click();
+    await page.waitForTimeout(300);
+    check('a second press brings it back', (await btn.getAttribute('aria-pressed')) === 'true' && (await helpers()).some((h) => /each entity can be drawn its own way/.test(h)));
+    check('Help text fires no config-changed', fired === 0, String(fired));
+    check('no page errors with Help text', errors.length === 0, errors.join(' | '));
     await context.close();
   }
 

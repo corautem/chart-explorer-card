@@ -1178,6 +1178,54 @@ try {
     check('opening the editor at 360 px logs no window error', errors.length === 0, errors.join(' | '));
     await context.close();
   }
+  // The ResizeObserver loop error reaches only window 'error' events, so collect those before the page loads.
+  {
+    const context = await browser.newContext({ viewport: { width: 360, height: 900 }, deviceScaleFactor: 1, locale: 'en-GB' });
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      window.__win = [];
+      window.addEventListener('error', (e) => window.__win.push(String(e.message)));
+    });
+    await page.goto(base + '?editor=1&only=1&live=0');
+    await page.waitForTimeout(1200);
+    const win = await page.evaluate(() => window.__win);
+    check('opening the editor at 360 px fires no window error event', win.length === 0, win.join(' | '));
+    await context.close();
+  }
+
+  // ---- F17: no picture-box label is cut at 360 and 440 px ----
+  for (const width of [360, 440]) {
+    const { page, context } = await open('?editor=1&only=1&live=0', { width, height: 1200 });
+    // The dev page gives the editor 480 px and shrinks it beside the card, so size it as Home Assistant's dialog would.
+    await page.locator('chart-explorer-card-editor').evaluate((editor, w) => {
+      editor.style.cssText += `;width:${w}px;min-width:${w}px;flex:none`;
+    }, width);
+    await page.waitForTimeout(1200);
+    const cut = await page.evaluate(() => {
+      const found = [];
+      const walk = (root) => {
+        for (const el of root.querySelectorAll('*')) {
+          if (el.matches('.opt .head span') && el.scrollWidth > el.clientWidth) found.push(el.textContent.trim());
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
+      walk(document);
+      return found;
+    });
+    const seen = await page.evaluate(() => {
+      let n = 0;
+      const walk = (root) => {
+        for (const el of root.querySelectorAll('*')) {
+          if (el.matches('.opt .head span')) n++;
+          if (el.shadowRoot) walk(el.shadowRoot);
+        }
+      };
+      walk(document);
+      return n;
+    });
+    check(`picture-box labels at ${width} px are not cut`, seen > 0 && cut.length === 0, `${seen} labels, cut: ${cut.join(', ')}`);
+    await context.close();
+  }
 
   // ---- Editor Reset all, and Undo ----
   {

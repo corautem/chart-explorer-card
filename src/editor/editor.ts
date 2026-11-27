@@ -473,6 +473,16 @@ class ChartExplorerCardEditor extends LitElement {
     return this._group(group.id, group.title, () => this._groupContent(group), group.summary?.(this._form), this._changed(keys).length, reset);
   }
 
+  /** The form with the two colour pickers' values as RGB, the colour in use when none is set. */
+  private _colourData(): FormData {
+    const shown = this._shownColors();
+    const rgb = (key: string) => {
+      const value = this._form[key];
+      return Array.isArray(value) ? value : toRgb(typeof value === 'string' ? value : shown[key]) ?? toRgb(shown[key]);
+    };
+    return { ...this._form, toolbar_color: rgb('toolbar_color'), selection_color: rgb('selection_color') };
+  }
+
   private _groupContent(group: Group) {
     const form = () => this._settingsForm(group.schema(this._form, this._narrow));
     switch (group.id) {
@@ -483,12 +493,7 @@ class ChartExplorerCardEditor extends LitElement {
       case 'menu-entries':
         return this._renderRangeList('presets');
       case 'shape': {
-        const shown = this._shownColors();
-        const rgb = (key: string) => {
-          const value = this._form[key];
-          return Array.isArray(value) ? value : toRgb(typeof value === 'string' ? value : shown[key]) ?? toRgb(shown[key]);
-        };
-        return this._settingsForm(group.schema(this._form, this._narrow), { ...this._form, toolbar_color: rgb('toolbar_color'), selection_color: rgb('selection_color') });
+        return this._settingsForm(group.schema(this._form, this._narrow), this._colourData());
       }
       case 'axes':
         return html`<h4>Time axis</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>Value axis</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
@@ -644,7 +649,7 @@ class ChartExplorerCardEditor extends LitElement {
                 ${tabName(hit.group.tab)} › ${hit.group.title} · <code>${hit.field.name}</code>
               </button>
               ${hit.when ? html`<div class="when">${hit.when}</div>` : nothing}
-              ${this._settingsForm([hit.field])}
+              ${this._settingsForm([hit.field], this._colourData())}
             </div>`
           : html`<div class="hit">
               <button class="crumb" ?disabled=${!this._entities.length} @click=${() => this._goToEntity(hit.entity?.section?.id)}>

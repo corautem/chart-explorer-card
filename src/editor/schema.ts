@@ -718,12 +718,12 @@ function valuesSchema(form: FormData, narrow: boolean): unknown[] {
   return [
     { name: 'values_placement', selector: select([['above', 'Above the chart'], ['below', 'Below the chart']]) },
     { name: 'show_names', selector: { boolean: {} } },
-    ...(names ? [{ name: 'value_position', selector: box(VALUE_POSITIONS, narrow ? 2 : 4) }] : []),
+    ...(names ? [{ name: 'value_position', selector: box(VALUE_POSITIONS, 2) }] : []),
     ...(names && stacked
       ? [{ name: 'name_align', selector: select([['left', 'Left'], ['center', 'Centred'], ['right', 'Right']]) }]
       : []),
-    { name: 'values_color', selector: box(VALUES_COLORS, 3) },
-    { name: 'values_align', selector: box(VALUES_ALIGNS, 3) },
+    { name: 'values_color', selector: box(VALUES_COLORS, narrow ? 2 : 3) },
+    { name: 'values_align', selector: box(VALUES_ALIGNS, narrow ? 2 : 3) },
     grid({ name: 'value_size', selector: number(10, 64, 1, 'px') }, { name: 'name_size', selector: number(8, 40, 1, 'px') }),
     { name: 'values_gap', selector: number(0, 120, 2, 'px') },
     { name: 'line_focus', selector: { boolean: {} } },

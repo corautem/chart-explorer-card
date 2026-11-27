@@ -7,7 +7,7 @@ import { isStateKind, kindSettled, rowKind } from '../rows';
 import { automaticValueKey, hasKnownTimeKey, isListValue, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
-import { changedCount, defaultLead, deleteName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
+import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
@@ -787,7 +787,7 @@ class ChartExplorerCardEditor extends LitElement {
                     role="button"
                     tabindex="0"
                     title=${t('drag_reorder')}
-                    aria-label="Move ${label}"
+                    aria-label=${moveName(label)}
                     @pointerdown=${on.down}
                     @pointermove=${on.move}
                     @pointerup=${on.up}

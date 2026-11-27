@@ -116,6 +116,8 @@ export const settingsFound = (n: number) => (n === 1 ? '1 setting found' : `${n}
 export const orderPosition = (label: string, place: number, total: number) => `${label}, ${place} of ${total}`;
 /** "Delete 7 days". */
 export const deleteName = (label: string) => `Delete ${label}`;
+/** "Move 7 days". */
+export const moveName = (label: string) => `Move ${label}`;
 
 export function presetName(id: PresetId): string {
   return PRESET_NAMES[id];

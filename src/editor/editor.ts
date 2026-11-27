@@ -7,7 +7,7 @@ import { isStateKind, kindSettled, rowKind } from '../rows';
 import { automaticValueKey, hasKnownTimeKey, isListValue, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
-import { resetName, t } from '../localize';
+import { changedCount, defaultLead, deleteName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
@@ -117,10 +117,10 @@ const defaultText = (field: Field, value: unknown) =>
   Array.isArray(value) && !value.length ? t('reset_none') : describe(field, value) || t('reset_blank');
 
 const TABS: { id: TabId; label: string; icon: keyof typeof ICONS }[] = [
-  { id: 'chart', label: 'Chart', icon: 'chart' },
-  { id: 'time', label: 'Time', icon: 'time' },
-  { id: 'style', label: 'Style', icon: 'style' },
-  { id: 'data', label: 'Data', icon: 'data' },
+  { id: 'chart', label: t('tab_chart'), icon: 'chart' },
+  { id: 'time', label: t('tab_time'), icon: 'time' },
+  { id: 'style', label: t('tab_style'), icon: 'style' },
+  { id: 'data', label: t('tab_data'), icon: 'data' },
 ];
 
 const GROUP_KEYS = new Map(GROUPS.map((group) => [group.id, groupKeys(group)]));
@@ -314,7 +314,7 @@ class ChartExplorerCardEditor extends LitElement {
     const help = HELPERS[schema.name];
     const base = BASE_FORM[schema.name];
     if (!this._changedKeys.has(schema.name) || base === undefined) return help;
-    return `Default: ${describe(schema, base)}.${help ? ` ${help}` : ''}`;
+    return defaultLead(describe(schema, base), help);
   };
 
   private _onSettings = (event: CustomEvent<{ value: FormData }>): void => {
@@ -407,8 +407,8 @@ class ChartExplorerCardEditor extends LitElement {
         ${icon('magnify')}
         <input
           type="search"
-          placeholder="Find a setting"
-          aria-label="Find a setting"
+          placeholder=${t('find_setting')}
+          aria-label=${t('find_setting')}
           .value=${this._query}
           @input=${(event: Event) => {
             this._query = (event.target as HTMLInputElement).value;
@@ -435,7 +435,7 @@ class ChartExplorerCardEditor extends LitElement {
             id="tab-${tab.id}"
             aria-selected=${selected ? 'true' : 'false'}
             aria-controls="panel"
-            aria-label=${count ? `${tab.label}, ${count} changed` : nothing}
+            aria-label=${count ? tabChanged(tab.label, count) : nothing}
             tabindex=${this._tab === tab.id ? '0' : '-1'}
             @click=${() => {
               this._query = '';
@@ -496,12 +496,9 @@ class ChartExplorerCardEditor extends LitElement {
         return this._settingsForm(group.schema(this._form, this._narrow), this._colourData());
       }
       case 'axes':
-        return html`<h4>Time axis</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>Value axis</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
+        return html`<h4>${t('time_axis')}</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>${t('value_axis')}</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
       case 'data':
-        return html`<p class="note">
-            Raw history keeps every change, 10 days unless the recorder is set otherwise; statistics keep averages for longer.
-            The card fills older parts from statistics.
-          </p>
+        return html`<p class="note">${t('data_note')}</p>
           ${form()}`;
       default:
         return form();
@@ -540,7 +537,7 @@ class ChartExplorerCardEditor extends LitElement {
             <span class="group-title">${title}</span>
             ${summary ? html`<span class="group-summary">${summary}</span>` : nothing}
           </span>
-          ${changed ? html`<span class="pill">${changed} changed</span>` : html`<span></span>`} ${icon('expand')}
+          ${changed ? html`<span class="pill">${changedCount(changed)}</span>` : html`<span></span>`} ${icon('expand')}
         </button>
         </div>
         ${open
@@ -562,13 +559,14 @@ class ChartExplorerCardEditor extends LitElement {
   private _renderToolbarPicker() {
     const f = this._form;
     const off = f.toolbar_position === 'off';
-    const part = (key: string, cls: string, content: unknown, label?: string) => {
+    const part = (key: string, cls: string, content: unknown) => {
       const shown = f[key] !== false;
+      const label = LABELS[key];
       return html`<button
         class="part ${cls}"
         aria-pressed=${shown ? 'true' : 'false'}
-        aria-label=${label ?? nothing}
-        title=${label ? `${label}: ${shown ? 'shown' : 'hidden'}` : nothing}
+        aria-label=${label}
+        title=${`${label}: ${shown ? t('shown') : t('hidden')}`}
         aria-disabled=${off ? 'true' : 'false'}
         @click=${() => !off && this._patch({ [key]: !shown })}
       >
@@ -580,10 +578,10 @@ class ChartExplorerCardEditor extends LitElement {
     const reset = this._changed(parts).length ? () => this._reset(parts, '.mock .part') : undefined;
     return html`
       ${this._settingsForm(TOOLBAR_POSITION_SCHEMA)}
-      <div class="mock-title beside">Toolbar parts</div>
-      ${this._gutter(html`<div class="mock ${off ? 'off' : ''}" role="group" aria-label="Toolbar parts">
-        ${part('show_arrows', 'icon-part', icon('left'), 'Previous and next arrows')}
-        ${part('show_now_button', '', 'Now', 'Now button')}
+      <div class="mock-title beside">${t('toolbar_parts')}</div>
+      ${this._gutter(html`<div class="mock ${off ? 'off' : ''}" role="group" aria-label=${t('toolbar_parts')}>
+        ${part('show_arrows', 'icon-part', icon('left'))}
+        ${part('show_now_button', '', t('now'))}
         <button
           class="part icon-part"
           aria-hidden="true"
@@ -593,11 +591,11 @@ class ChartExplorerCardEditor extends LitElement {
         >
           ${icon('right')}
         </button>
-        ${part('show_range_label', 'label', html`<span>Dates and times</span>`, 'Dates and times')}
-        ${part('show_presets_menu', 'presets', html`<span>${rangeLabel(String(f.default_range))}</span>${icon('menuDown')}`, 'Presets menu')}
-        ${part('show_download', 'icon-part', icon('download'), 'Download button')}
-      </div>`, resetName('Toolbar parts', t('reset_all_shown')), reset)}
-      <div class="caption beside">${off ? 'Toolbar off' : 'Tap a part to show or hide it.'}</div>
+        ${part('show_range_label', 'label', html`<span>${LABELS.show_range_label}</span>`)}
+        ${part('show_presets_menu', 'presets', html`<span>${rangeLabel(String(f.default_range))}</span>${icon('menuDown')}`)}
+        ${part('show_download', 'icon-part', icon('download'))}
+      </div>`, resetName(t('toolbar_parts'), t('reset_all_shown')), reset)}
+      <div class="caption beside">${off ? t('toolbar_off') : t('toolbar_tap')}</div>
     `;
   }
 
@@ -631,7 +629,7 @@ class ChartExplorerCardEditor extends LitElement {
   /** The live region keeps one element, so a screen reader reads each new count. */
   private _foundText(): string {
     const n = this._hits().length;
-    return n === 0 ? 'No settings found' : n === 1 ? '1 setting found' : `${n} settings found`;
+    return n === 0 ? t('no_settings_found') : settingsFound(n);
   }
 
   private _barsShown(): boolean {
@@ -653,7 +651,7 @@ class ChartExplorerCardEditor extends LitElement {
             </div>`
           : html`<div class="hit">
               <button class="crumb" ?disabled=${!this._entities.length} @click=${() => this._goToEntity(hit.entity?.section?.id)}>
-                On each entity's page${hit.entity?.section ? ` › ${hit.entity.section.title}` : ''} · <code>${hit.field.name}</code>
+                ${t('entity_page')}${hit.entity?.section ? ` › ${hit.entity.section.title}` : ''} · <code>${hit.field.name}</code>
               </button>
               <div class="pointer">${this._label(hit.field)}</div>
             </div>`,
@@ -692,7 +690,7 @@ class ChartExplorerCardEditor extends LitElement {
     const { selected, unused } = this._lists(key);
     const [id] = selected.splice(from, 1);
     selected.splice(to, 0, id);
-    this._moved = { ...this._moved, [key]: `${rangeLabel(id)}, ${to + 1} of ${selected.length}` };
+    this._moved = { ...this._moved, [key]: orderPosition(rangeLabel(id), to + 1, selected.length) };
     this._saveLists(key, selected, unused);
   }
 
@@ -757,7 +755,7 @@ class ChartExplorerCardEditor extends LitElement {
                     class="handle"
                     role="button"
                     tabindex="0"
-                    title="Drag to reorder"
+                    title=${t('drag_reorder')}
                     aria-label="Move ${label}"
                     @pointerdown=${on.down}
                     @pointermove=${on.move}
@@ -795,13 +793,13 @@ class ChartExplorerCardEditor extends LitElement {
         <button
           class="toggle-main"
           aria-pressed=${on ? 'true' : 'false'}
-          title=${on ? 'Shown: tap to hide' : 'Hidden: tap to show'}
+          title=${on ? t('chip_shown') : t('chip_hidden')}
           @click=${() => this._toggleRange(key, id)}
         >
           ${on ? icon('check') : nothing}${label}
         </button>
         ${isCustom
-          ? html`<button class="chip-remove" title="Delete" aria-label="Delete ${label}" @click=${() => this._deleteRange(key, id)}>
+          ? html`<button class="chip-remove" title=${t('chip_delete')} aria-label=${deleteName(label)} @click=${() => this._deleteRange(key, id)}>
               ${icon('close')}
             </button>`
           : nothing}
@@ -810,10 +808,8 @@ class ChartExplorerCardEditor extends LitElement {
     return html`
       <div class="range-list" data-list=${key}>
         <div class="list-help beside">
-          ${key === 'quick_ranges'
-            ? 'Each ends now. Tap one to show or hide it.'
-            : 'Listed in the Presets menu, above Custom…; tap one to show or hide it. Next lengths run into the future.'}
-          Lengths you add follow in their own shade; × deletes them. -12h+60h starts 12 hours ago and runs 60 hours; today+72h starts at midnight.
+          ${key === 'quick_ranges' ? t('list_help_quick') : t('list_help_menu')}
+          ${t('list_help_custom')}
         </div>
         ${this._gutter(
           html`<div class="chips">${defaults.map((id) => chip(id, false))}${custom.map((id) => chip(id, true))}</div>`,
@@ -1017,9 +1013,9 @@ class ChartExplorerCardEditor extends LitElement {
     const kind = this._glyphKind(item);
     const on = this._handleEvents(index, ENTITY_ROWS, this._entities.length, (from, to) => this._moveTo(from, to));
     const chips = [
-      ...(e?.show_in_chart === false ? [['Values row only', '']] : []),
-      ...(e?.show_in_header === false ? [['Chart only', '']] : []),
-      ...(this.hass && !this.hass.states[id] ? [['Entity not found', 'missing']] : []),
+      ...(e?.show_in_chart === false ? [[t('values_only'), '']] : []),
+      ...(e?.show_in_header === false ? [[t('chart_only'), '']] : []),
+      ...(this.hass && !this.hass.states[id] ? [[t('not_found'), 'missing']] : []),
     ];
     return html`
       <div class="row ${lifted ? 'lifted' : ''}" style=${this._rowShift(index, ENTITY_ROWS)}>
@@ -1062,7 +1058,7 @@ class ChartExplorerCardEditor extends LitElement {
       const help = ENTITY_HELPERS[field.name] ?? HELPERS[field.name];
       const value = base[field.name];
       if (field.name === 'entity' || !(field.name in saved) || value === undefined || Array.isArray(value)) return help;
-      return `Default: ${describe(field, value)}.${help ? ` ${help}` : ''}`;
+      return defaultLead(describe(field, value), help);
     };
     const special: Record<string, string> = {
       name: t('reset_entity_name'),
@@ -1152,7 +1148,7 @@ class ChartExplorerCardEditor extends LitElement {
           <div class="edit-title">${name}</div>
           <div class="edit-sub">${id}${reading ? ` · ${reading}` : ''}</div>
         </div>
-        <div class="steppers">${step(index - 1, 'left', 'Previous entity')}${step(index + 1, 'right', 'Next entity')}</div>
+        <div class="steppers">${step(index - 1, 'left', t('prev_entity'))}${step(index + 1, 'right', t('next_entity'))}</div>
       </div>
       ${this._entityForm(open, data, item, index)}
       <div class="sections">

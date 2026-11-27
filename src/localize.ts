@@ -51,6 +51,33 @@ const STRINGS = {
   reset_entity_colour: 'the automatic colour',
   reset_entity_unit: "the entity's unit",
   reset_entity_precision: "the entity's precision",
+  // The visual editor's own text.
+  tab_chart: 'Chart',
+  tab_time: 'Time',
+  tab_style: 'Style',
+  tab_data: 'Data',
+  find_setting: 'Find a setting',
+  time_axis: 'Time axis',
+  value_axis: 'Value axis',
+  toolbar_parts: 'Toolbar parts',
+  toolbar_off: 'Toolbar off',
+  toolbar_tap: 'Tap a part to show or hide it.',
+  shown: 'shown',
+  hidden: 'hidden',
+  entity_page: "On each entity's page",
+  no_settings_found: 'No settings found',
+  drag_reorder: 'Drag to reorder',
+  prev_entity: 'Previous entity',
+  next_entity: 'Next entity',
+  values_only: 'Values row only',
+  chart_only: 'Chart only',
+  data_note: 'Raw history keeps every change, 10 days unless the recorder is set otherwise; statistics keep averages for longer. The card fills older parts from statistics.',
+  list_help_quick: 'Each ends now. Tap one to show or hide it.',
+  list_help_menu: 'Listed in the Presets menu, above Custom…; tap one to show or hide it. Next lengths run into the future.',
+  list_help_custom: 'Lengths you add follow in their own shade; × deletes them. -12h+60h starts 12 hours ago and runs 60 hours; today+72h starts at midnight.',
+  chip_shown: 'Shown: tap to hide',
+  chip_hidden: 'Hidden: tap to show',
+  chip_delete: 'Delete',
 } as const;
 
 const PRESET_NAMES: Record<PresetId, string> = {
@@ -75,6 +102,19 @@ export function t(key: StringKey): string {
 export function resetName(label: string, value: string): string {
   return STRINGS.reset_to.replace('{label}', label).replace('{value}', value);
 }
+
+/** "Default: 300 px. Help text." */
+export const defaultLead = (value: string, help?: string) => `Default: ${value}.${help ? ` ${help}` : ''}`;
+/** "3 changed". */
+export const changedCount = (n: number) => `${n} changed`;
+/** "Style, 3 changed". */
+export const tabChanged = (tab: string, n: number) => `${tab}, ${n} changed`;
+/** "3 settings found". */
+export const settingsFound = (n: number) => (n === 1 ? '1 setting found' : `${n} settings found`);
+/** "7 days, 3 of 8". */
+export const orderPosition = (label: string, place: number, total: number) => `${label}, ${place} of ${total}`;
+/** "Delete 7 days". */
+export const deleteName = (label: string) => `Delete ${label}`;
 
 export function presetName(id: PresetId): string {
   return PRESET_NAMES[id];

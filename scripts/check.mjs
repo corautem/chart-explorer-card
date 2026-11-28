@@ -496,21 +496,22 @@ try {
     check('line focus: a tap on a value dims nothing', tapped.every((o) => o === 1), String(tapped));
     // F31: a long tap picks out the line, a second one brings the others back. Synthetic touch events keep the timing exact.
     const value = `${card()} .item .value`;
-    const touchEvent = (type, dx = 0, index = 0) => touch.page.locator(value).nth(index).evaluate((el, [kind, move]) => {
+    const touchEvent = (type, dx = 0, index = 0, page = touch.page) => page.locator(value).nth(index).evaluate((el, [kind, move]) => {
       const box = el.getBoundingClientRect();
       el.dispatchEvent(new PointerEvent(kind, { pointerType: 'touch', bubbles: true, composed: true, clientX: box.left + 4 + move, clientY: box.top + 4 }));
     }, [type, dx]);
-    const longTap = async (index = 0, hold = 650) => {
-      await touchEvent('pointerdown', 0, index);
-      await touch.page.waitForTimeout(hold);
-      await touchEvent('pointerup', 0, index);
-      await touch.page.locator(value).nth(index).evaluate((el) => el.click());
-      await touch.page.waitForTimeout(150);
+    const longTap = async (index = 0, hold = 650, page = touch.page, click = true) => {
+      await touchEvent('pointerdown', 0, index, page);
+      await page.waitForTimeout(hold);
+      await touchEvent('pointerup', 0, index, page);
+      if (click) await page.locator(value).nth(index).evaluate((el) => el.click());
+      await page.waitForTimeout(150);
     };
-    await touch.page.locator(card()).evaluate((el) => {
+    const countMore = (page) => page.locator(card()).evaluate((el) => {
       window.__more = 0;
       el.addEventListener('hass-more-info', () => window.__more++);
     });
+    await countMore(touch.page);
     await longTap();
     const held = await lines(touch.page);
     check('line focus: a long tap on a value picks out its line and opens no more-info',
@@ -527,7 +528,23 @@ try {
     await touch.page.locator(value).first().tap();
     await touch.page.waitForTimeout(200);
     check('a short tap on a value opens more-info and does not pick out the line', (await touch.page.evaluate(() => window.__more)) === 1 && (await lines(touch.page)).every((o) => o === 1));
+    // F34: a long tap whose click never came must not swallow the next Enter; this leaves the line pinned, so it goes last.
+    await longTap(0, 650, touch.page, false);
+    await touch.page.locator(value).first().focus();
+    await touch.page.keyboard.press('Enter');
+    await touch.page.waitForTimeout(200);
+    check('line focus: after a long tap with no click, Enter on the value opens more-info once', (await touch.page.evaluate(() => window.__more)) === 2, String(await touch.page.evaluate(() => window.__more)));
     await touch.context.close();
+    // F37: where the hold is not line focus, or line focus is off, a long tap's click opens more-info.
+    for (const set of [{ line_focus: false }, { value_hold_action: 'none' }]) {
+      const other = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify(set))}`, { width: 390, height: 900 }, { hasTouch: true, isMobile: true });
+      await other.page.waitForTimeout(1000);
+      await countMore(other.page);
+      await longTap(0, 650, other.page);
+      const opened = await other.page.evaluate(() => window.__more);
+      check(`with ${JSON.stringify(set)} a long tap on a value opens more-info`, opened === 1, String(opened));
+      await other.context.close();
+    }
     const swapped = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ value_tap_action: 'line_focus', value_hold_action: 'more_info' }))}`, { width: 390, height: 900 }, { hasTouch: true, isMobile: true });
     await swapped.page.waitForTimeout(1000);
     await swapped.page.locator(card()).evaluate((el) => {
@@ -575,10 +592,11 @@ try {
     await pin.page.keyboard.press('Tab');
     await pin.page.keyboard.press('Shift+Tab');
     await pin.page.keyboard.press('Enter');
-    await pin.page.locator(`${card()} .item .name`).first().focus();
+    // A toolbar button, not the value's name: focus on the name picks out the same line without the pin.
+    await pin.page.locator(`${card()} .toolbar button`).first().focus();
     await pin.page.waitForTimeout(200);
     const keyed = await lines(pin.page);
-    check('line focus: Enter on a keyboard-focused value keeps its line when focus moves to its name', keyed[0] === 1 && keyed.slice(1).every((o) => o === 0.2), String(keyed));
+    check('line focus: Enter on a keyboard-focused value keeps its line when focus moves to the toolbar', keyed[0] === 1 && keyed.slice(1).every((o) => o === 0.2), String(keyed));
     await pin.context.close();
   }
   {
@@ -1105,10 +1123,14 @@ try {
     await page.waitForTimeout(300);
     const nameAlign = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel).shadowRoot.querySelector('.item')).alignItems, card());
     check('names can be centred on their values', nameAlign === 'center', nameAlign);
-    const holdOption = (field) => page.locator(`${ed} [data-field="${field}"] option[value="line_focus"]`).evaluate((el) => el.disabled);
+    // evaluateAll: a missing option counts as a FAIL instead of a timeout that ends the run.
+    const holdOption = (field) => page.locator(`${ed} [data-field="${field}"] option[value="line_focus"]`).evaluateAll((els) => els.map((el) => el.disabled));
     await page.locator(`${ed} [data-field="line_focus"]`).click();
     await page.waitForTimeout(300);
-    check('with line focus off the two action selects keep a disabled line_focus choice', (await holdOption('value_hold_action')) === true && (await holdOption('value_tap_action')) === true, `${await holdOption('value_hold_action')} ${await holdOption('value_tap_action')}`);
+    const [holdOpts, tapOpts] = [await holdOption('value_hold_action'), await holdOption('value_tap_action')];
+    const holdShown = await page.locator(`${ed} [data-field="value_hold_action"]`).evaluate((el) => el.selectedOptions[0]?.textContent.trim());
+    check('with line focus off the two action selects keep a disabled line_focus choice, and the hold select still shows it',
+      holdOpts.length === 1 && holdOpts[0] === true && tapOpts.length === 1 && tapOpts[0] === true && holdShown === 'Pick out the line, again to undo', `${holdOpts} | ${tapOpts} | ${holdShown}`);
     await page.locator(`${ed} [data-field="line_focus"]`).click();
     await page.waitForTimeout(300);
     await box('values_align', 'Spread');

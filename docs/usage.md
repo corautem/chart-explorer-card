@@ -44,7 +44,7 @@ Spans work in `default_range`, `quick_ranges` and `presets`; in the editor, type
 Each entity shows its value in its line's colour, made darker or lighter where the plain colour would be hard to read, with its name underneath (or above, left or right of it, with `value_position`). An entity with states shows the state as Home Assistant writes it, such as "Standby", in that state's colour.
 
 - Tap a value to open the entity's details (more-info).
-- Rest the mouse on a value, or move keyboard focus to it, to pick out its line: the others dim and a track marks the value. A tap does not. `line_focus: false` turns it off.
+- Rest the mouse on a value, or move keyboard focus to it, to pick out its line: the others dim and a track marks the value. On a touch screen a long tap does, and a second long tap undoes it. `line_focus: false` turns it off.
 - Tap a name to fade the line, bars or strip (drawn at `faded_opacity`, 10 % by default) and strike the name through. Tap again to bring it back. Faded entities are left out of the CSV, and out of a pie.
 - While you hover over or tap the chart, the values change to the readings at that moment, and a vertical line shows the time on the axis. With the floating tooltip on (`tooltip: true`), the tooltip shows the readings of the lines drawn at that moment and the values row keeps the current ones:
 

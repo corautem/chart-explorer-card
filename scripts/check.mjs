@@ -494,7 +494,57 @@ try {
     await touch.page.waitForTimeout(200);
     const tapped = await lines(touch.page);
     check('line focus: a tap on a value dims nothing', tapped.every((o) => o === 1), String(tapped));
+    // F31: a long tap picks out the line, a second one brings the others back. Synthetic touch events keep the timing exact.
+    const value = `${card()} .item .value`;
+    const touchEvent = (type, dx = 0, index = 0) => touch.page.locator(value).nth(index).evaluate((el, [kind, move]) => {
+      const box = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent(kind, { pointerType: 'touch', bubbles: true, composed: true, clientX: box.left + 4 + move, clientY: box.top + 4 }));
+    }, [type, dx]);
+    const longTap = async (index = 0, hold = 650) => {
+      await touchEvent('pointerdown', 0, index);
+      await touch.page.waitForTimeout(hold);
+      await touchEvent('pointerup', 0, index);
+      await touch.page.locator(value).nth(index).evaluate((el) => el.click());
+      await touch.page.waitForTimeout(150);
+    };
+    await touch.page.locator(card()).evaluate((el) => {
+      window.__more = 0;
+      el.addEventListener('hass-more-info', () => window.__more++);
+    });
+    await longTap();
+    const held = await lines(touch.page);
+    check('line focus: a long tap on a value picks out its line and opens no more-info',
+      held[0] === 1 && held.length > 1 && held.slice(1).every((o) => o === 0.2) && (await touch.page.evaluate(() => window.__more)) === 0, `${held}`);
+    await longTap();
+    const cleared = await lines(touch.page);
+    check('line focus: a second long tap brings the other lines back', cleared.every((o) => o === 1), String(cleared));
+    await touchEvent('pointerdown');
+    await touchEvent('pointermove', 20);
+    await touch.page.waitForTimeout(650);
+    await touchEvent('pointerup', 20);
+    const scrolled = await lines(touch.page);
+    check('line focus: a touch that moves 20 px acts on nothing', scrolled.every((o) => o === 1), String(scrolled));
+    await touch.page.locator(value).first().tap();
+    await touch.page.waitForTimeout(200);
+    check('a short tap on a value opens more-info and does not pick out the line', (await touch.page.evaluate(() => window.__more)) === 1 && (await lines(touch.page)).every((o) => o === 1));
     await touch.context.close();
+    const swapped = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ value_tap_action: 'line_focus', value_hold_action: 'more_info' }))}`, { width: 390, height: 900 }, { hasTouch: true, isMobile: true });
+    await swapped.page.waitForTimeout(1000);
+    await swapped.page.locator(card()).evaluate((el) => {
+      window.__more = 0;
+      el.addEventListener('hass-more-info', () => window.__more++);
+    });
+    await swapped.page.locator(value).first().tap();
+    await swapped.page.waitForTimeout(200);
+    const tapFocus = await lines(swapped.page);
+    await swapped.page.locator(value).first().evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      el.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true, composed: true, clientX: box.left + 4, clientY: box.top + 4 }));
+    });
+    await swapped.page.waitForTimeout(650);
+    check('value_tap_action line_focus and value_hold_action more_info swap the two',
+      tapFocus[0] === 1 && tapFocus.slice(1).every((o) => o === 0.2) && (await swapped.page.evaluate(() => window.__more)) === 1, `${tapFocus} | ${await swapped.page.evaluate(() => window.__more)}`);
+    await swapped.context.close();
     const off = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ line_focus: false }))}`);
     await off.page.waitForTimeout(1000);
     await off.page.locator(`${card()} .item .value`).first().hover();

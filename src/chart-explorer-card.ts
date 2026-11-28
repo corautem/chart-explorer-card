@@ -1,5 +1,5 @@
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
-import { normalizeConfig, type CardConfig, type CardConfigInput, type EntityConfig } from './config';
+import { normalizeConfig, type ValueAction, type CardConfig, type CardConfigInput, type EntityConfig } from './config';
 import type { HassEntity, HomeAssistant, LovelaceGridOptions } from './ha-types';
 import { NumberFormatter, decimalsOf, stateToNumber } from './number';
 import { DAY, HOUR, MINUTE } from './time/duration';
@@ -186,6 +186,12 @@ export class ChartExplorerCard extends LitElement {
   private _releaseTimer?: number;
   private _cursorFrame?: number;
   private _focusFrame?: number;
+  // A long tap's timer, where the touch began, and whether the long tap already acted (its click is swallowed).
+  private _holdTimer?: number;
+  private _holdFrom?: { x: number; y: number };
+  private _held = false;
+  // A line picked out by a click or long tap stays until the next one; a mouse leaving or focus moving does not clear it.
+  private _pinned = false;
   /** The input of the time chart on screen, which focus patches; undefined while a pie or heatmap shows. */
   private _drawn?: PlotInput;
   private _requestId = 0;
@@ -1262,7 +1268,35 @@ export class ChartExplorerCard extends LitElement {
     this._requestDraw(true);
   }
 
-  private _setFocus(key: string | undefined): void {
+  private _focusable(row: EntityConfig): boolean {
+    const type = this._config?.chartType;
+    return !!this._config?.lineFocus && row.showInChart && type !== 'pie' && type !== 'donut' && type !== 'heatmap';
+  }
+
+  private _valueAction(row: EntityConfig, action: ValueAction): void {
+    if (action === 'more_info') this._moreInfo(row);
+    else if (action === 'line_focus' && this._focusable(row)) this._setFocus(this._focus === row.key ? undefined : row.key, true);
+  }
+
+  private _holdCancel(): void {
+    clearTimeout(this._holdTimer);
+    this._holdTimer = undefined;
+  }
+
+  private _holdStart(e: PointerEvent, row: EntityConfig): void {
+    this._held = false;
+    const action = this._config?.valueHoldAction;
+    if (e.pointerType !== 'touch' || !action || action === 'none') return;
+    this._holdFrom = { x: e.clientX, y: e.clientY };
+    this._holdTimer = window.setTimeout(() => {
+      this._holdTimer = undefined;
+      this._held = true;
+      this._valueAction(row, action);
+    }, 500);
+  }
+
+  private _setFocus(key: string | undefined, pin = false): void {
+    this._pinned = pin && key !== undefined;
     if (key === this._focus) return;
     this._focus = key;
     this.requestUpdate();
@@ -2406,20 +2440,20 @@ export class ChartExplorerCard extends LitElement {
     const theme = (this._theme ??= readTheme(this, this._dark));
     const valueColor = readableColor(view.color, theme.text, theme.background);
     // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap.
-    const type = this._config?.chartType;
     // With line_focus off, no listeners at all.
-    const focusable = this._config?.lineFocus && row.showInChart && type !== 'pie' && type !== 'donut' && type !== 'heatmap';
+    const focusable = this._focusable(row);
+    const holdable = this._config?.valueHoldAction !== 'none';
     const on = <E extends Event>(handler: (e: E) => void) => (focusable ? handler : nothing);
     return html`
       <div
-        class="item ${faded ? 'faded' : ''} ${this._focus === row.key ? 'focus' : ''}"
+        class="item ${faded ? 'faded' : ''} ${this._focus === row.key ? 'focus' : ''} ${holdable ? 'holdable' : ''}"
         style=${`--item-color:${view.color};--value-color:${valueColor}`}
         @pointerenter=${on((e: PointerEvent) => e.pointerType === 'mouse' && this._setFocus(row.key))}
-        @pointerleave=${on(() => this._setFocus(undefined))}
+        @pointerleave=${on((e: PointerEvent) => e.pointerType === 'mouse' && !this._pinned && this._setFocus(undefined))}
         @focusin=${on((e: FocusEvent) => (e.target as Element).matches(':focus-visible') && this._setFocus(row.key))}
         @focusout=${on((e: FocusEvent) => {
           // Tab from the value to its own name keeps the line picked out.
-          if (!(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) this._setFocus(undefined);
+          if (!this._pinned && !(e.currentTarget as Element).contains(e.relatedTarget as Node | null)) this._setFocus(undefined);
         })}
       >
         <button
@@ -2427,7 +2461,18 @@ export class ChartExplorerCard extends LitElement {
           style=${reading.color ? `color:${reading.color}` : nothing}
           title=${named ? title : `${view.name}: ${title}`}
           aria-label=${`${view.name} ${reading.text}${reading.unit ? ` ${reading.unit}` : ''}`}
-          @click=${() => this._moreInfo(row)}
+          @pointerdown=${(e: PointerEvent) => this._holdStart(e, row)}
+          @pointermove=${(e: PointerEvent) => {
+            const from = this._holdFrom;
+            if (this._holdTimer !== undefined && from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 10) this._holdCancel();
+          }}
+          @pointerup=${() => this._holdCancel()}
+          @pointercancel=${() => this._holdCancel()}
+          @contextmenu=${(e: Event) => (this._held || this._holdTimer !== undefined) && e.preventDefault()}
+          @click=${() => {
+            if (this._held) this._held = false;
+            else this._valueAction(row, this._config?.valueTapAction ?? 'more_info');
+          }}
         >
           ${reading.text}${reading.unit ? html`<span class="unit">${reading.unit}</span>` : nothing}
         </button>

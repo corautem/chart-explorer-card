@@ -304,7 +304,7 @@ describe('editor groups', () => {
 });
 
 describe('editor card colours and shape', () => {
-  const NEW_KEYS = ['corner_radius', 'line_focus', 'toolbar_background', 'toolbar_color', 'selection_outline', 'selection_color'];
+  const NEW_KEYS = ['corner_radius', 'line_focus', 'toolbar_background', 'toolbar_color', 'selection_outline', 'selection_color', 'value_tap_action', 'value_hold_action'];
   const plain: CardConfigInput = { type: 'custom:chart-explorer-card', entities: ['sensor.demo_power'] };
 
   it('adds none of the new settings to a config that has none', () => {

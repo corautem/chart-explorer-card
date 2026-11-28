@@ -192,3 +192,19 @@ describe('toolbar and chosen-button settings', () => {
     expect(read({ toolbar_color: '  ' }).toolbarColor).toBeUndefined();
   });
 });
+
+describe('value tap and hold actions', () => {
+  const read = (extra: Record<string, unknown>) => normalizeConfig({ entities: ['sensor.a'], ...extra });
+  it('defaults to more-info on a tap and line focus on a long tap', () => {
+    expect(read({}).valueTapAction).toBe('more_info');
+    expect(read({}).valueHoldAction).toBe('line_focus');
+  });
+  it('reads none and the swapped actions', () => {
+    expect(read({ value_tap_action: 'none' }).valueTapAction).toBe('none');
+    expect(read({ value_tap_action: 'line_focus', value_hold_action: 'more_info' })).toMatchObject({ valueTapAction: 'line_focus', valueHoldAction: 'more_info' });
+  });
+  it('throws on an unknown action', () => {
+    expect(() => read({ value_tap_action: 'open' })).toThrow();
+    expect(() => read({ value_hold_action: 1 })).toThrow();
+  });
+});

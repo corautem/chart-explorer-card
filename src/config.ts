@@ -9,6 +9,8 @@ export type StatisticKind = 'mean' | 'min' | 'max' | 'state';
 export type LineStyle = 'solid' | 'dashed' | 'dotted' | 'none';
 /** Where each value sits relative to its entity name. */
 export type ValuePosition = 'above' | 'below' | 'left' | 'right';
+export const VALUE_ACTIONS = ['more_info', 'line_focus', 'none'] as const;
+export type ValueAction = (typeof VALUE_ACTIONS)[number];
 export type ValuesColor = 'value' | 'name' | 'both' | 'dot' | 'line' | 'bar_bottom';
 /** How the values row spreads across the card. */
 export type ValuesAlign = 'left' | 'center' | 'right' | 'spread' | 'even';
@@ -153,6 +155,10 @@ export interface CardConfigInput {
   corner_radius?: number;
   /** Resting the mouse or keyboard focus on a value picks out its line. */
   line_focus?: boolean;
+  /** What a click, short tap or Enter on a value does. */
+  value_tap_action?: ValueAction;
+  /** What a long tap on a value does. */
+  value_hold_action?: ValueAction;
   /** The faint capsule behind the toolbar buttons. */
   toolbar_background?: boolean;
   /** The capsule's colour: CSS text, or [r, g, b] from the colour picker. */
@@ -289,6 +295,8 @@ export interface CardConfig {
   valuesColor: ValuesColor;
   cornerRadius: number;
   lineFocus: boolean;
+  valueTapAction: ValueAction;
+  valueHoldAction: ValueAction;
   toolbarBackground: boolean;
   toolbarColor?: string;
   selectionOutline: boolean;
@@ -390,6 +398,8 @@ export function normalizeConfig(input: unknown): CardConfig {
     // Lenient on purpose: a slider value, and nothing to break the card over.
     cornerRadius: typeof c.corner_radius === 'number' && Number.isFinite(c.corner_radius) ? clamp(c.corner_radius, 0, 20) : 20,
     lineFocus: bool(c.line_focus, 'line_focus', true),
+    valueTapAction: oneOf(c.value_tap_action, 'value_tap_action', VALUE_ACTIONS, 'more_info'),
+    valueHoldAction: oneOf(c.value_hold_action, 'value_hold_action', VALUE_ACTIONS, 'line_focus'),
     toolbarBackground: bool(c.toolbar_background, 'toolbar_background', true),
     toolbarColor: cssColor(c.toolbar_color),
     selectionOutline: bool(c.selection_outline, 'selection_outline', true),

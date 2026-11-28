@@ -45,6 +45,8 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   values_align: 'left',
   values_gap: 18,
   line_focus: true,
+  value_tap_action: 'more_info',
+  value_hold_action: 'line_focus',
   show_names: true,
   value_size: 22,
   name_size: 12,
@@ -111,6 +113,8 @@ const ORDER = [
   'values_align',
   'values_gap',
   'line_focus',
+  'value_tap_action',
+  'value_hold_action',
   'show_names',
   'value_size',
   'name_size',
@@ -491,6 +495,8 @@ export const LABELS: Record<string, string> = {
   values_align: 'Row alignment',
   values_gap: 'Space between values',
   line_focus: 'Pick out a line from its value',
+  value_tap_action: 'Tapping a value',
+  value_hold_action: 'Long tap on a value',
   y_padding_top: 'Space above the highest value',
   y_padding_bottom: 'Space below the lowest value',
   x_padding_left: 'Space before the start',
@@ -572,6 +578,8 @@ export const HELPERS: Record<string, string> = {
   drag_action: 'Either way, pinch or Ctrl + mouse wheel zooms and Shift + drag selects a part. Double-click or double-tap goes back to the window picked in the toolbar.',
   values_gap: 'Between one entity and the next.',
   line_focus: 'Resting the mouse or keyboard focus on a value picks out its line.',
+  value_tap_action: 'A click, a short tap or Enter on a value.',
+  value_hold_action: 'Holding a finger on a value. The phone then shows no menu or text selection there.',
   show_names: 'Tapping a name on the card fades its entity, so without names an entity cannot be faded by tapping; hovering a value still shows whose it is.',
   show_name: 'Turned off, only the value or state shows. Tapping the name is what fades the entity, so it cannot be faded by tapping without it.',
   y_padding_top: 'A share of the value range left empty at the top. 0 puts the highest value on the top edge.',
@@ -712,6 +720,13 @@ const VALUES_ALIGNS = boxOptions([
   ['even', 'Even'],
 ], (v, d) => valuesThumb('align', v, d));
 
+// The line focus choice is hidden while line_focus is off, because it would do nothing.
+const valueActions = (form: FormData): Option[] => [
+  ['more_info', 'Open the more-info dialogue'],
+  ...(form.line_focus === false ? [] : [['line_focus', 'Pick out the line, again to undo'] as Option]),
+  ['none', 'Nothing'],
+];
+
 function valuesSchema(form: FormData, narrow: boolean): unknown[] {
   const names = form.show_names !== false;
   const stacked = form.value_position === 'above' || form.value_position === 'below';
@@ -727,6 +742,8 @@ function valuesSchema(form: FormData, narrow: boolean): unknown[] {
     grid({ name: 'value_size', selector: number(10, 64, 1, 'px') }, { name: 'name_size', selector: number(8, 40, 1, 'px') }),
     { name: 'values_gap', selector: number(0, 120, 2, 'px') },
     { name: 'line_focus', selector: { boolean: {} } },
+    { name: 'value_tap_action', selector: select(valueActions(form)) },
+    { name: 'value_hold_action', selector: select(valueActions(form)) },
   ];
 }
 

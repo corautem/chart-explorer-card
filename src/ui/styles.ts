@@ -509,6 +509,11 @@ export const cardStyles = css`
     border-radius: 6px;
     text-align: left;
   }
+  /* A long tap picks out the line, so the phone's own long-press menu and text selection stay out of the way. */
+  .item.holdable .value {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
   .item .value {
     color: var(--primary-text-color);
     font-size: var(--value-size, 22px);

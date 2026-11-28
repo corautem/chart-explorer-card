@@ -108,6 +108,8 @@ export interface PlotInput {
   splitNumber: number;
   /** The card's corner_radius: ECharts draws on a canvas and cannot read the CSS variable. */
   cornerRadius: number;
+  /** Counts the card's draws; see drawnId. */
+  draw?: number;
   axisTime(ms: number): string;
   cursorTime(ms: number): string;
   axisNumber(value: number): string;
@@ -116,6 +118,12 @@ export interface PlotInput {
 const NOW_LINE_ID = '__now';
 export const FOCUS_DIM = 0.2;
 const LIVE_SLACK = 5 * 60_000;
+
+/**
+ * A new id on each draw for the series with symbols: ECharts keeps the previous draw's data in
+ * such a series' view, and that data holds the whole previous chart model.
+ */
+const drawnId = (id: string, input: PlotInput): string => (input.draw ? `${id}:${input.draw}` : id);
 
 /** How strongly a row is drawn: the row in focus stands out, the others and faded rows step back. */
 function strength(input: PlotInput, key: string, faded: boolean): number {
@@ -228,7 +236,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
       yAxis.push({ type: 'value', show: false, min: 0, max: 1 });
       const full = yAxis.length - 1;
       for (const band of input.bands) series.push(bandSeries(band, full, input));
-      if (nowShown) series.push(nowLine(input.now, 0, full, theme, isLive(input)));
+      if (nowShown) series.push({ ...nowLine(input.now, 0, full, theme, isLive(input)), id: drawnId(NOW_LINE_ID, input) });
     }
     for (const bar of input.bars) series.push(barSeries(bar, input));
     for (const line of input.series) if (line.band) series.push(rangeSeries(line, input));
@@ -252,8 +260,11 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
     yAxis.push({ type: 'value', gridIndex, show: false, min: 0, max: 1 });
     const axisIndex = yAxis.length - 1;
     series.push(timelineFrame(strips, gridIndex, axisIndex, input));
-    strips.rows.forEach((row, r) => series.push(timelineSeries(row, r, strips, gridIndex, axisIndex, input)));
-    if (nowShown) series.push({ ...nowLine(input.now, gridIndex, axisIndex, theme, !main && isLive(input)), id: `${NOW_LINE_ID}-strips` });
+    // A for loop: an arrow function here would put `series` into the context the axis formatters keep.
+    for (let r = 0; r < strips.rows.length; r++) series.push(timelineSeries(strips.rows[r], r, strips, gridIndex, axisIndex, input));
+    if (nowShown) {
+      series.push({ ...nowLine(input.now, gridIndex, axisIndex, theme, !main && isLive(input)), id: drawnId(`${NOW_LINE_ID}-strips`, input) });
+    }
   }
 
   return {
@@ -294,7 +305,7 @@ export function focusPatch(input: PlotInput): { series: Record<string, unknown>[
         // A line without an area must not get one.
         ...(s.stack || s.fill ? { areaStyle: { opacity: s.stack ? opacity * 0.5 : opacity } } : {}),
       });
-      if (liveTip(s, input)) series.push({ id: `${s.key}:live`, itemStyle: { opacity: strength(input, s.key, false) } });
+      if (liveTip(s, input)) series.push({ id: drawnId(`${s.key}:live`, input), itemStyle: { opacity: strength(input, s.key, false) } });
     }
   }
   strips?.rows.forEach((row, r) => series.push(renderOnly(timelineSeries(row, r, strips, 0, 0, input))));
@@ -712,7 +723,7 @@ function liveTip(s: PlotSeries, input: PlotInput): Record<string, unknown> | und
   if ((axis?.min !== undefined && v[i] < axis.min) || (axis?.max !== undefined && v[i] > axis.max)) return undefined;
   return {
     type: 'line',
-    id: `${s.key}:live`,
+    id: drawnId(`${s.key}:live`, input),
     yAxisIndex: s.axisIndex,
     data: [[t[i], v[i]]],
     symbol: 'circle',

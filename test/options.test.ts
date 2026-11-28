@@ -138,6 +138,16 @@ describe('line focus', () => {
     expect(patch.map((s) => s.id).sort()).toEqual(['a', 'a:live', 'b', 'b:live']);
   });
 
+  it('names the live dots and the now line after the draw, and the patch uses the same names', () => {
+    const drawn = (draw: number) => ({ ...input(NOW + HOUR, [line('a')]), draw });
+    const first = ids(buildOption(drawn(1)));
+    const second = ids(buildOption(drawn(2)));
+    expect(first).toEqual(expect.arrayContaining(['a', 'a:live:1', '__now:1']));
+    expect(second).toEqual(expect.arrayContaining(['a', 'a:live:2', '__now:2']));
+    expect(second).not.toContain('a:live:1');
+    expect(focusPatch(drawn(2)).series.map((s) => s.id)).toContain('a:live:2');
+  });
+
   it("gives a bar a renderItem drawn at the new focus", () => {
     const bar = (key: string): PlotBar => ({ key, color: '#2c7be5', faded: false, axisIndex: 0, bars: [{ start: NOW - HOUR, end: NOW, low: 0, high: 5 }] });
     const api = { value: (d: number) => [NOW - HOUR, NOW, 0, 5][d], coord: ([x, y]: [number, number]) => [(x - NOW) / 60_000 + 100, 100 - y * 10] };

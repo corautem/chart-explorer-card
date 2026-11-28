@@ -177,6 +177,7 @@ export class ChartExplorerCard extends LitElement {
   private _hiddenSince?: number;
   private _dirty = false;
   private _lastDraw = 0;
+  private _draws = 0;
   private _chartWidth = 0;
   private _drawTimer?: number;
   private _loadTimer?: number;
@@ -1369,7 +1370,7 @@ export class ChartExplorerCard extends LitElement {
       this._setOverlays([], []);
       return;
     }
-    const input = this._plotInput(chart, config, w, theme);
+    const input = { ...this._plotInput(chart, config, w, theme), draw: ++this._draws };
     chart.setOption(buildOption(input), { notMerge: true });
     this._drawn = input;
     if (input.timeline && input.hasMain) this._alignStrips(chart, input);

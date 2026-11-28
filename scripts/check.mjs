@@ -1160,7 +1160,7 @@ try {
     await change(`${ed} [data-field="x_padding_right"]`, 10);
     const xAxis = (await option('xAxis'))[0];
     check('space after the end puts the now line inside the chart', xAxis.max > Date.now());
-    check('the now line is drawn on a rolling window', (await option('series')).some((s) => s.id === '__now'));
+    check('the now line is drawn on a rolling window', (await option('series')).some((s) => /^__now(:|$)/.test(s.id)));
     await change(`${ed} [data-field="y_padding_top"]`, 0);
     await seeCard();
     const top = await page.evaluate((sel) => document.querySelector(sel)._chart.getOption().yAxis[0].max({ min: 20, max: 40 }), card());
@@ -1196,7 +1196,7 @@ try {
     check('the card line width is saved', wide.line_width === 4, String(wide.line_width));
     const ownWidth = (index) => (typeof wide.entities[index] === 'string' ? undefined : wide.entities[index].width);
     const lineWidths = (await option('series'))
-      .filter((s) => s.type === 'line' && /^\d+:[^#]+$/.test(s.id) && !s.id.endsWith(':live'))
+      .filter((s) => s.type === 'line' && /^\d+:[^#]+$/.test(s.id) && !s.id.includes(':live'))
       .map((s) => ({ id: s.id, width: s.lineStyle.width, expected: ownWidth(Number(s.id.split(':')[0])) ?? 4 }));
     check('lines take the card width unless their entity sets one',
       lineWidths.length > 1 && lineWidths.some((l) => l.expected !== 4) && lineWidths.every((l) => l.width === l.expected), JSON.stringify(lineWidths));

@@ -59,7 +59,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `show_names` | `true` | The entity names with the values. `false` shows the values or states alone; hovering a value then shows whose it is. Tapping a name is what fades an entity, so without names entities cannot be faded by tapping. |
 | `line_focus` | `true` | Resting the mouse on a value, or moving keyboard focus to it, dims the other lines to 20 % and marks the value with a track behind it. On a touch screen a long tap does (see `value_hold_action`), and a second long tap brings the other lines back. `false` turns it off, and the `line_focus` choice of the two settings below does nothing. |
 | `value_tap_action` | `more_info` | What a click, a short tap or Enter on a value does: `more_info`, `line_focus` (picks out the line, again to undo) or `none`. |
-| `value_hold_action` | `line_focus` | What a long tap (500 ms, touch only) on a value does, same choices. With `none` the phone's own long press is left alone; otherwise it shows no menu or text selection on a value. |
+| `value_hold_action` | `line_focus` | What a long tap (500 ms, touch only) on a value does, same choices. With `none`, or with `line_focus` where no line can be picked out (line focus off, or a pie, donut or heatmap chart), the phone's own long press is left alone; otherwise it shows no menu or text selection on a value. |
 | `y_padding_top` | `5` | Space above the highest value, as a percentage of the value range. `0` puts the highest value on the top edge. |
 | `y_padding_bottom` | `5` | Space below the lowest value, as a percentage of the value range. |
 | `x_padding_left` | `0` | Space before the start of the window: a percentage of the window (`5`) or a length (`30m`). |

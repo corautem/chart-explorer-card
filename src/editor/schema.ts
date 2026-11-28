@@ -579,7 +579,7 @@ export const HELPERS: Record<string, string> = {
   values_gap: 'Between one entity and the next.',
   line_focus: 'Resting the mouse or keyboard focus on a value picks out its line.',
   value_tap_action: 'A click, a short tap or Enter on a value.',
-  value_hold_action: 'Holding a finger on a value. The phone then shows no menu or text selection there.',
+  value_hold_action: 'Holding a finger on a value. Unless this is Nothing, the phone shows no menu or text selection there; pie, donut and heatmap charts leave the phone alone.',
   show_names: 'Tapping a name on the card fades its entity, so without names an entity cannot be faded by tapping; hovering a value still shows whose it is.',
   show_name: 'Turned off, only the value or state shows. Tapping the name is what fades the entity, so it cannot be faded by tapping without it.',
   y_padding_top: 'A share of the value range left empty at the top. 0 puts the highest value on the top edge.',
@@ -624,9 +624,10 @@ export const HELPERS: Record<string, string> = {
 };
 
 type Option = [value: string, label: string];
+type SelectOption = [...Option, disabled?: boolean];
 
-const select = (options: Option[], extra: Record<string, unknown> = {}) => ({
-  select: { mode: 'dropdown', options: options.map(([value, label]) => ({ value, label })), ...extra },
+const select = (options: SelectOption[], extra: Record<string, unknown> = {}) => ({
+  select: { mode: 'dropdown', options: options.map(([value, label, disabled]) => ({ value, label, ...(disabled ? { disabled } : {}) })), ...extra },
 });
 
 // Rows pair only fields of the same kind (two dropdowns, or two text or number
@@ -720,10 +721,10 @@ const VALUES_ALIGNS = boxOptions([
   ['even', 'Even'],
 ], (v, d) => valuesThumb('align', v, d));
 
-// The line focus choice is hidden while line_focus is off, because it would do nothing.
-const valueActions = (form: FormData): Option[] => [
+// While line_focus is off the choice stays, greyed out, so a saved line_focus still reads properly.
+const valueActions = (form: FormData): SelectOption[] => [
   ['more_info', 'Open the more-info dialogue'],
-  ...(form.line_focus === false ? [] : [['line_focus', 'Pick out the line, again to undo'] as Option]),
+  ['line_focus', 'Pick out the line, again to undo', form.line_focus === false],
   ['none', 'Nothing'],
 ];
 

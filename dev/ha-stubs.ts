@@ -250,7 +250,11 @@ class FakeHaForm extends HTMLElement {
         box.classList.add('select');
         const sel = document.createElement('select');
         const options = (selector.select.options as Option[]) ?? [];
-        for (const option of options) sel.add(new Option(optionLabel(option), optionValue(option)));
+        for (const option of options) {
+          const o = new Option(optionLabel(option), optionValue(option));
+          o.disabled = typeof option !== 'string' && !!option.disabled;
+          sel.add(o);
+        }
         if (value !== undefined && !options.some((o) => optionValue(o) === value)) sel.add(new Option(String(value), String(value)));
         sel.value = String(value ?? '');
         sel.onchange = () => emit(s.name, sel.value);

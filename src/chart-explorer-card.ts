@@ -1286,7 +1286,8 @@ export class ChartExplorerCard extends LitElement {
   private _holdStart(e: PointerEvent, row: EntityConfig): void {
     this._held = false;
     const action = this._config?.valueHoldAction;
-    if (e.pointerType !== 'touch' || !action || action === 'none') return;
+    // Where no line can be picked out, a line_focus hold counts as none.
+    if (e.pointerType !== 'touch' || !action || action === 'none' || (action === 'line_focus' && !this._focusable(row))) return;
     this._holdFrom = { x: e.clientX, y: e.clientY };
     this._holdTimer = window.setTimeout(() => {
       this._holdTimer = undefined;
@@ -2443,7 +2444,8 @@ export class ChartExplorerCard extends LitElement {
     // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap; a long tap does too.
     // With line_focus off, the hover and focus listeners are left off; the hold's stay.
     const focusable = this._focusable(row);
-    const holdable = this._config?.valueHoldAction !== 'none';
+    const hold = this._config?.valueHoldAction;
+    const holdable = hold !== 'none' && !(hold === 'line_focus' && !focusable);
     const on = <E extends Event>(handler: (e: E) => void) => (focusable ? handler : nothing);
     return html`
       <div

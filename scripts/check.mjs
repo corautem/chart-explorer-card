@@ -551,6 +551,7 @@ try {
     await off.page.waitForTimeout(200);
     const still = await lines(off.page);
     check('line focus: with line_focus false a hover dims nothing', still.every((o) => o === 1), String(still));
+    check('line focus: with line_focus false the hold does not take over the phone\'s long press', (await off.page.locator(`${card()} .item.holdable`).count()) === 0);
     await off.context.close();
     // F34: with line_focus as the tap action, a click or Enter keeps the line the mouse or the keyboard picked out.
     const pin = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ value_tap_action: 'line_focus' }))}`);
@@ -1104,6 +1105,12 @@ try {
     await page.waitForTimeout(300);
     const nameAlign = await page.evaluate((sel) => getComputedStyle(document.querySelector(sel).shadowRoot.querySelector('.item')).alignItems, card());
     check('names can be centred on their values', nameAlign === 'center', nameAlign);
+    const holdOption = (field) => page.locator(`${ed} [data-field="${field}"] option[value="line_focus"]`).evaluate((el) => el.disabled);
+    await page.locator(`${ed} [data-field="line_focus"]`).click();
+    await page.waitForTimeout(300);
+    check('with line focus off the two action selects keep a disabled line_focus choice', (await holdOption('value_hold_action')) === true && (await holdOption('value_tap_action')) === true, `${await holdOption('value_hold_action')} ${await holdOption('value_tap_action')}`);
+    await page.locator(`${ed} [data-field="line_focus"]`).click();
+    await page.waitForTimeout(300);
     await box('values_align', 'Spread');
     await change(`${ed} [data-field="values_gap"]`, 30);
     const layout = await page.evaluate((sel) => {

@@ -191,6 +191,7 @@ class ChartExplorerCardEditor extends LitElement {
   private _focusTab = false;
   /** The config before Reset all, until the next change in the editor. */
   private _undo?: CardConfigInput;
+  private _confirming = false;
   /** What gets focus after the next render: the field a reset put back. */
   private _focusAfter?: string;
   /** Editor narrower than 400px: two columns of picture boxes. */
@@ -281,18 +282,35 @@ class ChartExplorerCardEditor extends LitElement {
   /** Saves the form and entity list as the card config and tells Home Assistant. */
   private _commit(entities: EntityItem[] = this._entities): void {
     if (!this._config) return;
-    this._undo = undefined;
     this._save(fromForm(this._form, this._config, entities));
   }
 
   /** Reset all at once, or Undo right after it; one button, so focus stays on it. */
   private _resetAllOrUndo(): void {
     if (!this._config) return;
+    this._confirming = false;
     const before = this._config;
     this._save(this._undo ?? resetAll(before));
     this._undo = this._undo ? undefined : before;
     // The reset can change the height above; keep the button in sight.
-    void this.updateComplete.then(() => this.renderRoot.querySelector('.reset-all')?.scrollIntoView({ block: 'nearest' }));
+    void this.updateComplete.then(() => {
+      const button = this.renderRoot.querySelector<HTMLElement>('.reset-all');
+      button?.scrollIntoView({ block: 'nearest' });
+      button?.focus();
+    });
+  }
+
+  /** Reset all asks first; the box takes focus on Cancel, the safe choice. */
+  private _askResetAll(): void {
+    this._confirming = true;
+    this.requestUpdate();
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.reset-confirm .cancel')?.focus());
+  }
+
+  private _cancelResetAll(): void {
+    this._confirming = false;
+    this.requestUpdate();
+    void this.updateComplete.then(() => this.renderRoot.querySelector<HTMLElement>('.reset-all')?.focus());
   }
 
   private _toggleHelp(): void {
@@ -481,10 +499,33 @@ class ChartExplorerCardEditor extends LitElement {
       <div class="panel" id="panel" role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
         ${searching ? this._renderSearch() : this._renderTab()}
       </div>
-      ${resettable
-        ? html`<button class="reset-all" @click=${() => this._resetAllOrUndo()}>${t(this._undo ? 'undo' : 'reset_all')}</button>`
-        : nothing}
+      ${this._renderResetAll(resettable && this._tab === 'data' && !searching)}
     `;
+  }
+
+  /** On the Data tab only, the last element; a first press asks. Undo stays until the editor closes. */
+  private _renderResetAll(shown: boolean) {
+    if (!shown) {
+      this._confirming = false;
+      return nothing;
+    }
+    if (this._confirming) {
+      return html`<div
+        class="reset-confirm"
+        role="alertdialog"
+        aria-labelledby="reset-confirm-text"
+        @keydown=${(event: KeyboardEvent) => {
+          if (event.key !== 'Escape') return;
+          event.stopPropagation();
+          this._cancelResetAll();
+        }}
+      >
+        <p id="reset-confirm-text">${t('reset_all_confirm')}</p>
+        <button @click=${() => this._resetAllOrUndo()}>${t('reset')}</button>
+        <button class="cancel" @click=${() => this._cancelResetAll()}>${t('cancel')}</button>
+      </div>`;
+    }
+    return html`<button class="reset-all" @click=${() => (this._undo ? this._resetAllOrUndo() : this._askResetAll())}>${t(this._undo ? 'undo' : 'reset_all')}</button>`;
   }
 
   private _renderTab() {
@@ -1488,8 +1529,34 @@ class ChartExplorerCardEditor extends LitElement {
       display: grid;
       place-items: center;
     }
-    .reset-all {
+    .reset-all,
+    .reset-confirm {
       margin-top: var(--ha-space-4, 16px);
+    }
+    .reset-confirm {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--ha-space-2, 8px);
+    }
+    .reset-confirm p {
+      flex: 1 0 100%;
+      margin: 0;
+      font-size: 14px;
+    }
+    .reset-confirm button {
+      height: 40px;
+      padding: 0 16px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--primary-text-color);
+      background: none;
+      border: 1px solid var(--divider-color);
+      border-radius: var(--cec-pill);
+      cursor: pointer;
+    }
+    .reset-confirm button:hover {
+      background: var(--cec-hover);
     }
     .help-toggle:hover,
     .reset-all:hover,

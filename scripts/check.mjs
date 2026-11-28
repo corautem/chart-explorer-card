@@ -1298,26 +1298,49 @@ try {
       }),
     });
     const before = await saved();
-    check('Reset all settings is the last element, not in the search row', (await page.locator(`${ed} .panel + .reset-all`).count()) === 1 && (await page.locator(`${ed} .search-row .reset-all`).count()) === 0);
+    const tabs = page.locator(`${ed} .tabs button`);
+    const active = () => page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.className, ed);
+    const counts = [];
+    for (const name of ['Chart', 'Time', 'Style']) {
+      await tabs.filter({ hasText: name }).click();
+      counts.push(await page.locator(`${ed} .reset-all`).count());
+    }
+    await tabs.filter({ hasText: 'Data' }).click();
+    check('Reset all settings is the last element on the Data tab and absent on the others, not in the search row',
+      counts.every((n) => n === 0) && (await page.locator(`${ed} .panel + .reset-all`).count()) === 1 && (await page.locator(`${ed} .search-row .reset-all`).count()) === 0, counts.join());
+    // F32: the first press asks; Cancel and Escape change nothing and give focus back.
     await button.click();
+    check('a first press shows the confirmation, with focus in it', (await page.locator(`${ed} .reset-confirm[role="alertdialog"]`).count()) === 1 && (await active()) === 'cancel');
+    await page.locator(`${ed} .reset-confirm .cancel`).click();
+    check('Cancel changes nothing and returns focus to the button', isDeepStrictEqual(await saved(), before) && (await active()) === 'reset-all');
+    await button.click();
+    await page.keyboard.press('Escape');
+    check('Escape cancels the same way', (await page.locator(`${ed} .reset-confirm`).count()) === 0 && isDeepStrictEqual(await saved(), before) && (await active()) === 'reset-all');
+    await button.click();
+    await page.locator(`${ed} .reset-confirm button:not(.cancel)`).click();
     await page.waitForTimeout(300);
     const after = await saved();
     check('Reset all leaves only the kept keys', before.height === 320 && isDeepStrictEqual(after, keptOnly(before)) && after.grid_options?.rows === 4, JSON.stringify(after));
-    check('and turns into Undo, with focus on it', (await button.textContent()).trim() === 'Undo' &&
-      (await page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.className, ed)) === 'reset-all');
+    check('and turns into Undo, with focus on it', (await button.textContent()).trim() === 'Undo' && (await active()) === 'reset-all');
     await button.click();
     await page.waitForTimeout(300);
     check('Undo gives back the config read just before Reset all', isDeepStrictEqual(await saved(), before), JSON.stringify(await saved()));
     await button.click();
+    await page.locator(`${ed} .reset-confirm button:not(.cancel)`).click();
     await page.waitForTimeout(300);
-    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await tabs.filter({ hasText: 'Style' }).click();
     await page.locator(`${ed} .group[data-group="values"] .group-head`).click();
     await page.waitForTimeout(200);
     await page.locator(`${ed} [data-field="value_position"] label.opt`, { hasText: 'Below' }).click();
     await page.waitForTimeout(300);
-    check('a change after Reset all removes Undo', (await saved()).value_position === 'below' && (await button.textContent()).trim() === 'Reset all settings');
+    await tabs.filter({ hasText: 'Data' }).click();
+    check('a change after Reset all keeps Undo, which gives back the config from before Reset all', (await saved()).value_position === 'below' && (await button.textContent()).trim() === 'Undo');
+    await button.click();
+    await page.waitForTimeout(300);
+    check('Undo after a later change drops that change', isDeepStrictEqual(await saved(), before), JSON.stringify(await saved()));
     // F12: a config from outside ends Undo; the echo of the saved config keeps it.
     await button.click();
+    await page.locator(`${ed} .reset-confirm button:not(.cancel)`).click();
     await page.waitForTimeout(300);
     const setIt = (c) => page.evaluate(([sel, cfg]) => document.querySelector(sel).setConfig(cfg), [ed, c]);
     const echo = await saved();

@@ -43,7 +43,6 @@ const STRINGS = {
   change_order: 'Change order',
   order_done: 'Done',
   reset_all_confirm: "Every setting on this card goes back to its default. The entity list and each entity's data stay.",
-  reset: 'Reset',
   reset_all_done: 'Every setting is back at its default. Undo, on the Data tab, puts back the settings from before and drops changes made since.',
   reset_all_shown: 'all shown',
   reset_standard_list: 'the standard list',

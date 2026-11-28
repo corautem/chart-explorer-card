@@ -1344,9 +1344,11 @@ try {
       counts.every((n) => n === 0) && (await page.locator(`${ed} .panel + .reset-all`).count()) === 1 && (await page.locator(`${ed} .search-row .reset-all`).count()) === 0, counts.join());
     // F32: the first press asks; Cancel and Escape change nothing and give focus back.
     await button.click();
-    check('a first press shows the confirmation, with focus in it', (await page.locator(`${ed} .reset-confirm[role="alertdialog"]`).count()) === 1 && (await active()) === 'cancel');
+    check('a first press shows the confirmation, with focus in it', (await page.locator(`${ed} .reset-confirm[role="alertdialog"]`).count()) === 1 && (await active()) === 'cancel' && (await page.locator(`${ed} .reset-confirm button:not(.cancel)`).textContent()).trim() === 'Reset all settings');
     await page.locator(`${ed} .reset-confirm .cancel`).click();
     check('Cancel changes nothing and returns focus to the button', isDeepStrictEqual(await saved(), before) && (await active()) === 'reset-all');
+    await button.click();
+    await page.keyboard.press('Escape');
     await button.click();
     await page.keyboard.press('Escape');
     check('Escape cancels the same way', (await page.locator(`${ed} .reset-confirm`).count()) === 0 && isDeepStrictEqual(await saved(), before) && (await active()) === 'reset-all');

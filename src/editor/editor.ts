@@ -523,7 +523,7 @@ class ChartExplorerCardEditor extends LitElement {
         }}
       >
         <p id="reset-confirm-text">${t('reset_all_confirm')}</p>
-        <button @click=${() => this._resetAllOrUndo()}>${t('reset')}</button>
+        <button @click=${() => this._resetAllOrUndo()}>${t('reset_all')}</button>
         <button class="cancel" @click=${() => this._cancelResetAll()}>${t('cancel')}</button>
       </div>`;
     }
@@ -1501,6 +1501,7 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .help-toggle,
     .reset-all,
+    .reset-confirm button,
     .order-toggle {
       flex: none;
       height: 40px;
@@ -1546,22 +1547,9 @@ class ChartExplorerCardEditor extends LitElement {
       margin: 0;
       font-size: 14px;
     }
-    .reset-confirm button {
-      height: 40px;
-      padding: 0 16px;
-      font: inherit;
-      font-size: 14px;
-      color: var(--primary-text-color);
-      background: none;
-      border: 1px solid var(--divider-color);
-      border-radius: var(--cec-pill);
-      cursor: pointer;
-    }
-    .reset-confirm button:hover {
-      background: var(--cec-hover);
-    }
     .help-toggle:hover,
     .reset-all:hover,
+    .reset-confirm button:hover,
     .order-toggle:hover {
       background: var(--cec-hover);
     }

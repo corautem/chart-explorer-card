@@ -34,7 +34,7 @@ Entities can also be listed as plain IDs: `entities: [sensor.flow_temperature, s
 
 **Live dots.** While the window includes the present, each line that reaches it ends in a dot in the line's colour, with a ring in the card's colour, and the now line carries one too. A window that ended earlier, a faded line, a stacked area, a line with `line_style: none`, an entity with `time_shift` and a value outside a fixed scale have no dot.
 
-**Line focus.** Resting the mouse on a value above the chart, or moving keyboard focus to it, picks out its line: the other lines drop to 20 % opacity, and a track behind the value marks it. Moving away brings them back, On a touch screen a long tap on a value does the same and a second long tap brings the other lines back; `value_tap_action` and `value_hold_action` change what a short and a long tap do. Turn it off with `line_focus: false`.
+**Line focus.** Resting the mouse on a value above the chart, or moving keyboard focus to it, picks out its line: the other lines drop to 20 % opacity, and a track behind the value marks it. Moving away brings them back. On a touch screen a long tap on a value does the same and a second long tap brings the other lines back; `value_tap_action` and `value_hold_action` change what a short and a long tap do. Turn it off with `line_focus: false`.
 
 ## Stacked areas
 

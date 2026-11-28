@@ -591,7 +591,7 @@ export const HELPERS: Record<string, string> = {
   x_axis_grid: 'Lines up the chart at each time label.',
   y_axis_grid: 'Lines across the chart at each value label.',
   y_axis_units: 'Writes the unit, such as °C or W, at the top of each axis.',
-  y_axis_zero: 'Each axis starts at zero instead of fitting the values closely.',
+  y_axis_zero: 'Each axis starts at zero instead of fitting the values closely. Turns off Rescale the axis when a line is faded.',
   lightweight: 'No animations, and live updates redraw the chart at most every 10 seconds. Saves processor time and battery on tablets and phones.',
   animation: 'Smooth transitions when the chart changes. Follows lightweight mode unless you change it here.',
   data_source: 'Automatic: every recorded change for short windows, averages for long ones. Raw history always shows every change and loads more; statistics load less and average each period.',

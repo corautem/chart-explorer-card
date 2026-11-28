@@ -37,6 +37,7 @@ const STRINGS = {
   reset_none: 'none',
   reset_defaults: 'the defaults',
   reset_all: 'Reset all settings',
+  fade_rescale_off: 'Off while Always include zero is on: zero stays on the axis.',
   help_text: 'Help text',
   undo: 'Undo',
   change_order: 'Change order',

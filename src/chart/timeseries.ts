@@ -196,14 +196,16 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
     const paddedZero = paddedBounds(input.yPadding, true);
     input.axes.forEach((axis, i) => {
       const bounds = axis.zero ? paddedZero : padded;
+      // Zero stays on the axis, so a rescale to the bright lines does not apply to it.
+      const fit = input.yAxis.zero || axis.zero ? undefined : extents[i];
       yAxis.push({
         type: 'value',
         position: axis.position,
         show: axis.show,
         // scale: false makes ECharts include zero.
         scale: !(input.yAxis.zero || axis.zero),
-        min: axis.min ?? extents[i]?.min ?? bounds.min,
-        max: axis.max ?? extents[i]?.max ?? bounds.max,
+        min: axis.min ?? fit?.min ?? bounds.min,
+        max: axis.max ?? fit?.max ?? bounds.max,
         splitNumber: 4,
         axisLine: { show: false },
         axisTick: { show: false },

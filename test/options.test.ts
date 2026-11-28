@@ -151,3 +151,24 @@ describe('line focus', () => {
     expect(opacity('a', 'a')).toBe(1);
   });
 });
+
+describe('fade rescale and zero', () => {
+  const faded = { ...line('b'), faded: true, data: { t: [NOW - HOUR, NOW], v: [100, 200] } };
+  const yMin = (extra: Partial<PlotInput>, yZero = false) => {
+    const base = input(NOW, [line('a'), faded]);
+    const option = buildOption({ ...base, fadeRescale: true, ...extra, yAxis: { ...base.yAxis, zero: yZero } });
+    return (option.yAxis as { min: unknown }[])[0].min;
+  };
+  it('fits the lines that are not faded', () => {
+    expect(typeof yMin({})).toBe('number');
+    expect(yMin({})).toBeLessThan(2);
+  });
+  it('keeps zero on the axis when y_axis_zero is on', () => {
+    const min = yMin({}, true);
+    expect(typeof min).toBe('function');
+    expect((min as (e: { min: number; max: number }) => number)({ min: 1, max: 3 })).toBe(0);
+  });
+  it('keeps zero on an axis that includes it by itself', () => {
+    expect(typeof yMin({ axes: [{ position: 'left', show: true, zero: true }] })).toBe('function');
+  });
+});

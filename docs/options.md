@@ -67,7 +67,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `height` | `250` | Chart height in pixels. Timeline strips add their own height under it. |
 | `line_width` | `2` | Width of every line, in pixels. An entity's own `width` replaces it for that entity. |
 | `faded_opacity` | `0.1` | Opacity of a faded line, from 0 to 1. |
-| `fade_rescale` | `false` | `true` rescales the y-axis to the lines that are not faded. |
+| `fade_rescale` | `false` | `true` rescales the y-axis to the lines that are not faded. Has no effect on an axis that includes zero (`y_axis_zero`, or bars). |
 | `tooltip` | `false` | `true` adds a floating box beside the cursor line with the value of each line drawn at that moment. Entities shown only in the values row, and lines with nothing at that moment (a forecast for another day, a measurement after now), are left out. The values row then keeps showing the current values instead of following the cursor. |
 | `lightweight` | `true` | Lightweight mode: no animations, live redraws at most every 10 seconds. `false` allows animations and redraws up to once a second. |
 | `animation` | off in lightweight mode | Turns animations on or off regardless of `lightweight`. Stays off on devices set to reduce motion. |
@@ -79,7 +79,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `y_axis_label_size` | `11` | Value label size in pixels. |
 | `y_axis_grid` | `dashed` | Horizontal grid lines at each value label: `dashed`, `solid` or `none`. The older name `grid_style` still works. |
 | `y_axis_units` | `false` | Writes each scale's unit above it, centred over its numbers. |
-| `y_axis_zero` | `false` | Every axis includes zero. |
+| `y_axis_zero` | `false` | Every axis includes zero. Turns off `fade_rescale`: zero stays on the axis. |
 | `csv_separator` | `,` | One character, or `tab`. |
 | `csv_decimal` | `.` | `.` or `,`. |
 | `csv_fill` | `blank` | `blank` or `previous`. |

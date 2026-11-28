@@ -1354,6 +1354,23 @@ try {
     await context.close();
   }
 
+  // ---- F33: Always include zero turns off the axis rescale ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context } = await open('?editor=1&only=1&live=0&delay=50', { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const state = async () => page.locator(`${ed} [data-key="fade_rescale"]`).evaluate((el) => ({ off: !!el.disabled, help: el.shadowRoot?.textContent ?? '' }));
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    for (const id of ['chart', 'axes']) await page.locator(`${ed} .group[data-group="${id}"] .group-head`).click();
+    await page.waitForTimeout(200);
+    const free = await page.locator(`${ed} [data-key="fade_rescale"]`).first().evaluate((el) => el.disabled);
+    await page.locator(`${ed} [data-key="y_axis_zero"]`).first().evaluate((el) => el.dispatchEvent(new CustomEvent('value-changed', { detail: { value: { y_axis_zero: true } }, bubbles: true, composed: true })));
+    await page.waitForTimeout(300);
+    const on = await state();
+    check('Always include zero disables Rescale the axis and says why', !free && on.off && on.help.includes('Off while Always include zero is on'), `${free} ${on.off}`);
+    await context.close();
+  }
+
   // ---- F20: the Help text button ----
   {
     const ed = 'chart-explorer-card-editor';

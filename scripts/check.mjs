@@ -552,6 +552,33 @@ try {
     const still = await lines(off.page);
     check('line focus: with line_focus false a hover dims nothing', still.every((o) => o === 1), String(still));
     await off.context.close();
+    // F34: with line_focus as the tap action, a click or Enter keeps the line the mouse or the keyboard picked out.
+    const pin = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ value_tap_action: 'line_focus' }))}`);
+    await pin.page.waitForTimeout(1000);
+    const first = pin.page.locator(`${card()} .item .value`).first();
+    await first.hover();
+    await first.click();
+    await pin.page.mouse.move(5, 5);
+    await pin.page.waitForTimeout(200);
+    const kept = await lines(pin.page);
+    check('line focus: a click on a hovered value keeps its line after the mouse leaves', kept[0] === 1 && kept.slice(1).every((o) => o === 0.2), String(kept));
+    await first.hover();
+    await pin.page.mouse.move(5, 5);
+    await pin.page.waitForTimeout(200);
+    check('line focus: hovering the pinned value again does not unpin it', (await lines(pin.page))[1] === 0.2);
+    await first.click();
+    await pin.page.mouse.move(5, 5);
+    await pin.page.waitForTimeout(200);
+    check('line focus: a second click clears the pinned line', (await lines(pin.page)).every((o) => o === 1));
+    await first.focus();
+    await pin.page.keyboard.press('Tab');
+    await pin.page.keyboard.press('Shift+Tab');
+    await pin.page.keyboard.press('Enter');
+    await pin.page.locator(`${card()} .item .name`).first().focus();
+    await pin.page.waitForTimeout(200);
+    const keyed = await lines(pin.page);
+    check('line focus: Enter on a keyboard-focused value keeps its line when focus moves to its name', keyed[0] === 1 && keyed.slice(1).every((o) => o === 0.2), String(keyed));
+    await pin.context.close();
   }
   {
     // After a good first load, later loads fail: dragging must not start a request loop.

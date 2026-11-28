@@ -1275,7 +1275,7 @@ export class ChartExplorerCard extends LitElement {
 
   private _valueAction(row: EntityConfig, action: ValueAction): void {
     if (action === 'more_info') this._moreInfo(row);
-    else if (action === 'line_focus' && this._focusable(row)) this._setFocus(this._focus === row.key ? undefined : row.key, true);
+    else if (action === 'line_focus' && this._focusable(row)) this._setFocus(this._pinned && this._focus === row.key ? undefined : row.key, true);
   }
 
   private _holdCancel(): void {
@@ -1296,7 +1296,8 @@ export class ChartExplorerCard extends LitElement {
   }
 
   private _setFocus(key: string | undefined, pin = false): void {
-    this._pinned = pin && key !== undefined;
+    // A hover or focus on the pinned line keeps the pin; any other line drops it.
+    this._pinned = pin ? key !== undefined : this._pinned && key === this._focus;
     if (key === this._focus) return;
     this._focus = key;
     this.requestUpdate();
@@ -2439,8 +2440,8 @@ export class ChartExplorerCard extends LitElement {
     const title = reading.title ?? t('more_info');
     const theme = (this._theme ??= readTheme(this, this._dark));
     const valueColor = readableColor(view.color, theme.text, theme.background);
-    // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap.
-    // With line_focus off, no listeners at all.
+    // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap; a long tap does too.
+    // With line_focus off, the hover and focus listeners are left off; the hold's stay.
     const focusable = this._focusable(row);
     const holdable = this._config?.valueHoldAction !== 'none';
     const on = <E extends Event>(handler: (e: E) => void) => (focusable ? handler : nothing);
@@ -2468,6 +2469,7 @@ export class ChartExplorerCard extends LitElement {
           }}
           @pointerup=${() => this._holdCancel()}
           @pointercancel=${() => this._holdCancel()}
+          @keydown=${() => (this._held = false)}
           @contextmenu=${(e: Event) => (this._held || this._holdTimer !== undefined) && e.preventDefault()}
           @click=${() => {
             if (this._held) this._held = false;

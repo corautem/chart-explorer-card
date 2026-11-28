@@ -458,6 +458,7 @@ class ChartExplorerCardEditor extends LitElement {
           }}
           @keydown=${(event: KeyboardEvent) => {
             if (event.key !== 'Escape' || !this._query) return;
+            event.preventDefault();
             event.stopPropagation();
             this._query = '';
             this.requestUpdate();
@@ -518,6 +519,7 @@ class ChartExplorerCardEditor extends LitElement {
         aria-labelledby="reset-confirm-text"
         @keydown=${(event: KeyboardEvent) => {
           if (event.key !== 'Escape') return;
+          event.preventDefault(); // else Home Assistant's dialog takes the Escape as its own
           event.stopPropagation();
           this._cancelResetAll();
         }}

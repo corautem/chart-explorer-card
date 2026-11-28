@@ -1349,6 +1349,19 @@ try {
     check('Cancel changes nothing and returns focus to the button', isDeepStrictEqual(await saved(), before) && (await active()) === 'reset-all');
     await button.click();
     await page.keyboard.press('Escape');
+    // F36: Home Assistant's dialog must not see these Escapes as its own.
+    const escapePrevented = (selector) => page.locator(selector).evaluate((el) => {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true, composed: true });
+      el.dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    const search = page.locator(`${ed} .search input`);
+    await button.click();
+    const boxPrevented = await escapePrevented(`${ed} .reset-confirm .cancel`);
+    await search.fill('colour');
+    const searchPrevented = await escapePrevented(`${ed} .search input`);
+    check('Escape in the confirmation and in the search box is cancelled, so no dialog around the editor closes', boxPrevented && searchPrevented, `${boxPrevented} ${searchPrevented}`);
+    await search.fill('');
     await button.click();
     await page.keyboard.press('Escape');
     check('Escape cancels the same way', (await page.locator(`${ed} .reset-confirm`).count()) === 0 && isDeepStrictEqual(await saved(), before) && (await active()) === 'reset-all');

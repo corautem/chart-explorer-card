@@ -579,7 +579,7 @@ export const HELPERS: Record<string, string> = {
   values_gap: 'Between one entity and the next.',
   line_focus: 'Resting the mouse or keyboard focus on a value picks out its line.',
   value_tap_action: 'A click, a short tap or Enter on a value.',
-  value_hold_action: 'Holding a finger on a value. Unless this is Nothing, the phone shows no menu or text selection there; pie, donut and heatmap charts leave the phone alone.',
+  value_hold_action: 'Holding a finger on a value. Unless this is Nothing, the phone shows no menu or text selection there, except where Pick out the line has no line to pick out: with line focus off, and on pie, donut and heatmap charts.',
   show_names: 'Tapping a name on the card fades its entity, so without names an entity cannot be faded by tapping; hovering a value still shows whose it is.',
   show_name: 'Turned off, only the value or state shows. Tapping the name is what fades the entity, so it cannot be faded by tapping without it.',
   y_padding_top: 'A share of the value range left empty at the top. 0 puts the highest value on the top edge.',

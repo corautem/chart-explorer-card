@@ -36,7 +36,6 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   show_download: true,
   corner_radius: 20,
   toolbar_background: true,
-  selection_outline: true,
   drag_action: 'pan',
   values_placement: 'above',
   value_position: 'above',
@@ -102,8 +101,6 @@ const ORDER = [
   'corner_radius',
   'toolbar_background',
   'toolbar_color',
-  'selection_outline',
-  'selection_color',
   'drag_action',
   'height',
   'values_placement',
@@ -323,7 +320,7 @@ export function pickedColor(rgb: number[], original: string | undefined, automat
 }
 
 /** Card colours with no default: the picker shows the colour in use until one is picked. */
-export const CARD_COLORS = ['toolbar_color', 'selection_color'];
+export const CARD_COLORS = ['toolbar_color'];
 
 /** What a card colour picker writes: nothing for the colour in use, the colour as written while the picker still shows it. */
 export function cardColor(rgb: number[], before: unknown, shown: string): unknown {
@@ -489,8 +486,6 @@ export const LABELS: Record<string, string> = {
   corner_radius: 'Corner radius',
   toolbar_background: 'Toolbar background',
   toolbar_color: 'Background colour',
-  selection_outline: 'Outline the chosen button',
-  selection_color: 'Outline colour',
   drag_action: 'Dragging the chart',
   values_align: 'Row alignment',
   values_gap: 'Space between values',
@@ -573,8 +568,6 @@ export const HELPERS: Record<string, string> = {
   corner_radius: 'How round the toolbar, its buttons and the menu entries are; 0 gives square corners.',
   toolbar_background: 'The faint capsule behind the toolbar buttons.',
   toolbar_color: "The capsule's colour. Until one is picked, the theme's is used and the picker shows the card background.",
-  selection_outline: 'The ring around the chosen toolbar button and menu entry.',
-  selection_color: "The ring's colour. Until one is picked, it is the theme's primary colour.",
   drag_action: 'Either way, pinch or Ctrl + mouse wheel zooms and Shift + drag selects a part. Double-click or double-tap goes back to the window picked in the toolbar.',
   values_gap: 'Between one entity and the next.',
   line_focus: 'Resting the mouse or keyboard focus on a value picks out its line.',
@@ -753,8 +746,6 @@ const SHAPE_SCHEMA: unknown[] = [
   { name: 'corner_radius', selector: number(0, 20, 1, 'px', 'slider') },
   { name: 'toolbar_background', selector: { boolean: {} } },
   { name: 'toolbar_color', selector: { color_rgb: {} } },
-  { name: 'selection_outline', selector: { boolean: {} } },
-  { name: 'selection_color', selector: { color_rgb: {} } },
 ];
 
 const GRID_OPTIONS: Option[] = [
@@ -1376,8 +1367,8 @@ export const GROUPS: Group[] = [
     fold: true,
     schema: () => SHAPE_SCHEMA,
     summary: (f) =>
-      `${f.corner_radius} px corners · ${f.toolbar_background ? 'background' : 'no background'} · ${f.selection_outline ? 'outline' : 'no outline'}` +
-      (CARD_COLORS.some((key) => !isBlank(f[key])) ? ' · own colours' : ''),
+      `${f.corner_radius} px corners · ${f.toolbar_background ? 'background' : 'no background'}` +
+      (CARD_COLORS.some((key) => !isBlank(f[key])) ? ' · own colour' : ''),
   },
 
   { tab: 'data', id: 'statistic', title: 'Long windows', schema: () => STATISTIC_SCHEMA },

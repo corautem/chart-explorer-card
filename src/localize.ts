@@ -49,7 +49,6 @@ const STRINGS = {
   reset_automatic: 'automatic',
   reset_automatic_colours: 'automatic colours',
   reset_card_background: 'the card background',
-  reset_primary_colour: "the theme's primary colour",
   reset_entity_name: "the entity's name",
   reset_entity_colour: 'the automatic colour',
   reset_entity_unit: "the entity's unit",

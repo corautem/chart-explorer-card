@@ -370,16 +370,15 @@ class ChartExplorerCardEditor extends LitElement {
     this._commit();
   };
 
-  /** The colours the card uses where no colour is set: the theme's primary colour for the ring, the card background for the capsule. */
+  /** The colour the card uses where none is set: the card background for the capsule. */
   private _shownColors(): Record<string, string> {
     const theme = readTheme(this, this._dark);
-    return { toolbar_color: theme.background, selection_color: theme.primary };
+    return { toolbar_color: theme.background };
   }
 
   /** What a card setting goes back to, as its field shows it. */
   private _defaultText(field: Field): string {
     if (field.name === 'toolbar_color') return t('reset_card_background');
-    if (field.name === 'selection_color') return t('reset_primary_colour');
     return defaultText(field, field.name === 'animation' ? !this._form.lightweight : BASE_FORM[field.name]);
   }
 
@@ -549,14 +548,14 @@ class ChartExplorerCardEditor extends LitElement {
     return this._group(group.id, group.title, () => this._groupContent(group), group.summary?.(this._form), this._changed(keys).length, reset);
   }
 
-  /** The form with the two colour pickers' values as RGB, the colour in use when none is set. */
+  /** The form with the colour picker's value as RGB, the colour in use when none is set. */
   private _colourData(): FormData {
     const shown = this._shownColors();
     const rgb = (key: string) => {
       const value = this._form[key];
       return Array.isArray(value) ? value : toRgb(typeof value === 'string' ? value : shown[key]) ?? toRgb(shown[key]);
     };
-    return { ...this._form, toolbar_color: rgb('toolbar_color'), selection_color: rgb('selection_color') };
+    return { ...this._form, toolbar_color: rgb('toolbar_color') };
   }
 
   private _groupContent(group: Group) {
@@ -1465,7 +1464,6 @@ class ChartExplorerCardEditor extends LitElement {
     :host {
       display: block;
       --cec-tint: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
-      --cec-ring: inset 0 0 0 1px rgba(var(--rgb-primary-color, 3, 169, 244), 0.6);
       --cec-hover: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.07);
       --cec-track: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.05);
       --cec-pill: var(--ha-border-radius-pill, 9999px);
@@ -1614,7 +1612,6 @@ class ChartExplorerCardEditor extends LitElement {
     .tabs [role='tab'][aria-selected='true'] {
       color: var(--primary-text-color);
       background: var(--cec-tint);
-      box-shadow: var(--cec-ring);
     }
     .tabs svg {
       width: 18px;
@@ -2128,7 +2125,6 @@ class ChartExplorerCardEditor extends LitElement {
     .toggle.on {
       border-color: transparent;
       background: var(--cec-tint);
-      box-shadow: var(--cec-ring);
     }
     /* Lengths you added: an amber shade, so they stand apart from the standard ones. */
     .toggle.custom {
@@ -2136,7 +2132,6 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .toggle.custom.on {
       border-color: transparent;
-      box-shadow: none;
       background: rgba(var(--rgb-warning-color, 255, 166, 0), 0.22);
     }
     .toggle-main {

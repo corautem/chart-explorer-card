@@ -317,7 +317,7 @@ try {
     await context.close();
   }
   {
-    // Windows contrast themes: the dot on Now stays visible, and a focused chosen button looks unlike a chosen one.
+    // Windows contrast themes: the dot on Now stays visible.
     const { page, context } = await open('?only=1&live=0', undefined, { forcedColors: 'active' });
     await page.waitForTimeout(800);
     const dot = await page.locator(`${card()} .now`).evaluate((el) => {
@@ -327,18 +327,6 @@ try {
     // The colour without its alpha: a forced dot is Canvas-coloured, the same as the bar under it.
     const rgb = (value) => value.match(/[\d.]+/g).slice(0, 3).join(',');
     check('forced colours: the live dot on Now has a colour of its own', dot.live && rgb(dot.dot) !== rgb(dot.bar) && dot.dot !== 'rgba(0, 0, 0, 0)', JSON.stringify(dot));
-    const chosen = page.locator(`${card()} .toolbar button.active`).first();
-    const ring = () => chosen.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor} ${style.outlineOffset}`;
-    });
-    const resting = await ring();
-    await chosen.focus();
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Tab');
-    const focused = await ring();
-    const inner = await chosen.evaluate((el) => getComputedStyle(el, '::after').borderTopStyle);
-    check('forced colours: the focused chosen button keeps its chosen outline and adds an inner focus ring', focused === resting && inner === 'solid', `${resting} | ${focused} | ${inner}`);
     await context.close();
   }
   {
@@ -376,7 +364,7 @@ try {
     check('corner_radius: the two-line date button on a narrow card is 0px at 0', narrow === '0px', narrow);
   }
   {
-    // toolbar_color, toolbar_background, selection_outline and selection_color, each through set=.
+    // toolbar_color and toolbar_background, each through set=.
     const read = async (settings, theme, fn, accent) => {
       const { page, context } = await open(`?only=1&live=0${theme ? '&theme=dark' : ''}&set=${encodeURIComponent(JSON.stringify(settings))}`);
       await page.waitForTimeout(800);
@@ -398,11 +386,12 @@ try {
       onDark.every((c) => c > 180) && onLight.every((c) => c < 80), `${onDark} | ${onLight}`);
     const off = await read({ toolbar_background: false, toolbar_color: '#202020' }, false, (el) => getComputedStyle(el).backgroundColor);
     check('toolbar_background: false leaves the capsule transparent, with a toolbar_color set too', off === 'rgba(0, 0, 0, 0)', off);
-    const ring = (el) => getComputedStyle(el.querySelector('button.active')).boxShadow;
-    const noRing = await read({ selection_outline: false }, false, ring);
-    check('selection_outline: false leaves the chosen button without a ring', noRing === 'none', noRing);
-    const red = await read({ selection_color: '#ff0000' }, false, ring);
-    check('selection_color colours the ring', red.includes('rgba(255, 0, 0, 0.6)'), red);
+    // The chosen Presets button looks like ‹ and Now: no tint, no ring.
+    const looks = await read({}, false, (el) => ['.with-icon.active', '.icon-button', '.now'].map((sel) => {
+      const s = getComputedStyle(el.querySelector(sel));
+      return `${s.backgroundColor} | ${s.boxShadow}`;
+    }));
+    check('the chosen Presets button has the background and box-shadow of ‹ and Now', looks[0] === looks[1] && looks[0] === looks[2], looks.join(' / '));
     // A var() or a misspelt colour: the canvas reads both as black, so the card asks the browser instead.
     const bgAndLabel = (el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el.querySelector('.label')).color];
     const fromVar = await read({ toolbar_color: 'var(--accent-color)' }, false, bgAndLabel, true);
@@ -413,38 +402,39 @@ try {
     const plain = await read({}, false, bgAndLabel);
     const typo = await read({ toolbar_color: 'oragne' }, false, bgAndLabel);
     check('toolbar_color: a misspelt colour leaves the default capsule', typo.join() === plain.join(), typo.join(' | '));
-    const ringVar = await read({ selection_color: 'var(--accent-color)' }, false, ring, true);
-    check('selection_color: var() colours the ring', ringVar.includes('rgba(255, 152, 0, 0.6)'), ringVar);
   }
   {
-    // The Presets menu follows selection_color and selection_outline; the custom range popover keeps the theme's.
-    const menuStyle = async (settings, open_) => {
-      const { page, context } = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify(settings))}`);
-      await page.waitForTimeout(800);
-      await page.locator(`${card()} ${open_ === 'custom' ? '.label' : '.with-icon'}`).click();
-      await page.waitForTimeout(300);
-      const read = (sel) => page.locator(`${card()} ${sel}`).first().evaluate((el) => { const s = getComputedStyle(el); return s.backgroundColor + ' | ' + s.boxShadow; });
-      const out = open_ === 'custom'
-        ? { apply: await read('.popover .actions button') }
-        : { chip: await read('.menu .chips button.active') };
-      if (open_ !== 'custom') {
-        // Choose a preset row, so that the list has a chosen row.
-        await page.locator(`${card()} .menu-list button`).first().click();
-        await page.waitForTimeout(500);
-        await page.locator(`${card()} .with-icon`).click();
-        await page.waitForTimeout(300);
-        out.row = await read('.menu-list button.active');
-      }
-      await context.close();
-      return out;
-    };
-    const red = await menuStyle({ selection_color: '#ff0000' });
-    check('selection_color tints the chosen chip and row in the Presets menu and rings the chip',
-      red.chip.includes('rgba(255, 0, 0, 0.2)') && red.chip.includes('rgba(255, 0, 0, 0.6)') && red.row.includes('rgba(255, 0, 0, 0.2)'), JSON.stringify(red));
-    const bare = await menuStyle({ selection_color: '#ff0000', selection_outline: false });
-    check('selection_outline: false leaves the chosen chip in the Presets menu without a ring', bare.chip.endsWith('| none') && bare.chip.includes('rgba(255, 0, 0, 0.2)'), JSON.stringify(bare));
-    const popover = await menuStyle({ selection_color: '#ff0000' }, 'custom');
-    check('selection_color leaves the custom range popover on the theme colours', !popover.apply.includes('255, 0, 0'), JSON.stringify(popover));
+    // The chosen chip, row and Apply keep a tint and no ring; the chip keeps every chip's hairline, and the chip and row their tick.
+    const { page, context } = await open('?only=1&live=0');
+    await page.waitForTimeout(800);
+    const look = (sel) => page.locator(`${card()} ${sel}`).evaluateAll((els) => els.map((el) => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, shadow: s.boxShadow, tick: Boolean(el.querySelector('svg')) };
+    }));
+    await page.mouse.move(0, 0);
+    await page.locator(`${card()} .with-icon`).click();
+    await page.waitForTimeout(300);
+    const [chip] = await look('.menu .chips button.active');
+    const [plainChip] = await look('.menu .chips button:not(.active)');
+    check('the chosen chip in the Presets menu has its own background, the hairline of every chip and its tick',
+      chip && plainChip && chip.bg !== plainChip.bg && chip.shadow === plainChip.shadow && chip.tick, JSON.stringify({ chip, plainChip }));
+    // Choose a preset row, so that the list has a chosen row.
+    await page.locator(`${card()} .menu-list button`).first().click();
+    await page.waitForTimeout(500);
+    await page.locator(`${card()} .with-icon`).click();
+    await page.waitForTimeout(300);
+    await page.mouse.move(0, 0);
+    const [row] = await look('.menu-list button.active');
+    const [plainRow] = await look('.menu-list button:not(.active)');
+    check('the chosen row in the Presets menu has its own background, no box-shadow and its tick',
+      row && plainRow && row.bg !== plainRow.bg && row.shadow === 'none' && row.tick, JSON.stringify({ row, plainRow }));
+    await page.locator(`${card()} .label`).click();
+    await page.waitForTimeout(300);
+    await page.mouse.move(0, 0);
+    const [cancel, apply] = await look('.popover .actions button');
+    check('Apply in the custom range popover has a background other than Cancel\'s and no box-shadow',
+      cancel && apply && apply.bg !== cancel.bg && apply.shadow === 'none', JSON.stringify({ cancel, apply }));
+    await context.close();
   }
   {
     // Line focus, in lightweight mode (the default): one opacity patch, no full draw.
@@ -1007,6 +997,16 @@ try {
     await page.locator(`${toolbarList} .toggle-main`, { hasText: 'Past 6 hours' }).click();
     await page.waitForTimeout(250);
     check('tapping a standard button hides it', !(await saved()).quick_ranges.includes('6h'));
+    // F41: the chosen tab and a chosen chip keep their tint and lose the ring; the chip keeps its tick.
+    await page.mouse.move(0, 0);
+    const edLook = (sel) => page.locator(sel).first().evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { bg: s.backgroundColor, shadow: s.boxShadow, tick: Boolean(el.querySelector('svg')) };
+    });
+    const tabs = [await edLook(`${ed} [role="tab"][aria-selected="true"]`), await edLook(`${ed} [role="tab"][aria-selected="false"]`)];
+    const chips = [await edLook(`${toolbarList} .toggle.on:not(.custom)`), await edLook(`${toolbarList} .toggle:not(.on)`)];
+    check('editor: the chosen tab and a chosen range chip have their own background, no box-shadow, and the chip its tick',
+      tabs[0].bg !== tabs[1].bg && tabs[0].shadow === 'none' && chips[0].bg !== chips[1].bg && chips[0].shadow === 'none' && chips[0].tick, JSON.stringify({ tabs, chips }));
     await page.locator(`${toolbarList} .amount`).fill('45');
     await page.locator(`${toolbarList} .unit`).selectOption('m');
     await page.locator(`${toolbarList} .add-length`).click();

@@ -3,7 +3,7 @@ import { css } from 'lit';
 export const cardStyles = css`
   :host {
     display: block;
-    /* One recipe for every picked part: a primary tint with a hairline ring, text in the text colour. */
+    /* A chosen chip or row in the Presets menu, and Apply: a primary tint, text in the text colour. */
     --cec-track: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.05);
     --cec-hover: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.07);
     --cec-tint: rgba(var(--rgb-primary-color, 3, 169, 244), 0.2);
@@ -90,16 +90,12 @@ export const cardStyles = css`
     outline-offset: -2px;
   }
   /* Text stays in the text colour: the default primary is 2.6:1 on white. */
-  button.active {
+  .menu button.active,
+  .popover button.active {
     background: var(--cec-tint);
-    box-shadow: inset 0 0 0 1px var(--cec-ring);
   }
   .toolbar.no-track {
     background: none;
-  }
-  .toolbar.no-ring button.active,
-  .menu.no-ring .chips button.active {
-    box-shadow: none;
   }
   button:disabled {
     opacity: 0.4;
@@ -282,10 +278,6 @@ export const cardStyles = css`
     padding: 0 10px;
     font-size: 14px;
   }
-  /* In a list the picked row shows its tint and a tick, without the ring. */
-  .menu-list button.active {
-    box-shadow: none;
-  }
   .menu-list svg {
     margin-inline-start: auto;
     width: 18px;
@@ -311,10 +303,7 @@ export const cardStyles = css`
     border-radius: var(--cec-radius);
     box-shadow: inset 0 0 0 1px var(--divider-color);
   }
-  .menu .chips button.active {
-    box-shadow: inset 0 0 0 1px var(--cec-ring);
-  }
-  /* The tick carries the state; the tint and ring alone are under 3:1 in light themes. */
+  /* The tick carries the state; the tint alone is under 3:1 in light themes. */
   .menu .chips button {
     gap: 4px;
   }
@@ -747,29 +736,13 @@ export const cardStyles = css`
     background: var(--cec-track);
     box-shadow: inset 0 0 0 1px var(--divider-color);
   }
-  /* Windows high contrast and other forced colours: states keep a visible edge. */
+  /* Windows high contrast and other forced colours: the panels keep an edge, and the dot on Now a ring. */
   @media (forced-colors: active) {
     .toolbar,
     .menu,
     .popover,
     .tooltip {
       border: 1px solid CanvasText;
-    }
-    button.active {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
-    }
-    /* The chosen button keeps its Highlight outline; the focus ring is an inner border in another colour. */
-    button.active:focus-visible {
-      position: relative;
-    }
-    button.active:focus-visible::after {
-      content: '';
-      position: absolute;
-      inset: 3px;
-      border: 2px solid CanvasText;
-      border-radius: inherit;
-      pointer-events: none;
     }
     /* Backgrounds and shadows are forced away: the dot on Now becomes a ring, filled while live. */
     .now::before {

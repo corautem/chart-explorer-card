@@ -304,7 +304,7 @@ describe('editor groups', () => {
 });
 
 describe('editor card colours and shape', () => {
-  const NEW_KEYS = ['corner_radius', 'line_focus', 'toolbar_background', 'toolbar_color', 'selection_outline', 'selection_color', 'value_tap_action', 'value_hold_action'];
+  const NEW_KEYS = ['corner_radius', 'line_focus', 'toolbar_background', 'toolbar_color', 'value_tap_action', 'value_hold_action'];
   const plain: CardConfigInput = { type: 'custom:chart-explorer-card', entities: ['sensor.demo_power'] };
 
   it('adds none of the new settings to a config that has none', () => {
@@ -319,12 +319,11 @@ describe('editor card colours and shape', () => {
     const form = { ...toForm(plain), toolbar_color: '#112233', corner_radius: 8, line_focus: false };
     const out = fromForm(form, plain, plain.entities as string[]) as Record<string, unknown>;
     expect(out).toMatchObject({ toolbar_color: '#112233', corner_radius: 8, line_focus: false });
-    expect(out).not.toHaveProperty('selection_color');
   });
 
   it('keeps colours written as RGB in YAML', () => {
-    const rgb: CardConfigInput = { ...plain, selection_color: [10, 20, 30] };
-    expect(fromForm(toForm(rgb), rgb, plain.entities as string[])).toMatchObject({ selection_color: [10, 20, 30] });
+    const rgb: CardConfigInput = { ...plain, toolbar_color: [10, 20, 30] };
+    expect(fromForm(toForm(rgb), rgb, plain.entities as string[])).toMatchObject({ toolbar_color: [10, 20, 30] });
     expect(schemas.cardColor([10, 20, 30], [10, 20, 30], '#03a9f4')).toEqual([10, 20, 30]);
   });
 });
@@ -351,7 +350,6 @@ describe('editor resets', () => {
       presets: ['today', '+3h'],
       unused_presets: ['+5h'],
       toolbar_color: '#123456',
-      selection_color: '#654321',
       faded_opacity: 0.5,
       animation: false,
     }) as CardConfigInput;

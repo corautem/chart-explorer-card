@@ -2260,13 +2260,7 @@ export class ChartExplorerCard extends LitElement {
     return getComputedStyle(this).getPropertyValue('--cec-probe').trim() || undefined;
   }
 
-  /** selection_color as the chosen button's tint and ring; on the toolbar and the Presets menu, not the drag selection or the custom range popover. */
-  private _selectionStyle(config: CardConfig): string[] {
-    const color = this._resolveColor(config.selectionColor);
-    return color ? [`--cec-tint:${withAlpha(color, 0.2)}`, `--cec-ring:${withAlpha(color, 0.6)}`] : [];
-  }
-
-  /** toolbar_color on the toolbar alone, with selection_color. */
+  /** toolbar_color on the toolbar alone. */
   private _toolbarStyle(config: CardConfig): string {
     const parts: string[] = [];
     const toolbarColor = this._resolveColor(config.toolbarColor);
@@ -2275,7 +2269,7 @@ export class ChartExplorerCard extends LitElement {
       const ink = inkOn(toolbarColor, theme.text, theme.background);
       parts.push(`background:${toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
     }
-    return [...parts, ...this._selectionStyle(config)].join(';');
+    return parts.join(';');
   }
 
   private _renderToolbar(config: CardConfig) {
@@ -2295,7 +2289,7 @@ export class ChartExplorerCard extends LitElement {
     const activePreset = spec ? presetOf(spec) : undefined;
     const itemName = level >= 2 ? buttonLabel : menuLabel;
     const menuText = activeMenuItem ? itemName(activeMenuItem) : activePreset ? presetName(activePreset) : t('presets');
-    const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level >= 3 ? ' shrink' : ''}${config.toolbarBackground ? '' : ' no-track'}${config.selectionOutline ? '' : ' no-ring'}`;
+    const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level >= 3 ? ' shrink' : ''}${config.toolbarBackground ? '' : ' no-track'}`;
     return html`
       <div class="toolbar-wrap">
         <div class=${classes} style=${this._toolbarStyle(config)}>
@@ -2367,9 +2361,8 @@ export class ChartExplorerCard extends LitElement {
   }
 
   private _renderPresetMenu(config: CardConfig) {
-    // _fitMenu sets max-height on this element after each update, so a changed style string is rewritten in the same update.
     return html`
-      <div class="menu${config.selectionOutline ? '' : ' no-ring'}" role="menu" style=${this._selectionStyle(config).join(';')}>
+      <div class="menu" role="menu">
         ${config.toolbar.quickRanges && config.quickRanges.length
           ? html`<div class="menu-top">
               <div class="section">${t('quick_ranges')}</div>

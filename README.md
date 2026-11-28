@@ -15,7 +15,7 @@ A Home Assistant dashboard card for exploring history: lines, stacked areas, bar
 - **Drag to move, pinch to zoom:** the card loads finer data as you zoom in; a double-tap goes back.
 - **Values that follow the cursor:** each entity's value sits above the chart in its colour; rest the mouse on a value, or give it a long tap on a phone, to pick out its line, or tap a name to fade that entity.
 - **Export:** a CSV of exactly what is shown, or a PNG with the title and legend.
-- **Visual editor** for every setting, with a reset button on each one and a choice of corner radius and toolbar colours, and **light by default:** only the chart parts in use are bundled, animations are off, and nothing redraws while the card is off-screen.
+- **Visual editor** for every setting, with a reset button on each one and a choice of corner radius and toolbar colour, and **light by default:** only the chart parts in use are bundled, animations are off, and nothing redraws while the card is off-screen.
 
 It brings a time-range toolbar, zooming and export into a dashboard card, so history can be browsed without leaving the dashboard. Charts are drawn with [Apache ECharts](https://echarts.apache.org/) 6. Version 0.6.2 is the first public release.
 

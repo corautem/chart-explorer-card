@@ -163,9 +163,6 @@ export interface CardConfigInput {
   toolbar_background?: boolean;
   /** The capsule's colour: CSS text, or [r, g, b] from the colour picker. */
   toolbar_color?: string | number[];
-  /** The ring around the chosen toolbar button. */
-  selection_outline?: boolean;
-  selection_color?: string | number[];
   value_size?: number;
   name_size?: number;
   x_axis_show?: boolean;
@@ -299,8 +296,6 @@ export interface CardConfig {
   valueHoldAction: ValueAction;
   toolbarBackground: boolean;
   toolbarColor?: string;
-  selectionOutline: boolean;
-  selectionColor?: string;
   valueSize: number;
   nameSize: number;
   xAxis: { show: boolean; labelSize: number; grid: GridStyle };
@@ -402,8 +397,6 @@ export function normalizeConfig(input: unknown): CardConfig {
     valueHoldAction: oneOf(c.value_hold_action, 'value_hold_action', VALUE_ACTIONS, 'line_focus'),
     toolbarBackground: bool(c.toolbar_background, 'toolbar_background', true),
     toolbarColor: cssColor(c.toolbar_color),
-    selectionOutline: bool(c.selection_outline, 'selection_outline', true),
-    selectionColor: cssColor(c.selection_color),
     valueSize: clamp(positiveNumber(c.value_size, 'value_size', 22), 10, 64),
     nameSize: clamp(positiveNumber(c.name_size, 'name_size', 12), 8, 40),
     xAxis: {

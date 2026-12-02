@@ -14,10 +14,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       # Unit tests in four time zones. The browser checks (npm run check) need Chromium and run locally.
@@ -30,7 +30,8 @@ jobs:
     if: always() && needs.test.result == 'success' && needs.release.result != 'failure'
     runs-on: ubuntu-latest
     steps:
-      - uses: hacs/action@main
+      # main as of 2 December 2026 (commit of 8 June 2026); pinned so a change upstream can't alter the check unseen.
+      - uses: hacs/action@1ebf01c408f29afcb6406bd431bc98fd8cbb15aa # main
         with:
           category: plugin
 
@@ -42,10 +43,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npm run build

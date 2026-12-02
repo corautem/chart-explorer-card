@@ -3,8 +3,9 @@ import type { DataSettings, EntityConfig } from '../src/config';
 import { normalizeConfig } from '../src/config';
 import type { HomeAssistant } from '../src/ha-types';
 import { parseHistory } from '../src/data/history';
-import { MetaCache, canReuse, loadWindow, rawFrom, seriesFor } from '../src/data/loader';
+import { MetaCache, canReuse, loadWindow, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
 import { chooseResolution } from '../src/data/resolution';
+import type { EntityData, LoadedData, Series } from '../src/data/types';
 import { appendPoint, decimate, holdValues, trimBefore, valueAt } from '../src/data/series';
 
 const HOUR = 3_600_000;
@@ -296,5 +297,57 @@ describe('loading a window', () => {
     const data = { window: { start: NOW - DAY, end: NOW }, resolution: 'raw' as const, loadedAt: NOW, entities: new Map() };
     expect(canReuse(data, { start: NOW - 6 * HOUR, end: NOW - 2 * HOUR }, NOW, settings)).toBe(true);
     expect(canReuse(data, { start: NOW - 2 * DAY, end: NOW }, NOW, settings)).toBe(false);
+  });
+});
+
+describe('background refresh', () => {
+  const H = 3_600_000;
+  const t0 = Date.UTC(2026, 0, 10, 0);
+  const buckets = (starts: number[], values: number[]) => ({
+    t: starts,
+    end: starts.map((t) => t + H),
+    mean: values,
+    min: values,
+    max: values,
+    change: values.map(() => NaN),
+  });
+  const data = (window: { start: number; end: number }, starts: number[], values: number[], raw: Series): LoadedData => ({
+    window,
+    resolution: 'hour',
+    loadedAt: window.start,
+    entities: new Map([
+      ['sensor.line', { entityId: 'sensor.line', raw, stats: { t: [t0], mean: [1], min: [1], max: [1], state: [NaN] }, meanType: true }],
+    ]),
+    buckets: { period: 'hour', entities: new Map([['sensor.heat', { buckets: buckets(starts, values), meanType: true }]]) },
+  });
+
+  it('starts at the period before the newest one', () => {
+    const old = data({ start: t0, end: t0 + 5 * H }, [t0, t0 + H, t0 + 2 * H, t0 + 3 * H], [1, 2, 3, 4], { t: [t0 + 3 * H], v: [5] });
+    expect(refreshFrom(old)).toBe(t0 + 2 * H);
+  });
+
+  it('starts earlier when a line\'s raw tail does', () => {
+    const old = data({ start: t0, end: t0 + 5 * H }, [t0, t0 + H, t0 + 2 * H, t0 + 3 * H], [1, 2, 3, 4], { t: [t0 + H], v: [5] });
+    expect(refreshFrom(old)).toBe(t0 + H);
+  });
+
+  it('keeps older periods, replaces the one in progress and adds a new one', () => {
+    const window = { start: t0, end: t0 + 5 * H };
+    const old = data(window, [t0, t0 + H, t0 + 2 * H, t0 + 3 * H], [1, 2, 3, 4], { t: [t0 + 2 * H, t0 + 3.5 * H], v: [5, 6] });
+    const from = t0 + 2 * H;
+    const fresh = data({ start: from, end: window.end }, [t0 + 2 * H, t0 + 3 * H, t0 + 4 * H], [30, 40, 50], { t: [t0 + 2 * H, t0 + 4.2 * H], v: [7, 8] });
+    fresh.loadedAt = t0 + 4.2 * H;
+    (fresh.entities.get('sensor.line') as EntityData).stats = { t: [], mean: [], min: [], max: [], state: [] };
+    const joined = replaceTail(old, fresh, from);
+    const heat = joined.buckets?.entities.get('sensor.heat')?.buckets;
+    expect(heat?.t).toEqual([t0, t0 + H, t0 + 2 * H, t0 + 3 * H, t0 + 4 * H]);
+    expect(heat?.mean).toEqual([1, 2, 30, 40, 50]);
+    expect(heat?.end).toEqual(heat?.t.map((t) => t + H));
+    const line = joined.entities.get('sensor.line') as EntityData;
+    expect(line.stats?.t).toEqual([t0]);
+    expect(line.raw).toEqual({ t: [t0 + 2 * H, t0 + 4.2 * H], v: [7, 8] });
+    expect(joined.window).toEqual(window);
+    expect(joined.loadedAt).toBe(t0 + 4.2 * H);
+    expect(old.buckets?.entities.get('sensor.heat')?.buckets.mean).toEqual([1, 2, 3, 4]);
   });
 });

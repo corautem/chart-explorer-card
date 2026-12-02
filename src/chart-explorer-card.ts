@@ -19,7 +19,7 @@ import {
 } from './time/range';
 import { addUnits, followsCalendar, slides, startOfUnit } from './time/range';
 import { resolveWeekStart } from './time/week';
-import { MetaCache, WindowCache, cacheKey, canReuse, entityKey, loadWindow, mergeShifted, rawFrom, seriesFor, type LoadInput } from './data/loader';
+import { MetaCache, WindowCache, cacheKey, canReuse, entityKey, loadWindow, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor, type LoadInput } from './data/loader';
 import { bucketAt, bucketPeriodFor, bucketValues, periodEdges, windowValue } from './data/buckets';
 import { attributeSeries, isListValue, listValueAt, sliceSeries, suggestedListUnit, type AttributeSeries } from './data/attribute';
 import { attributeKey } from './data/history';
@@ -690,21 +690,24 @@ export class ChartExplorerCard extends LitElement {
   }
 
   /**
-   * Reloads the window in the background, without the loading bar: bars, pies
-   * and heatmaps include the period in progress, which live states do not update.
+   * Reloads the newest periods in the background, without the loading bar:
+   * bars, pies and heatmaps include the period in progress, which live states
+   * do not update. Older periods stay as loaded.
    */
   private _refresh(): void {
     const hass = this._hass;
     const w = this._window;
-    if (!hass || !w || this._refreshing || this._loading || this._preview) return;
+    const old = this._data;
+    if (!hass || !w || !old || this._refreshing || this._loading || this._preview) return;
     const id = this._requestId;
     const spec = this._spec;
+    const from = refreshFrom(old);
     this._refreshing = true;
-    this._fetch(hass, w, Date.now())
-      .then((data) => {
+    this._fetch(hass, { start: from, end: old.window.end }, Date.now(), old.resolution, old.buckets?.period)
+      .then((fresh) => {
         // Gestures do not change _requestId, and the old period's data must not replace the panned data.
-        if (id !== this._requestId || spec !== this._spec || this._preview) return;
-        this._data = data;
+        if (id !== this._requestId || spec !== this._spec || this._preview || this._data !== old) return;
+        this._data = replaceTail(old, fresh, from);
         this._version++;
         this._error = undefined;
         this.requestUpdate();

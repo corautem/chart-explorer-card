@@ -232,6 +232,16 @@ describe('periods', () => {
     expect(finish(both, edges).change).toEqual([10, -18]);
   });
 
+  it('counts a value held from before the first period from where that period starts', () => {
+    // A background refresh loads periods from 1:00 with raw history from 0:00.
+    const edges = [HOUR, 2 * HOUR];
+    const accs = accumulators(1);
+    addRaw(accs, edges, { t: [0, 90 * MINUTE], v: [10, 20] }, 0, 2 * HOUR);
+    const buckets = finish(accs, edges);
+    expect(buckets.mean[0]).toBeCloseTo(15);
+    expect(buckets.change[0]).toBe(10);
+  });
+
   it('places statistics rows by their start and leaves empty periods empty', () => {
     const edges = [0, DAY, 2 * DAY];
     const accs = accumulators(2);

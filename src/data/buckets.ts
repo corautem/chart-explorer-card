@@ -128,7 +128,8 @@ export function addRaw(
       }
     }
     previous = value;
-    let start = Math.max(t[i], from);
+    // A value held from before the first period still counts from where that period starts.
+    let start = Math.max(t[i], from, edges[0]);
     const end = Math.min(i + 1 < t.length ? t[i + 1] : to, to);
     while (start < end) {
       const k = periodIndex(edges, start);

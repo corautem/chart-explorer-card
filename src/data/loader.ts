@@ -4,7 +4,7 @@ import { HOUR, MINUTE } from '../time/duration';
 import type { TimeWindow } from '../time/range';
 import { fetchAttributeHistory, fetchHistory, type AttributeRequest } from './history';
 import { PERIOD_MS, chooseResolution } from './resolution';
-import { concatSeries, emptySeries, indexAtOrBefore } from './series';
+import { concatSeries, emptySeries, indexAtOrAfter, indexAtOrBefore } from './series';
 import {
   fetchStatistics,
   fetchStatisticsMeta,
@@ -13,7 +13,7 @@ import {
   type StatisticsMeta,
 } from './statistics';
 import { loadBuckets } from './buckets';
-import type { BucketPeriod, EntityData, LoadedData, Resolution, Series, StatColumns } from './types';
+import type { BucketPeriod, Buckets, EntityData, LoadedData, Resolution, Series, StatColumns } from './types';
 
 /**
  * What the card knows about the recorder: which entities have long-term
@@ -254,6 +254,79 @@ export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: numbe
     into.attributes ??= new Map();
     into.attributes.set(`${id}@${shift}|${name}`, { ...series, t: move(series.t) });
   }
+}
+
+/**
+ * Where a background refresh starts loading: the start of the period before
+ * the newest one, so the hour just ended, whose statistics Home Assistant
+ * writes a few minutes late, is loaded again with the period in progress.
+ */
+export function refreshFrom(data: LoadedData): number {
+  let from = data.window.start;
+  for (const { buckets } of data.buckets?.entities.values() ?? []) {
+    const n = buckets.t.length;
+    if (n >= 2) from = Math.max(from, buckets.t[n - 2]);
+  }
+  // A line drawn from statistics continues in raw history after its last bucket; reloading from where that starts keeps both in time order.
+  if (data.resolution !== 'raw') {
+    for (const entity of data.entities.values()) {
+      if (entity.stats?.t.length && entity.raw.t.length) from = Math.min(from, entity.raw.t[0]);
+    }
+  }
+  return Math.max(from, data.window.start);
+}
+
+/** `a` before `from`, then `b` (loaded from `from` on). */
+function joinSeries(a: Series, b: Series, from: number): Series {
+  const n = indexAtOrAfter(a.t, from);
+  const out: Series = { t: a.t.slice(0, n).concat(b.t), v: a.v.slice(0, n).concat(b.v) };
+  if (a.s || b.s) out.s = (a.s ?? a.v.map(() => '')).slice(0, n).concat(b.s ?? b.v.map(() => ''));
+  if (a.min || b.min) out.min = (a.min ?? a.v).slice(0, n).concat(b.min ?? b.v);
+  if (a.max || b.max) out.max = (a.max ?? a.v).slice(0, n).concat(b.max ?? b.v);
+  return out;
+}
+
+function joinBuckets(a: Buckets, b: Buckets, from: number): Buckets {
+  const n = indexAtOrAfter(a.t, from);
+  const cut = (key: keyof Buckets) => a[key].slice(0, n).concat(b[key]);
+  return { t: cut('t'), end: cut('end'), mean: cut('mean'), min: cut('min'), max: cut('max'), change: cut('change') };
+}
+
+/**
+ * Data from a background refresh that loaded only from `from` on, joined to
+ * the data already shown: everything before `from` stays, everything from
+ * `from` on comes from `fresh`, so the period in progress is replaced, not
+ * counted twice, and a period that has just begun is added.
+ */
+export function replaceTail(old: LoadedData, fresh: LoadedData, from: number): LoadedData {
+  const entities = new Map(old.entities);
+  for (const [id, entity] of fresh.entities) {
+    const before = old.entities.get(id);
+    if (!before) continue;
+    const stats = before.stats
+      ? concatColumns(sliceColumns(before.stats, from), entity.stats ?? toColumns(undefined))
+      : entity.stats;
+    const raw = joinSeries(before.raw, entity.raw, from);
+    const has = raw.t.length > 0 || (stats?.t.length ?? 0) > 0;
+    entities.set(id, { ...entity, raw, stats, error: has ? undefined : entity.error });
+  }
+  let buckets = old.buckets;
+  if (old.buckets && fresh.buckets) {
+    buckets = { period: old.buckets.period, entities: new Map(old.buckets.entities) };
+    for (const [id, entry] of fresh.buckets.entities) {
+      const before = old.buckets.entities.get(id);
+      if (before) buckets.entities.set(id, { ...entry, buckets: joinBuckets(before.buckets, entry.buckets, from) });
+    }
+  }
+  let attributes = old.attributes;
+  if (old.attributes && fresh.attributes) {
+    attributes = new Map(old.attributes);
+    for (const [key, series] of fresh.attributes) {
+      const before = old.attributes.get(key);
+      if (before) attributes.set(key, joinSeries(before, series, from));
+    }
+  }
+  return { ...old, loadedAt: fresh.loadedAt, entities, buckets, attributes };
 }
 
 /** The points from `time` on, with the value at `time` as the first point. */

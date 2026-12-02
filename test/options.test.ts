@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { buildOption, FOCUS_DIM, focusPatch, type PlotBar, type PlotInput, type PlotSeries } from '../src/chart/timeseries';
 import type { Theme } from '../src/chart/theme';
+import { buildHeatmapOption } from '../src/chart/heatmap';
+import { buildPieOption } from '../src/chart/pie';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -105,6 +107,57 @@ describe('corner radius', () => {
     };
     expect(label(0)).toBe(0);
     expect(label(12)).toBe(12);
+  });
+
+  // Each mark's radius scales by corner_radius / 20: 20 draws as before F44, 0 squares it.
+  type Shape = { shape: { r: number | number[] } };
+  type Render = { id: string; renderItem(p: unknown, a: unknown): Shape & { children: Shape[] } };
+  const api = (values: number[]) => ({ value: (d: number) => values[d], coord: ([x, y]: [number, number]) => [(x - NOW) / 60_000 + 400, 100 - y * 10] });
+  const series = (option: Record<string, unknown>, id: string) => (option.series as Render[]).find((s) => s.id === id)!;
+
+  it('scales the bars', () => {
+    const bar: PlotBar = { key: 'a', color: '#2c7be5', faded: false, axisIndex: 0, bars: [{ start: NOW - HOUR, end: NOW, low: 0, high: 5 }] };
+    const r = (cornerRadius: number) => series(buildOption({ ...input(NOW, []), bars: [bar], cornerRadius }), 'a').renderItem({}, api([NOW - HOUR, NOW, 0, 5])).shape.r;
+    expect(r(20)).toEqual([4, 4, 0, 0]);
+    expect(r(0)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('scales the strip track and its stretches', () => {
+    const timeline = { rows: [{ key: 's', name: 's', faded: false, segments: [{ start: NOW - HOUR, end: NOW, color: '#43a047', label: 'on' }] }], rowHeight: 24, names: false, labels: false };
+    const params = { coordSys: { x: 0, y: 0, width: 400, height: 30 } };
+    const radii = (cornerRadius: number) => {
+      const option = buildOption({ ...input(NOW, [line('a')]), timeline, cornerRadius });
+      return [
+        series(option, '__strips').renderItem(params, api([NOW - 6 * HOUR, NOW, 0])).children[0].shape.r,
+        series(option, 's').renderItem(params, api([NOW - HOUR, NOW, 0])).children[0].shape.r,
+      ];
+    };
+    expect(radii(20)).toEqual([4, 4]);
+    expect(radii(0)).toEqual([0, 0]);
+  });
+
+  it('scales the heatmap cells', () => {
+    const r = (cornerRadius: number) => {
+      const option = buildHeatmapOption({
+        cells: [{ day: NOW - 24 * HOUR, dayEnd: NOW, hour: 3, value: 1 }],
+        color: '#2c7be5', theme, axisStart: NOW - 24 * HOUR, axisEnd: NOW, splitNumber: 4, cornerRadius,
+        xAxis: input(NOW, []).xAxis, yAxis: input(NOW, []).yAxis, animation: false,
+        axisTime: String, cursorTime: String, hourLabel: String,
+      });
+      const big = { value: (d: number) => [0, 20, 0, 20, 1][d], coord: ([x, y]: [number, number]) => [x, y] };
+      return series(option, '__heatmap').renderItem({ dataIndex: 0 }, big).shape.r;
+    };
+    expect(r(20)).toBe(2);
+    expect(r(0)).toBe(0);
+  });
+
+  it('scales the pie and donut slices', () => {
+    const r = (cornerRadius: number) => {
+      const option = buildPieOption({ pies: [{ key: 'p', named: false, slices: [] }], donut: true, theme, animation: false, hover: false, width: 400, height: 300, cornerRadius });
+      return (option.series as { itemStyle: { borderRadius: number } }[])[0].itemStyle.borderRadius;
+    };
+    expect(r(20)).toBe(4);
+    expect(r(0)).toBe(0);
   });
 });
 

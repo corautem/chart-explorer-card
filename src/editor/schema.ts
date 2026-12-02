@@ -565,7 +565,7 @@ export const HELPERS: Record<string, string> = {
   show_quick_ranges: 'At the top of the Presets menu.',
   show_presets_menu: 'Holds the quick ranges (1h, 6h…), the menu entries and Custom…; turned off, none of them are shown.',
   show_download: 'CSV and PNG export.',
-  corner_radius: 'How round the toolbar, its buttons and the menu entries are; 0 gives square corners.',
+  corner_radius: "How round the toolbar, its buttons, the menu entries and the chart's bars, strips, cells and slices are; 0 gives square corners.",
   toolbar_background: 'The faint capsule behind the toolbar buttons.',
   toolbar_color: "The capsule's colour. Until one is picked, the theme's is used and the picker shows the card background.",
   drag_action: 'Either way, pinch or Ctrl + mouse wheel zooms and Shift + drag selects a part. Double-click or double-tap goes back to the window picked in the toolbar.',

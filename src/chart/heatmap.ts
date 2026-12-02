@@ -135,7 +135,7 @@ export function buildHeatmapOption(input: HeatmapInput): Record<string, unknown>
           // Cells parted by a gap of card, and rounded, once they are big enough to show it.
           const gapX = width > 8 ? 2 : width > 4 ? 1 : 0;
           const gapY = height > 8 ? 2 : height > 4 ? 1 : 0;
-          const r = width > 8 && height > 8 ? 2 : 0;
+          const r = width > 8 && height > 8 ? 2 * (input.cornerRadius / 20) : 0;
           return {
             type: 'rect',
             shape: { x: a[0], y: a[1], width: Math.max(0.5, width - gapX), height: Math.max(0.5, height - gapY), r },

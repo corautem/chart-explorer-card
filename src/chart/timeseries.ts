@@ -379,7 +379,7 @@ function barSeries(bar: PlotBar, input: PlotInput): Record<string, unknown> {
       if (high < 0 && bottom - top > 4) top += 2;
       const height = bottom - top;
       // The end away from zero is rounded: the top of a bar, the bottom of one below zero.
-      const r = Math.min(width >= 8 ? 4 : width >= 4 ? 2 : 0, height / 2);
+      const r = Math.min(width >= 8 ? 4 : width >= 4 ? 2 : 0, height / 2) * (input.cornerRadius / 20);
       return {
         type: 'rect',
         shape: { x: topLeft[0] + (slot - width) / 2, y: top, width, height, r: high <= 0 && low < 0 ? [0, 0, r, r] : [r, r, 0, 0] },
@@ -439,7 +439,7 @@ function timelineFrame(
       const children: Record<string, unknown>[] = [
         {
           type: 'rect',
-          shape: { x: box.x, y: top + nameRoom, width: box.width, height, r: Math.min(4, height / 2) },
+          shape: { x: box.x, y: top + nameRoom, width: box.width, height, r: Math.min(4, height / 2) * (input.cornerRadius / 20) },
           style: { fill: theme.divider, opacity: row.faded ? input.fadedOpacity : 0.6 },
         },
       ];
@@ -499,7 +499,7 @@ function timelineSeries(
       const fill = segment.color ?? stripes(theme.secondaryText);
       // Each stretch is its own rounded block with a 1 px gap, once there is room for it.
       const gap = x1 - x0 > 3 ? 1 : 0;
-      const round = x1 - x0 > 8 ? Math.min(4, height / 2) : 0;
+      const round = x1 - x0 > 8 ? Math.min(4, height / 2) * (input.cornerRadius / 20) : 0;
       const children: Record<string, unknown>[] = [
         { type: 'rect', shape: { x: x0, y: top, width: x1 - x0 - gap, height, r: round }, style: { fill, opacity } },
       ];

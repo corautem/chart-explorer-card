@@ -362,6 +362,19 @@ try {
     check('corner_radius: the chosen toolbar button is 18px by default and 0px at 0', chosen === '18px' && chosenSquare === '0px', `${chosen} | ${chosenSquare}`);
     const narrow = await radius(`?only=1&live=0&width=370&set=${square}`, '.toolbar.stacked .label');
     check('corner_radius: the two-line date button on a narrow card is 0px at 0', narrow === '0px', narrow);
+    // The chart's marks scale by corner_radius / 20: the largest rect corner the canvas holds.
+    const markRadius = async (query) => {
+      const { page, context } = await open(query);
+      await page.waitForTimeout(1200);
+      const value = await page.evaluate((sel) => Math.max(0, ...document.querySelector(sel)._chart.getZr().storage.getDisplayList()
+        .map((el) => [el.shape?.r].flat().filter(Number.isFinite)).flat()), card());
+      await context.close();
+      return value;
+    };
+    const strip = [await markRadius('?only=4&live=0'), await markRadius(`?only=4&live=0&set=${square}`)];
+    check('corner_radius: the status strips are rounded by default and square at 0', strip[0] > 0 && strip[1] === 0, strip.join(' | '));
+    const cell = [await markRadius('?only=9&live=0'), await markRadius(`?only=9&live=0&set=${square}`)];
+    check('corner_radius: the heatmap cells are rounded by default and square at 0', cell[0] === 2 && cell[1] === 0, cell.join(' | '));
   }
   {
     // toolbar_color and toolbar_background, each through set=.

@@ -43,7 +43,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `show_presets_menu` | `true` | The Presets menu, which holds the quick ranges, the menu entries and Custom…; turned off, none of them are shown. |
 | `show_download` | `true` | The download button. With every toolbar control off, the toolbar row goes. |
 | `drag_action` | `pan` | What dragging across the chart does: `pan` moves the time window, `zoom` selects a part to zoom into. |
-| `corner_radius` | `20` | How round the toolbar, its buttons, the Presets menu's quick ranges and the cursor's time label are, from `0` (square) to `20` pixels. The menu and the date popover are rounded less and only become squarer below that. |
+| `corner_radius` | `20` | How round the toolbar, its buttons, the Presets menu's quick ranges and the cursor's time label are, from `0` (square) to `20` pixels. The menu and the date popover are rounded less and only become squarer below that. The chart's bars, status strips, heatmap cells and pie and donut slices follow it in proportion: `20` draws their usual corners of up to 4 pixels, `0` makes them square. |
 | `toolbar_background` | `true` | The faint capsule behind the toolbar buttons. |
 | `toolbar_color` | the theme's | The capsule's colour, as CSS text or `[r, g, b]` from the editor's colour picker. |
 | `values_placement` | `above` | The values row `above` or `below` the chart. |

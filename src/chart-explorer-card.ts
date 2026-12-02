@@ -1771,6 +1771,7 @@ export class ChartExplorerCard extends LitElement {
         hover: !config.lightweight,
         width: chart.getWidth() || this._chartWidth || 600,
         height: chart.getHeight() || config.height,
+        cornerRadius: config.cornerRadius,
       }),
       { notMerge: true },
     );

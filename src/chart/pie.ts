@@ -22,6 +22,8 @@ export interface PieInput {
   hover: boolean;
   width: number;
   height: number;
+  /** The card's corner_radius; 20 gives the slices their 4 px corners. */
+  cornerRadius: number;
 }
 
 /** Centre of pie `i` of `count`, as a share of the chart width. */
@@ -84,7 +86,7 @@ export function buildPieOption(input: PieInput): Record<string, unknown> {
       clockwise: true,
       silent: !input.hover,
       emphasis: input.hover ? { scale: true, scaleSize: 4 } : { disabled: true },
-      itemStyle: { borderRadius: 4, borderWidth: 0 },
+      itemStyle: { borderRadius: 4 * (input.cornerRadius / 20), borderWidth: 0 },
       label: {
         show: true,
         position: 'outside',

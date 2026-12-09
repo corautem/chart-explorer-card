@@ -139,7 +139,18 @@ const forecastSlots = (now: number) => {
   return slots;
 };
 
+/** A bench DC load that is off for long stretches: current and power are exactly 0 while the voltage stays at a few volts. */
+const loadOn = (t: number) => Math.floor(t / (10 * MINUTE)) % 6 === 0;
+const loadVolts = (t: number) => (loadOn(t) ? 11.8 + 0.1 * noise(Math.floor(t / 30_000), 41) : 3.2 + 0.05 * noise(Math.floor(t / 30_000), 42));
+const loadAmps = (t: number) => (loadOn(t) ? 2.5 + 0.2 * noise(Math.floor(t / 30_000), 43) : 0);
+
 export const ENTITIES: FakeEntity[] = [
+  { id: 'sensor.demo_dc_load_voltage', name: 'Demo DC load voltage', unit: 'V', stateClass: 'measurement', interval: 30_000, precision: 2, value: loadVolts },
+  { id: 'sensor.demo_dc_load_current', name: 'Demo DC load current', unit: 'A', stateClass: 'measurement', interval: 30_000, precision: 2, value: loadAmps },
+  { id: 'sensor.demo_dc_load_power', name: 'Demo DC load power', unit: 'W', stateClass: 'measurement', interval: 30_000, precision: 1, value: (t) => loadVolts(t) * loadAmps(t) },
+  { id: 'sensor.demo_dc_load_mosfet_temperature', name: 'Demo DC load MOSFET temperature', unit: '°C', stateClass: 'measurement', interval: 30_000, precision: 1, value: (t) => 30 + (loadOn(t) ? 15 : 0) + noise(Math.floor(t / 30_000), 44) },
+  { id: 'sensor.demo_dc_load_external_temperature', name: 'Demo DC load external temperature', unit: '°C', stateClass: 'measurement', interval: 30_000, precision: 1, value: (t) => 22 + noise(Math.floor(t / 30_000), 45) },
+  { id: 'switch.demo_dc_load_enabled', name: 'Demo DC load enabled', interval: 5 * MINUTE, value: (t) => (loadOn(t) ? 'on' : 'off') },
   {
     id: 'sensor.demo_flow_temperature',
     name: 'Demo flow temperature',

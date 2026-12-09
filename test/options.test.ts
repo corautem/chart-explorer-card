@@ -231,6 +231,12 @@ describe('fade rescale and zero', () => {
     expect(typeof min).toBe('function');
     expect((min as (e: { min: number; max: number }) => number)({ min: 1, max: 3 })).toBe(0);
   });
+  it('gives a flat line at zero a scale from 0 to 1, not one that runs below zero', () => {
+    const flat = { ...line('a'), data: { t: [NOW - HOUR, NOW], v: [0, 0] } };
+    const base = input(NOW, [flat]);
+    const [axis] = buildOption({ ...base, fadeRescale: true }).yAxis as { min: number; max: number }[];
+    expect([axis.min, axis.max]).toEqual([0, 1]);
+  });
   it('keeps zero on an axis that includes it by itself', () => {
     expect(typeof yMin({ axes: [{ position: 'left', show: true, zero: true }] })).toBe('function');
   });

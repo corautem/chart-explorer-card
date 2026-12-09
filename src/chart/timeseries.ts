@@ -761,6 +761,8 @@ function brightExtents(input: PlotInput): ({ min: number; max: number } | undefi
       }
     }
     if (!Number.isFinite(low)) return undefined;
+    // A flat line at zero gets 0 to 1, as paddedBounds does, not a scale that runs below zero.
+    if (low === 0 && high === 0) return { min: 0, max: 1 };
     if (low === high) {
       low -= 1;
       high += 1;

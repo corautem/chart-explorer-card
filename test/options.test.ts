@@ -215,6 +215,15 @@ describe('line focus', () => {
   });
 });
 
+describe('stacked scales', () => {
+  it("passes a stacked scale's offset and number colour to ECharts", () => {
+    const axes: PlotInput['axes'] = [{ position: 'left', show: true }, { position: 'left', show: true, offset: 44, color: '#c0ffee' }];
+    const [inner, outer] = buildOption({ ...input(NOW, [line('a')]), axes }).yAxis as { offset?: number; axisLabel: { color: string } }[];
+    expect([inner.offset, inner.axisLabel.color]).toEqual([undefined, theme.secondaryText]);
+    expect([outer.offset, outer.axisLabel.color]).toEqual([44, '#c0ffee']);
+  });
+});
+
 describe('fade rescale and zero', () => {
   const faded = { ...line('b'), faded: true, data: { t: [NOW - HOUR, NOW], v: [100, 200] } };
   const yMin = (extra: Partial<PlotInput>, yZero = false) => {

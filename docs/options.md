@@ -86,7 +86,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `raw_max_hours` | `24` | Longest window drawn from raw history. |
 | `five_minute_max_days` | `10` | Longest window drawn from 5-minute statistics. |
 | `hourly_max_days` | `90` | Longest window drawn from hourly statistics. |
-| `y_axes` | none | YAML only. Fixed scale ranges instead of fitting the values, for example `[{ id: left, min: 0, max: 60 }, { id: right, max: 3000 }]`. Any number in that scale's unit; the left-hand scale shows the first unit among the entities, the right-hand scale the second. A maximum that is not above the minimum is ignored. |
+| `y_axes` | none | YAML only. Settings per scale, picked by `id`: `left`, `right`, a name given in an entity's `y_axis`, or `unit:` and the unit (`unit:W`) for the third and later units. `min` and `max` fix the range instead of fitting the values, for example `[{ id: left, min: 0, max: 60 }, { id: right, max: 3000 }]`: any number in that scale's unit; the left-hand scale shows the first unit among the entities, the right-hand scale the second. A maximum that is not above the minimum is ignored. `side` (`left` or `right`) and `show` (`true` or `false`) place a scale and label it, for example `[{ id: "unit:W", side: left, show: true }]`. Each side labels up to two scales: the second sits 44 pixels further out, and each labelled scale with a single line then writes its numbers in that line's colour. Numbers on the inner scale wider than 44 pixels run into the outer one. |
 
 ## Entity options
 
@@ -109,7 +109,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `fill` | `false` | Fill under the line, fading downwards unless `fill_opacity` is set. |
 | `fill_opacity` | fading | 0 to 1: an even fill at this opacity, such as `0.35`, instead of a fill that fades downwards. |
 | `width` | the card's `line_width` | Line width in pixels, for this entity only. |
-| `y_axis` | by unit | `left`, `right`, or any other name for a separate unlabelled scale. By default the first unit uses the left axis, the second the right, and further units get their own scale. Units of one family, such as W and kW, share a scale in the first one's unit; the others are converted for drawing. |
+| `y_axis` | by unit | `left`, `right`, or any other name for a separate scale, unlabelled unless `y_axes` gives it `show: true`. By default the first unit uses the left axis, the second the right, and further units get their own scale. Units of one family, such as W and kW, share a scale in the first one's unit; the others are converted for drawing. |
 | `decimals` | the entity's display precision; 2 for a ratio | Decimal places for the value. |
 | `show_in_header` | `true` | `false` hides the entity from the values row; its line stays. |
 | `show_in_chart` | `true` | `false` keeps the entity in the values row only, with its current value: no line, no scale of its own, nothing loaded. For totals or a forecast's remaining energy shown beside lines in another unit. |

@@ -35,6 +35,7 @@ import {
   placeBars,
   timeLabelHeight,
   stripNames,
+  stackAxes,
   timelineHeight,
   type PlotAxis,
   type PlotBand,
@@ -1426,12 +1427,21 @@ export class ChartExplorerCard extends LitElement {
       const left = Number(chart.convertToPixel({ xAxisIndex: 0 }, input.axisStart));
       const right = Number(chart.convertToPixel({ xAxisIndex: 0 }, input.axisEnd));
       const width = chart.getWidth();
+      const stacked = (side: PlotAxis['position']) => input.axes.some((axis) => axis.show && axis.position === side && axis.offset);
       for (const axis of input.axes) {
         if (!axis.show || !axis.unit || !Number.isFinite(left) || !Number.isFinite(right)) continue;
+        const offset = axis.offset ?? 0;
+        // On a stacked side the inner numbers' width is unknown, so its unit sits over about the middle of a two-digit number;
+        // the outer column reaches the card's edge, as a single one does.
+        const inner = !offset && stacked(axis.position);
         const x =
           axis.position === 'left'
-            ? (GRID_EDGE + left - LABEL_MARGIN) / 2
-            : (right + LABEL_MARGIN + width - GRID_EDGE) / 2;
+            ? inner
+              ? left - LABEL_MARGIN - 8
+              : (GRID_EDGE + left - offset - LABEL_MARGIN) / 2
+            : inner
+              ? right + LABEL_MARGIN + 8
+              : (right + offset + LABEL_MARGIN + width - GRID_EDGE) / 2;
         labels.push({ text: axis.unit, x: Math.round(x) });
       }
     }
@@ -1827,6 +1837,7 @@ export class ChartExplorerCard extends LitElement {
     const ids: string[] = [];
     const axisUnits: string[] = [];
     const withBars: boolean[] = [];
+    const colors: (string | undefined)[] = [];
     const units: string[] = [];
     const axisOf = new Map<string, number>();
     const factorOf = new Map<string, number>();
@@ -1835,7 +1846,8 @@ export class ChartExplorerCard extends LitElement {
       if (!row.showInChart) continue;
       const kind = this._kind(row);
       if (kind !== 'line' && kind !== 'bar') continue;
-      const unit = this._view(row).unit;
+      const view = this._view(row);
+      const unit = view.unit;
       let id = row.yAxis;
       if (!id) {
         let u = units.indexOf(unit);
@@ -1848,6 +1860,9 @@ export class ChartExplorerCard extends LitElement {
         index = ids.push(id) - 1;
         axisUnits.push(unit);
         withBars.push(false);
+        colors.push(view.color);
+      } else if (colors[index] !== view.color) {
+        colors[index] = undefined;
       }
       if (kind === 'bar') withBars[index] = true;
       axisOf.set(row.key, index);
@@ -1859,14 +1874,14 @@ export class ChartExplorerCard extends LitElement {
       withBars.push(false);
     }
     const axes = ids.map((id, i) => ({
-      position: id === 'right' ? ('right' as const) : ('left' as const),
-      show: id === 'left' || id === 'right',
+      position: config.yAxes[id]?.side ?? (id === 'right' ? ('right' as const) : ('left' as const)),
+      show: config.yAxes[id]?.show ?? (id === 'left' || id === 'right'),
       unit: axisUnits[i],
       min: config.yAxes[id]?.min,
       max: config.yAxes[id]?.max,
       zero: withBars[i],
     }));
-    return { axes, axisOf, factorOf };
+    return { axes: stackAxes(axes, colors), axisOf, factorOf };
   }
 
   /** A row's value at `ms`, as the tooltip writes it. */

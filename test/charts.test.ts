@@ -4,7 +4,7 @@ import type { HassEntity, HomeAssistant } from '../src/ha-types';
 import { hasTextStates, kindSettled, rowKind, textStatesInHistory } from '../src/rows';
 import { isOnState, stateColor } from '../src/chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments } from '../src/chart/timeline';
-import { placeBars, stripNames, timelineHeight } from '../src/chart/timeseries';
+import { AXIS_OFFSET, placeBars, stackAxes, stripNames, timelineHeight, type PlotAxis } from '../src/chart/timeseries';
 import { heatColor } from '../src/chart/heatmap';
 import { inkOn, readableColor, seriesColor } from '../src/chart/theme';
 import {
@@ -163,6 +163,27 @@ describe('timeline', () => {
     expect(stripNames(true, [{ showName: true }, { showName: false }])).toBe(true);
     expect(stripNames(true, [{ showName: false }])).toBe(false);
     expect(stripNames(false, [{ showName: true }])).toBe(false);
+  });
+});
+
+describe('stacked scales', () => {
+  const axis = (position: PlotAxis['position'], show = true): PlotAxis => ({ position, show });
+  it('moves a second labelled scale on a side out, hides a third, and colours the numbers', () => {
+    const out = stackAxes([axis('left'), axis('right'), axis('left'), axis('left'), axis('right', false)], ['#a', '#b', '#c', '#d', '#e']);
+    expect(out.map((a) => [a.position, a.show, a.offset, a.color])).toEqual([
+      ['left', true, undefined, '#a'],
+      ['right', true, undefined, '#b'],
+      ['left', true, AXIS_OFFSET, '#c'],
+      ['left', false, undefined, undefined],
+      ['right', false, undefined, undefined],
+    ]);
+  });
+  it('changes nothing with one labelled scale per side', () => {
+    const axes = [axis('left'), axis('right'), axis('left', false)];
+    expect(stackAxes(axes, ['#a', '#b', '#c'])).toEqual(axes);
+  });
+  it('leaves a scale shared by several colours in the text colour', () => {
+    expect(stackAxes([axis('left'), axis('left')], [undefined, '#b']).map((a) => a.color)).toEqual([undefined, '#b']);
   });
 });
 

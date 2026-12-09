@@ -93,6 +93,13 @@ describe('configuration', () => {
     expect(upsideDown.yAxes.left).toEqual({});
   });
 
+  it('reads a side and show per scale, and refuses an unknown side', () => {
+    const c = normalizeConfig({ entities: ['sensor.a'], y_axes: [{ id: 'unit:W', side: 'right', show: true }, { id: 'left', show: false, min: 60, max: 10 }] });
+    expect(c.yAxes['unit:W']).toEqual({ side: 'right', show: true });
+    expect(c.yAxes.left).toEqual({ show: false });
+    expect(() => normalizeConfig({ entities: ['sensor.a'], y_axes: [{ id: 'left', side: 'top' as 'left' }] })).toThrow('side');
+  });
+
   it('accepts a toolbar that is off and values below the chart', () => {
     const c = normalizeConfig({ entities: ['sensor.a'], toolbar_position: 'off', values_placement: 'below', name_align: 'center' });
     expect([c.toolbarPosition, c.valuesPlacement, c.nameAlign]).toEqual(['off', 'below', 'center']);

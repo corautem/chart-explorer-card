@@ -2,3 +2,4 @@ node_modules/
 dist/
 dev-output/
 .claude/settings.local.json
+issues_I_found.md

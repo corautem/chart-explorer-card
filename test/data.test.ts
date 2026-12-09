@@ -3,7 +3,7 @@ import type { DataSettings, EntityConfig } from '../src/config';
 import { normalizeConfig } from '../src/config';
 import type { HomeAssistant } from '../src/ha-types';
 import { parseHistory } from '../src/data/history';
-import { MetaCache, canReuse, loadWindow, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
+import { MetaCache, WindowCache, canReuse, loadWindow, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
 import { chooseResolution } from '../src/data/resolution';
 import type { EntityData, LoadedData, Series } from '../src/data/types';
 import { appendPoint, decimate, holdValues, trimBefore, valueAt } from '../src/data/series';
@@ -281,6 +281,34 @@ describe('loading a window', () => {
     ]);
   });
 
+  it('asks again from the last bucket when the statistics lag behind the guessed tail', async () => {
+    const log: Record<string, unknown>[] = [];
+    const hass = fakeHass(log);
+    const answer = hass.callWS;
+    hass.callWS = async <T,>(msg: Record<string, unknown>) => {
+      if (msg.type !== 'recorder/statistics_during_period') return answer<T>(msg);
+      log.push(msg);
+      // Only the first hour has been compiled, so the guessed tail (the last two hours) starts too late.
+      const start = Date.parse(String(msg.start_time));
+      return { 'sensor.temp': [{ start, end: start + HOUR, mean: 20, min: 19, max: 21 }] } as T;
+    };
+    const window = { start: NOW - 3 * HOUR - 5 * 60_000, end: NOW };
+    const data = await loadWindow({
+      hass,
+      entityIds: ['sensor.temp'],
+      window,
+      now: NOW,
+      settings: { ...settings, source: 'statistics', fiveMinuteMaxDays: 0.0001 },
+      meta: new MetaCache(),
+    });
+    expect(data.resolution).toBe('hour');
+    const history = log.filter((m) => m.type === 'history/history_during_period');
+    expect(history.map((m) => Date.parse(String(m.start_time)))).toEqual([NOW - 2 * HOUR, window.start + HOUR]);
+    const temp = seriesFor(row('sensor.temp'), data);
+    expect(temp.t).toEqual([window.start, window.start + HOUR]);
+    expect(temp.v).toEqual([20, 25]);
+  });
+
   it('flags entities that do not exist', async () => {
     const data = await loadWindow({
       hass: fakeHass([]),
@@ -297,6 +325,25 @@ describe('loading a window', () => {
     const data = { window: { start: NOW - DAY, end: NOW }, resolution: 'raw' as const, loadedAt: NOW, entities: new Map() };
     expect(canReuse(data, { start: NOW - 6 * HOUR, end: NOW - 2 * HOUR }, NOW, settings)).toBe(true);
     expect(canReuse(data, { start: NOW - 2 * DAY, end: NOW }, NOW, settings)).toBe(false);
+  });
+});
+
+describe('window cache', () => {
+  const loaded = (start: number) => ({ window: { start, end: start + HOUR }, resolution: 'raw' as const, loadedAt: start, entities: new Map() });
+
+  it('keeps the two windows read last and drops the one read longest ago', () => {
+    const cache = new WindowCache(2);
+    const [a, b, c] = [loaded(0), loaded(HOUR), loaded(2 * HOUR)];
+    cache.set('a', a);
+    cache.set('b', b);
+    // Reading a leaves b as the one read longest ago.
+    expect(cache.get('a')).toBe(a);
+    cache.set('c', c);
+    expect(cache.get('b')).toBeUndefined();
+    expect(cache.get('a')).toBe(a);
+    expect(cache.get('c')).toBe(c);
+    cache.clear();
+    expect(cache.get('a')).toBeUndefined();
   });
 });
 

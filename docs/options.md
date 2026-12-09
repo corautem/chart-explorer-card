@@ -29,7 +29,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `period` | `auto` | Length of each bar: `hour`, `day`, `week` or `month`. Automatic uses hours for windows up to two days, days up to 45 days, weeks up to 200 days, then months. |
 | `stacked` | `false` | `true` stacks bars on the same scale. |
 | `timeline_row_height` | `22` | Height of each timeline strip in pixels. |
-| `timeline_names` | `true` | The entity name above each strip. |
+| `timeline_names` | `true` | The entity name above each strip. `false` hides every strip name; for one strip, set `show_name: false` on its entity. |
 | `timeline_labels` | `true` | The state written inside each part of a strip that is wide enough. |
 | `default_range` | `24h` | Window when the card opens: a quick range (`6h`, `7d`), a span (`-12h+60h`, `today+72h`) or a preset (`today`, `this_week`, `last_month` …). See [Windows across the past and the future](usage.md#windows-across-the-past-and-the-future). |
 | `quick_ranges` | `[1h, 6h, 12h, 24h, 7d, 30d, 1y]` | Quick ranges at the top of the Presets menu: lengths (a number followed by `m`, `h`, `d`, `w`, `mo` or `y`, such as `45m` or `6d`), spans (`-12h+60h`) or presets. The order saved is the order shown; the editor's Change order moves them. |
@@ -115,7 +115,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `show_in_chart` | `true` | `false` keeps the entity in the values row only, with its current value: no line, no scale of its own, nothing loaded. For totals or a forecast's remaining energy shown beside lines in another unit. |
 | `time_shift` | none | Moves the entity in time, as apexcharts-card's `offset` does: `-8h` draws, at each moment, the value from 8 hours earlier, so its points move 8 hours later; `+30m` moves them 30 minutes earlier. Lines, bars, lists and the values row follow, and so does the CSV. Not with `divide_by`. |
 | `show_unit` | `true` | `false` leaves the unit off the value above the chart and in the tooltip. |
-| `show_name` | `true` | `false` shows this entity's value or state without its name. |
+| `show_name` | `true` | `false` shows this entity's value or state without its name, and a timeline strip without the name above it. When every strip has it off, the space above the strips is not reserved. |
 | `faded` | `false` | Start with the line faded (YAML only). |
 | `statistic` | the card's choice | This entity's value per period on long windows: `mean` (average), `min` (lowest), `max` (highest), or `state` (meter reading, for energy and water meters). |
 

@@ -34,6 +34,7 @@ import {
   focusPatch,
   placeBars,
   timeLabelHeight,
+  stripNames,
   timelineHeight,
   type PlotAxis,
   type PlotBand,
@@ -1549,7 +1550,7 @@ export class ChartExplorerCard extends LitElement {
     const stripRows = drawn.filter((_, i) => kinds[i] === 'timeline');
     const strips: PlotTimelineRow[] = stripRows.map((row) => ({
       key: row.key,
-      name: this._view(row).name,
+      name: row.showName ? this._view(row).name : '',
       faded: this._faded.has(row.key),
       segments: this._data
         ? timelineSegments(this._series(row), axis.start, until, pixel).map((segment) => ({
@@ -1572,7 +1573,7 @@ export class ChartExplorerCard extends LitElement {
       bars,
       bands,
       timeline: strips.length
-        ? { rows: strips, rowHeight: config.timeline.rowHeight, names: config.timeline.names, labels: config.timeline.labels, inset: this._inset }
+        ? { rows: strips, rowHeight: config.timeline.rowHeight, names: stripNames(config.timeline.names, stripRows), labels: config.timeline.labels, inset: this._inset }
         : undefined,
       hasMain: kinds.some((kind) => kind !== 'timeline'),
       axes,
@@ -1937,10 +1938,11 @@ export class ChartExplorerCard extends LitElement {
   /** Height of the chart canvas: the plot, plus the timeline strips under it. */
   private _chartHeight(config: CardConfig): number {
     if (!this._isTimeChart()) return config.height;
-    const kinds = config.entities.filter((row) => row.showInChart).map((row) => this._kind(row));
-    const strips = kinds.filter((kind) => kind === 'timeline').length;
-    if (!strips) return config.height;
-    const stripHeight = timelineHeight(strips, config.timeline.rowHeight, config.timeline.names);
+    const rows = config.entities.filter((row) => row.showInChart);
+    const kinds = rows.map((row) => this._kind(row));
+    const stripRows = rows.filter((_, i) => kinds[i] === 'timeline');
+    if (!stripRows.length) return config.height;
+    const stripHeight = timelineHeight(stripRows.length, config.timeline.rowHeight, stripNames(config.timeline.names, stripRows));
     const hasMain = kinds.some((kind) => kind !== 'timeline');
     return hasMain ? config.height + stripHeight + 6 : stripHeight + timeLabelHeight(config.xAxis) + 8;
   }

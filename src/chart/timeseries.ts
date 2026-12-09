@@ -133,6 +133,9 @@ function strength(input: PlotInput, key: string, faded: boolean): number {
 const NAME_SIZE = 11;
 const ROW_GAP = 4;
 
+/** Names show above the strips unless timeline_names is off or every strip's entity has show_name off. */
+export const stripNames = (names: boolean, rows: { showName: boolean }[]): boolean => names && rows.some((row) => row.showName);
+
 /** Height of the timeline strips in pixels, names included. */
 export function timelineHeight(rows: number, rowHeight: number, names: boolean): number {
   return rows ? rows * (rowHeight + ROW_GAP + (names ? NAME_SIZE + 4 : 0)) : 0;

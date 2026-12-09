@@ -4,7 +4,7 @@ import type { HassEntity, HomeAssistant } from '../src/ha-types';
 import { hasTextStates, kindSettled, rowKind, textStatesInHistory } from '../src/rows';
 import { isOnState, stateColor } from '../src/chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments } from '../src/chart/timeline';
-import { placeBars, timelineHeight } from '../src/chart/timeseries';
+import { placeBars, stripNames, timelineHeight } from '../src/chart/timeseries';
 import { heatColor } from '../src/chart/heatmap';
 import { inkOn, readableColor, seriesColor } from '../src/chart/theme';
 import {
@@ -158,6 +158,11 @@ describe('timeline', () => {
     expect(timelineHeight(0, 22, true)).toBe(0);
     expect(timelineHeight(2, 22, true)).toBe(2 * (22 + 4 + 15));
     expect(timelineHeight(2, 22, false)).toBe(2 * (22 + 4));
+  });
+  it('hides the strip names when timeline_names is off or every strip has show_name off', () => {
+    expect(stripNames(true, [{ showName: true }, { showName: false }])).toBe(true);
+    expect(stripNames(true, [{ showName: false }])).toBe(false);
+    expect(stripNames(false, [{ showName: true }])).toBe(false);
   });
 });
 

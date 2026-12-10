@@ -26,7 +26,7 @@ import { attributeKey } from './data/history';
 import { ratioPeriods, runningRatio, windowRatio, type RatioPart, type RatioPeriods } from './data/ratio';
 import { inCommonUnits, scaleId, scaleSides, unitFactor } from './units';
 import { chooseResolution } from './data/resolution';
-import { type Points, appendPoint, decimate, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
+import { type Averaged, type Points, appendPoint, decimate, extendAverage, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
 import type { BucketPeriod, LoadedData, Resolution, Series } from './data/types';
 import { init, type EChartsType } from './chart/echarts';
 import {
@@ -162,6 +162,7 @@ export class ChartExplorerCard extends LitElement {
   private readonly _attributeMemo = new Map<string, { raw: unknown; series: AttributeSeries }>();
   private readonly _ratioMemo = new Map<string, { version: number; ratio: RatioPeriods }>();
   private readonly _seriesMemo = new Map<string, { version: number; series: Series }>();
+  private readonly _averageMemo = new Map<string, { version: number; data: LoadedData | undefined; average: Averaged; series: Series }>();
   private _loading = false;
   private _slow = false;
   private _error?: string;
@@ -255,6 +256,7 @@ export class ChartExplorerCard extends LitElement {
     this._toolbarLevel = 0;
     this._levelWidths.length = 0;
     this._seriesMemo.clear();
+    this._averageMemo.clear();
     this._bucketMemo.clear();
     this._kinds.clear();
     this._inset = undefined;
@@ -390,6 +392,7 @@ export class ChartExplorerCard extends LitElement {
       this._zoomLevels = [];
       this._cache.clear();
       this._seriesMemo.clear();
+    this._averageMemo.clear();
     }, MINUTE);
   }
 
@@ -976,6 +979,19 @@ export class ChartExplorerCard extends LitElement {
     return series;
   }
 
+  /** What a line draws: the row's series, or its moving average when `average_over` is set. The CSV and the bars keep `_series`. */
+  private _lineSeries(row: EntityConfig): Series {
+    const series = this._series(row);
+    if (!row.averageOver || !this._data || row.ratio || this._attributeList(row) || this._kind(row) !== 'line') return series;
+    const memo = this._averageMemo.get(row.key);
+    if (memo?.version === this._version) return memo.series;
+    const average = extendAverage(series, row.averageOver, memo?.data === this._data ? memo.average : undefined);
+    // The band keeps the raw lowest and highest values.
+    const drawn: Series = { t: average.t, v: average.v, min: series.min, max: series.max };
+    this._averageMemo.set(row.key, { version: this._version, data: this._data, average, series: drawn });
+    return drawn;
+  }
+
   /**
    * Whether a row draws its attribute's recorded history: an attribute named
    * without values, holding a single number rather than a list (a threshold).
@@ -1235,7 +1251,7 @@ export class ChartExplorerCard extends LitElement {
         return { ...this._numberReading(view, total), title: t('total_shown') };
       }
     }
-    if (cursor !== undefined) return this._numberReading(view, future ? NaN : valueAt(this._series(row), cursor));
+    if (cursor !== undefined) return this._numberReading(view, future ? NaN : valueAt(this._lineSeries(row), cursor));
     // A shifted row shows what is drawn at the present: the value from its shift ago.
     if (row.timeShift && row.showInChart) return { ...this._numberReading(view, valueAt(this._series(row), Date.now())), title: this._title(row) };
     const state = this._hass?.states[row.entity];
@@ -1476,7 +1492,7 @@ export class ChartExplorerCard extends LitElement {
           band = { low: other.v, high: list.v, opacity: row.fillOpacity ?? 0.18 };
         }
       } else if (this._data && !stacked) {
-        data = decimate(this._series(row), w.start, w.end, columns, row.showRange);
+        data = decimate(this._lineSeries(row), w.start, w.end, columns, row.showRange);
         if (row.curve !== 'step') data = holdValues(data, 2 * pixel, rawFrom(row, this._data));
         // Raw history and meters have no min and max, so they get no band.
         if (row.showRange && data.min && data.max) band = { low: data.min, high: data.max, opacity: row.fillOpacity ?? 0.18 };
@@ -1622,7 +1638,7 @@ export class ChartExplorerCard extends LitElement {
     until: number,
   ): PlotSeries[] {
     const pixel = (w.end - w.start) / columns;
-    const sources = rows.map((row) => this._series(row));
+    const sources = rows.map((row) => this._lineSeries(row));
     const times = new Set<number>();
     for (const source of sources) for (const time of decimate(source, w.start, w.end, columns).t) times.add(time);
     if (until > w.start) times.add(until);
@@ -1899,7 +1915,7 @@ export class ChartExplorerCard extends LitElement {
         ? bucketAt(buckets, ms)
         : ms > this._latest(row)
           ? NaN
-          : valueAt(this._series(row), ms);
+          : valueAt(this._lineSeries(row), ms);
     if (!Number.isFinite(value)) return '-';
     const text = this._numbers.format(value, view.decimals);
     return view.unit && view.row.showUnit ? `${text} ${view.unit}` : text;

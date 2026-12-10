@@ -72,6 +72,52 @@ export function appendPoint(series: Series, time: number, value: number, text?: 
   return true;
 }
 
+/** A time-weighted moving average, with what is needed to extend it by appended points. */
+export interface Averaged {
+  span: number;
+  n: number;
+  t: number[];
+  v: number[];
+  /** Running integral of the value over valid (non-gap) time, and that valid time, at each point. */
+  area: number[];
+  valid: number[];
+  lastValue: number;
+}
+
+/**
+ * The average of the series over the `span` before each point, each value
+ * counted for the time it held and gaps (NaN) left out; a point with no valid
+ * time in its window keeps its own value. Pass the previous result to do only
+ * the points added since; a series that was trimmed or changed is done again.
+ */
+export function extendAverage(series: Series, span: number, previous?: Averaged): Averaged {
+  const { t, v } = series;
+  let a = previous;
+  const n0 = a?.n ?? 0;
+  if (!a || a.span !== span || n0 > t.length || (n0 > 0 && (t[0] !== a.t[0] || t[n0 - 1] !== a.t[n0 - 1] || !same(v[n0 - 1], a.lastValue)))) {
+    a = { span, n: 0, t: [], v: [], area: [], valid: [], lastValue: Number.NaN };
+  }
+  const { area, valid } = a;
+  /** Integral and valid time from the start to `time`, which is at or before point `i`. */
+  const upTo = (time: number, j: number): [number, number] => {
+    if (j < 0) return [0, 0];
+    return Number.isNaN(v[j]) ? [area[j], valid[j]] : [area[j] + v[j] * (time - t[j]), valid[j] + (time - t[j])];
+  };
+  for (let i = a.n; i < t.length; i++) {
+    const dt = i > 0 ? t[i] - t[i - 1] : 0;
+    const held = i > 0 && !Number.isNaN(v[i - 1]);
+    area.push(i > 0 ? area[i - 1] + (held ? v[i - 1] * dt : 0) : 0);
+    valid.push(i > 0 ? valid[i - 1] + (held ? dt : 0) : 0);
+    const [areaFrom, validFrom] = upTo(t[i] - span, indexAtOrBefore(t, t[i] - span));
+    const weight = valid[i] - validFrom;
+    a.t.push(t[i]);
+    a.v.push(Number.isNaN(v[i]) ? Number.NaN : weight > 0 ? (area[i] - areaFrom) / weight : v[i]);
+  }
+  a.n = t.length;
+  a.lastValue = t.length ? v[t.length - 1] : Number.NaN;
+  return a;
+}
+
 /** Drops points before `time`, keeping the last one before it so the line starts at the edge. */
 export function trimBefore(series: Series, time: number): void {
   const i = indexAtOrBefore(series.t, time);

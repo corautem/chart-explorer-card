@@ -68,6 +68,8 @@ export interface EntityConfigInput {
   /** False keeps the entity in the values row only: no line, no scale. */
   show_in_chart?: boolean;
   show_range?: boolean;
+  /** Draws the line as the average over this length, such as 1h: time-weighted, lines only. */
+  average_over?: string;
   /** A meter, or meters added together, whose rise divides this meter's rise: a ratio such as a heat pump's COP. */
   divide_by?: string | string[];
   /** Further meters whose rise is added to this one's before dividing. */
@@ -237,6 +239,8 @@ export interface EntityConfig {
   showInChart: boolean;
   /** Shade the lowest to highest value of each statistics period behind the line. */
   showRange: boolean;
+  /** Milliseconds: the line is drawn as the time-weighted average over this length. */
+  averageOver?: number;
   /** For a value from an attribute: the key whose value the fill reaches up to, a shaded range. */
   fillTo?: string;
   /** For the second and later values of one entity: how far their default colour moves towards grey. */
@@ -368,7 +372,7 @@ const CARD_KEYS = new Set([
 const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
-  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range',
+  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
@@ -597,6 +601,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     timeShiftCalendar: /[dw]\s*$/.test(String(e.time_shift)) || undefined,
     showInChart: bool(e.show_in_chart, `${where} show_in_chart`, true),
     showRange: bool(e.show_range, `${where} show_range`, false),
+    averageOver: averageOver(e.average_over, where),
     name: e.name === undefined ? undefined : String(e.name),
     color: e.color === undefined ? undefined : String(e.color),
     unit: e.unit === undefined ? undefined : String(e.unit),
@@ -618,7 +623,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
   };
 }
 
-const SHIFT_UNITS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+const SHIFT_UNITS: Record<string, number> = { min: 60_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 
 function timeShift(e: EntityConfigInput, where: string): number | undefined {
   const value = e.time_shift;
@@ -628,6 +633,14 @@ function timeShift(e: EntityConfigInput, where: string): number | undefined {
   if (e.divide_by) throw new Error(`${where}: time_shift does not work with divide_by.`);
   const ms = Number(match[2]) * SHIFT_UNITS[match[3]] * (match[1] === '-' ? -1 : 1);
   return ms === 0 ? undefined : ms;
+}
+
+function averageOver(value: unknown, where: string): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const match = /^\s*(\d+(?:\.\d+)?)\s*(min|m|h|d|w)\s*$/.exec(String(value));
+  const ms = match ? Number(match[1]) * SHIFT_UNITS[match[2]] : 0;
+  if (!(ms > 0)) throw new Error(`${where} average_over must be a length such as 1h, 30min or 1d.`);
+  return ms;
 }
 
 function multiplier(value: unknown, name: string): number | undefined {

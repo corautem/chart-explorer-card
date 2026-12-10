@@ -2262,6 +2262,73 @@ try {
     await context.close();
   }
   {
+    // average_over: a time-weighted moving average, drawn for lines only.
+    const { page, context, errors } = await open('?only=1&live=0&delay=50');
+    await page.waitForTimeout(1000);
+    const entity = 'sensor.demo_outdoor_temperature';
+    const configure = async (extra) => {
+      await page.evaluate(([sel, more, id]) => {
+        document.querySelector(sel).setConfig({ type: 'custom:chart-explorer-card', entities: [{ entity: id, ...more }], default_range: '24h' });
+      }, [card(), extra, entity]);
+      await page.waitForTimeout(1500);
+    };
+    const drawn = () => page.evaluate((sel) => document.querySelector(sel)._chart.getOption().series.reduce((best, s) => (s.data.length > best.length ? s.data : best), []).map((p) => p[1] ?? p.value?.[1]).filter(Number.isFinite), card());
+    const swing = (values) => values.slice(1).reduce((sum, value, i) => sum + Math.abs(value - values[i]), 0);
+    await configure({});
+    const raw = await drawn();
+    const rawOption = await page.evaluate((sel) => JSON.stringify(document.querySelector(sel)._chart.getOption().series), card());
+    const sameObject = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      const row = el._config.entities[0];
+      return typeof el._lineSeries === 'function' && el._lineSeries(row) === el._series(row);
+    }, card());
+    check('a row without average_over draws the series it always did', sameObject);
+    const rawCsv = await download(page, 1, 'CSV');
+    await configure({ average_over: '2h' });
+    const smooth = await drawn();
+    check('average_over smooths the line', raw.length > 20 && smooth.length > 20 && swing(smooth) < swing(raw) * 0.9, `${swing(raw).toFixed(1)} -> ${swing(smooth).toFixed(1)}`);
+    const averagedOption = await page.evaluate((sel) => JSON.stringify(document.querySelector(sel)._chart.getOption().series), card());
+    check('average_over changes only the drawn values', averagedOption !== rawOption);
+    const avgCsv = await download(page, 1, 'CSV');
+    check('CSV keeps the raw values with average_over', rawCsv.length === avgCsv.length && rawCsv.slice(0, -1).every((line, i) => line === avgCsv[i]), `${rawCsv.length} / ${avgCsv.length}`);
+    const hover = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      const row = el._config.entities[0];
+      const w = el._window;
+      el._cursor = Math.round((w.start + Math.min(w.end, Date.now())) / 2);
+      const view = el._view(row);
+      const text = el._reading(view).text;
+      const drawnValue = el._lineSeries(row).v[el._lineSeries(row).t.findLastIndex((t) => t <= el._cursor)];
+      const rawValue = el._series(row).v[el._series(row).t.findLastIndex((t) => t <= el._cursor)];
+      const tip = el._textAt(view, el._cursor);
+      el._cursor = undefined;
+      const now = el._reading(view).text;
+      return { text, tip, drawnValue, rawValue, now, state: el._hass.states[row.entity].state };
+    }, card());
+    check('the values row and tooltip show the averaged value on hover', Math.abs(parseFloat(hover.text) - hover.drawnValue) < 0.06 && parseFloat(hover.tip) === parseFloat(hover.text) && Math.abs(hover.drawnValue - hover.rawValue) > 0.05, JSON.stringify(hover));
+    check('with no hover the values row shows the current state', Math.abs(parseFloat(hover.now) - parseFloat(hover.state)) < 0.06, hover.now + ' / ' + hover.state);
+    const parity = await page.evaluate(async ([sel, dir]) => {
+      const el = document.querySelector(sel);
+      const { extendAverage } = await import(`/@fs${dir}/src/data/series.ts`);
+      const row = el._config.entities[0];
+      const id = row.entity;
+      const hass = el._hass;
+      const before = el._lineSeries(row).t.length;
+      for (const [i, value] of ['30.5', '12.25', 'unavailable', '7'].entries()) {
+        const states = { ...hass.states, [id]: { ...hass.states[id], state: value, last_changed: new Date(Date.now() + i).toISOString() } };
+        el._appendLive({ ...hass, states }, [id]);
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      const live = el._lineSeries(row);
+      const whole = extendAverage(el._series(row), row.averageOver);
+      const same = live.v.length === whole.v.length && whole.v.every((value, i) => (Number.isNaN(value) ? Number.isNaN(live.v[i]) : Math.abs(value - live.v[i]) < 1e-9));
+      return { same, added: live.t.length - before };
+    }, [card(), process.cwd()]);
+    check('live points extend the average the same as computing it again', parity.same && parity.added > 0, JSON.stringify(parity));
+    check('average_over page loads without errors', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+  {
     const { page, context, errors } = await open('?only=8&live=0&delay=50');
     await page.waitForTimeout(1500);
     await page.screenshot({ path: `${OUT}/donut.png` });

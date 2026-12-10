@@ -11,8 +11,8 @@ A Home Assistant dashboard card for exploring history: lines, stacked areas, bar
 - **Eight ways to draw history:** lines, stacked areas, bars per 15 minutes up to a year, pie, donut, heatmaps of numbers or of states, and timeline strips or shaded bands for entities such as a heat pump status or a door.
 - **Ratios such as a heat pump's COP:** one meter's rise divided by others' per bar, with the whole window's ratio above the chart and the ratio so far as a line.
 - **Forecasts and other lists:** the values in a list kept in an attribute, such as a solar forecast or electricity prices, are drawn into the future, each with its own colour, line and fill, and with shaded ranges between them.
-- **Time controls in one row:** previous and next, Now, and a Presets menu with quick ranges from 1 hour to 1 year, presets such as Today or Last month, spans across the past and the future (12 hours back to 48 ahead, or today and the next two days), and a custom range.
-- **Drag to move, pinch to zoom:** the card loads finer data as you zoom in; a double-tap goes back.
+- **Time controls in one row:** previous and next, Now, and a Presets menu with quick ranges from 1 hour to 1 year, presets such as Today or Last month, spans across the past and the future (12 hours back to 48 ahead, or today and the next two days), and a custom range. Drag to move and pinch to zoom; the card loads finer data as you zoom in, and a double-tap goes back.
+- **Marks on lines:** reference lines at fixed values, line colours by value, the lowest and highest point in view, a moving average, the range from statistics behind a line, and logarithmic scales.
 - **Values that follow the cursor:** each entity's value sits above the chart in its colour; rest the mouse on a value, or give it a long tap on a phone, to pick out its line, or tap a name to fade that entity.
 - **Export:** a CSV of exactly what is shown, or a PNG with the title and legend.
 - **Visual editor** for every setting, with a reset button on each one and a choice of corner radius and toolbar colour, and **light by default:** only the chart parts in use are bundled, animations are off, and nothing redraws while the card is off-screen.
@@ -290,7 +290,7 @@ entities:
 
 ## Documentation
 
-- [Chart types](docs/chart-types.md): a picture and an example for each chart type, forecasts and other lists from attributes, entities with states, bands and state colours.
+- [Chart types](docs/chart-types.md): a picture and an example for each chart type, reference lines and markers, forecasts and other lists from attributes, entities with states, bands and state colours.
 - [Using the card](docs/usage.md): the toolbar, the values row, moving and zooming.
 - [Options](docs/options.md): every card and entity option, and the visual editor's tabs.
 - [Data and export](docs/data-and-export.md): where the data comes from, and what the CSV and PNG contain.

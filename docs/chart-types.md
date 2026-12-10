@@ -169,6 +169,37 @@ entities:
     fill_opacity: 0.25
 ```
 
+## Reference lines, colours by value and markers
+
+![A flow temperature line, red above a dashed 35 °C target line and blue below it, with its lowest and highest points marked with value and time, and the outdoor temperature as a smooth 3-hour average](images/line-marks.png)
+
+```yaml
+type: custom:chart-explorer-card
+title: Flow temperature
+default_range: 24h
+reference_lines:
+  - value: 35
+    name: Target
+entities:
+  - entity: sensor.flow_temperature
+    name: Flow
+    color_thresholds:
+      - value: 35
+        color: "#e53935"
+    show_extrema: true
+  - entity: sensor.outdoor_temperature
+    name: Outdoor, 3-hour average
+    average_over: 3h
+```
+
+- `reference_lines` on the card draws flat lines at fixed values, under the entity lines, each with an optional name above its left end.
+- `color_thresholds` on an entity colours its line by value: here red from 35 °C up, and the row's own colour below.
+- `show_extrema: true` marks the lowest and highest point of the line in view with the value and the time. The markers move as you drag and zoom.
+- `average_over: 3h` draws each point as the time-weighted average of the three hours before it.
+- `scale: log` in a `y_axes` entry draws that scale as a logarithmic one, for values that span several powers of ten.
+
+The visual editor sets all five: reference lines under Style, Reference lines; the colours and markers in the Line section of the entity's page, and the average in its Scale and data section; the scale type under Style, Scales. Details and limits for each are in [Options](options.md).
+
 ## Forecasts and other lists from attributes
 
 ![Measured solar power with the forecast as a dashed line and a shaded range from the low to the high estimate](images/forecast.png)

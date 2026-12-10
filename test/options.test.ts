@@ -363,4 +363,24 @@ describe('logarithmic scale', () => {
     expect(range.data.map((p) => p[1])).toEqual([NaN, 1, 2]);
     expect(axes(option)[0].min as number).toBeGreaterThan(0);
   });
+
+  it('stands a bar on the bottom edge, since zero is off a log axis, and leaves out a bar at or below zero', () => {
+    type Rect = { shape: { y: number; height: number } } | null;
+    const bar = (low: number, high: number): PlotBar => ({ key: 'b', color: '#2c7be5', faded: false, axisIndex: 0, bars: [{ start: NOW - HOUR, end: NOW, low, high }] });
+    // ECharts gives a value at or below zero on a log axis no finite position.
+    const logApi = (values: number[]) => ({
+      value: (d: number) => values[d],
+      coord: ([x, y]: [number, number]) => [(x - NOW) / 60_000 + 400, y > 0 ? 100 - Math.log10(y) * 10 : Number.NaN],
+    });
+    const params = { coordSys: { x: 0, y: 0, width: 800, height: 100 } };
+    const draw = (low: number, high: number) => {
+      const option = buildOption(base([], { bars: [bar(low, high)] }));
+      const s = (option.series as { id: string; renderItem(p: unknown, a: unknown): Rect }[]).find((x) => x.id === 'b')!;
+      return s.renderItem(params, logApi([NOW - HOUR, NOW, low, high]));
+    };
+    const rect = draw(0, 100)!;
+    expect(rect.shape.y).toBe(80);
+    expect(rect.shape.y + rect.shape.height).toBe(100);
+    expect(draw(-5, 0)).toBeNull();
+  });
 });

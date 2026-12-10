@@ -407,11 +407,14 @@ function barSeries(bar: PlotBar, input: PlotInput): Record<string, unknown> {
     silent: true,
     z: bar.faded ? 1 : 2,
     animation: input.animation,
-    renderItem: (_params: unknown, api: CustomApi) => {
+    renderItem: (params: CustomParams, api: CustomApi) => {
       const low = api.value(2);
       const high = api.value(3);
       const topLeft = api.coord([api.value(0), high]);
       const bottomRight = api.coord([api.value(1), low]);
+      // On a log scale zero has no position: a bar stands on the bottom edge, and one at or below zero is not drawn.
+      if (!Number.isFinite(topLeft[1])) return null;
+      if (!Number.isFinite(bottomRight[1])) bottomRight[1] = params.coordSys.y + params.coordSys.height;
       // Thin bars with a 2 px gap, centred in their slot, at most 40 px wide.
       const slot = bottomRight[0] - topLeft[0];
       const width = Math.max(1, Math.min(40, slot - 2));

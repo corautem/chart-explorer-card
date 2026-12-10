@@ -320,6 +320,45 @@ const CHART_TYPES: ChartType[] = ['line', 'area', 'bar', 'pie', 'donut', 'heatma
 const ENTITY_TYPES: EntityType[] = ['auto', 'line', 'bar', 'timeline', 'band'];
 const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
+/**
+ * The options the card reads. A later option is added to the list that holds it:
+ * the card's, an entity's or a `y_axes` entry's. Keys Home Assistant puts on
+ * every card (`type`, `view_layout`, ...) are listed with the card's.
+ */
+const CARD_KEYS = new Set([
+  'type', 'view_layout', 'grid_options', 'layout_options', 'visibility',
+  'entities', 'title', 'chart_type', 'period', 'stacked', 'timeline_row_height', 'timeline_names', 'timeline_labels',
+  'default_range', 'quick_ranges', 'unused_quick_ranges', 'presets', 'toolbar_position', 'show_range_label', 'show_arrows',
+  'show_now_button', 'show_quick_ranges', 'show_presets_menu', 'show_download', 'drag_action', 'corner_radius',
+  'toolbar_background', 'toolbar_color', 'values_placement', 'value_position', 'values_color', 'name_align', 'value_size',
+  'name_size', 'values_align', 'values_gap', 'show_names', 'line_focus', 'value_tap_action', 'value_hold_action',
+  'y_padding_top', 'y_padding_bottom', 'x_padding_left', 'x_padding_right', 'now_offset', 'height', 'line_width',
+  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'show_now_line', 'x_axis_show',
+  'x_axis_label_size', 'x_axis_grid', 'y_axis_show', 'y_axis_label_size', 'y_axis_grid', 'grid_style', 'y_axis_units',
+  'y_axis_zero', 'csv_separator', 'csv_decimal', 'csv_fill', 'data_source', 'statistic', 'raw_max_hours',
+  'five_minute_max_days', 'hourly_max_days', 'y_axes',
+]);
+const ENTITY_KEYS = new Set([
+  'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
+  'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
+  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic',
+]);
+const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side']);
+
+/** Option names the card does not read, as `name`, `entities[1].name` or `y_axes[0].name`; they are ignored. */
+export function unknownKeys(raw: unknown): string[] {
+  const out: string[] = [];
+  const scan = (value: unknown, known: Set<string>, path: string) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+    for (const key of Object.keys(value)) if (!known.has(key)) out.push(path + key);
+  };
+  scan(raw, CARD_KEYS, '');
+  const c = raw as { entities?: unknown; y_axes?: unknown } | null | undefined;
+  if (Array.isArray(c?.entities)) c.entities.forEach((e, i) => scan(e, ENTITY_KEYS, `entities[${i}].`));
+  if (Array.isArray(c?.y_axes)) c.y_axes.forEach((a, i) => scan(a, Y_AXIS_KEYS, `y_axes[${i}].`));
+  return out;
+}
+
 export function normalizeConfig(input: unknown): CardConfig {
   if (!input || typeof input !== 'object') throw new Error('The card configuration is empty.');
   const c = input as CardConfigInput;

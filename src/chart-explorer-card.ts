@@ -1,5 +1,5 @@
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
-import { normalizeConfig, type ValueAction, type CardConfig, type CardConfigInput, type EntityConfig } from './config';
+import { normalizeConfig, unknownKeys, type ValueAction, type CardConfig, type CardConfigInput, type EntityConfig } from './config';
 import type { HassEntity, HomeAssistant, LovelaceGridOptions } from './ha-types';
 import { NumberFormatter, decimalsOf, stateToNumber } from './number';
 import { DAY, HOUR, MINUTE } from './time/duration';
@@ -233,6 +233,8 @@ export class ChartExplorerCard extends LitElement {
 
   public setConfig(input: CardConfigInput): void {
     const config = normalizeConfig(input);
+    const unknown = unknownKeys(input);
+    if (unknown.length) console.warn(`chart-explorer-card: ignored unknown options: ${unknown.join(', ')}`);
     const previous = this._config;
     // What decides the data to load: which entities, and the data settings.
     const dataKey = JSON.stringify([

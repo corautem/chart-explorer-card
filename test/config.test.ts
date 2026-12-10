@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeConfig } from '../src/config';
+import { normalizeConfig, unknownKeys } from '../src/config';
 import { rangeItemId } from '../src/time/range';
 
 describe('configuration', () => {
@@ -212,5 +212,21 @@ describe('value tap and hold actions', () => {
   it('throws on an unknown action', () => {
     expect(() => read({ value_tap_action: 'open' })).toThrow();
     expect(() => read({ value_hold_action: 1 })).toThrow();
+  });
+});
+
+describe('unknownKeys', () => {
+  it('names misspelt options at the top, in entities and in y_axes entries', () => {
+    const raw = {
+      type: 'custom:chart-explorer-card',
+      titel: 'Demo',
+      entities: ['sensor.demo_power', { entity: 'sensor.demo_flow', colour: 'red', color: 'blue' }],
+      y_axes: [{ id: 'left', max: 5, color: 'red' }],
+    };
+    expect(unknownKeys(raw)).toEqual(['titel', 'entities[1].colour', 'y_axes[0].color']);
+  });
+  it('is empty for a config that only uses options in docs/options.md', () => {
+    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }] })).toEqual([]);
+    expect(unknownKeys(null)).toEqual([]);
   });
 });

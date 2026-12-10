@@ -233,7 +233,7 @@ export class ChartExplorerCard extends LitElement {
       config.chartType,
       config.period,
       config.entities.map((row) => row.type),
-      config.entities.map((row) => row.attribute?.name ?? ''),
+      config.entities.map((row) => (row.attribute ? [row.attribute.name, row.attribute.value !== undefined] : '')),
       config.entities.map((row) => (row.ratio ? [...row.ratio.add, ...row.ratio.divideBy] : [])),
       config.entities.map((row) => [row.timeShift ?? 0, row.showInChart]),
     ]);

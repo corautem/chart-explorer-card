@@ -2261,6 +2261,21 @@ try {
     await context.close();
   }
 
+  {
+    // C8: taking `values` off a single-number attribute row turns it into a history row, which needs a load.
+    const { page, context } = await open('?only=1&live=0&delay=50');
+    await instrument(page);
+    const config = (attribute) => ({ type: 'custom:chart-explorer-card', default_range: '24h', entities: [{ entity: 'sensor.demo_flow_temperature', attribute }] });
+    await page.evaluate(([sel, c]) => document.querySelector(sel).setConfig(c), [card(), config({ name: 'demo_threshold', values: [{ key: 'demo_key' }] })]);
+    await page.waitForTimeout(800);
+    const history = () => page.evaluate(() => window.__wsLog.filter((m) => m.type === 'history/history_during_period').length);
+    const before = await history();
+    await page.evaluate(([sel, c]) => document.querySelector(sel).setConfig(c), [card(), config({ name: 'demo_threshold' })]);
+    await page.waitForTimeout(800);
+    check('removing values from a single-number attribute row loads its history', (await history()) > before, `${before} to ${await history()}`);
+    await context.close();
+  }
+
   // ---- Load check (npm run check -- --perf) ----
   if (process.argv.includes('--perf')) {
     for (const lightweight of ['1', '0']) {

@@ -30,7 +30,7 @@ entities:
     name: Outdoor
 ```
 
-Entities can also be listed as plain IDs: `entities: [sensor.flow_temperature, sensor.return_temperature]`. Entities with different units get their own scales: the first unit on the left, the second on the right.
+Entities can also be listed as plain IDs: `entities: [sensor.flow_temperature, sensor.return_temperature]`. Entities with different units get their own scales: the first unit on the right, the second on the left.
 
 **Live dots.** While the window includes the present, each line that reaches it ends in a dot in the line's colour, with a ring in the card's colour, and the now line carries one too. A window that ended earlier, a faded line, a stacked area, a line with `line_style: none`, an entity with `time_shift` and a value outside a fixed scale have no dot.
 

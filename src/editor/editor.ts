@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing, svg } from 'lit';
-import type { AttributeSourceInput, CardConfigInput, EntityConfigInput } from '../config';
+import type { AttributeSourceInput, CardConfigInput, EntityConfigInput, YAxisInput } from '../config';
+import { defaultSide, pickSide, scaleId, scaleSides } from '../units';
 import type { HomeAssistant } from '../ha-types';
 import { readTheme, readableColor, seriesColor, toRgb } from '../chart/theme';
 import { isMissingState, stateColor, type StateColorContext } from '../chart/states';
@@ -21,6 +22,7 @@ import {
   TOOLBAR_POSITION_SCHEMA,
   X_AXIS_SCHEMA,
   Y_AXIS_SCHEMA,
+  scaleSchema,
   describe,
   entityFromForm,
   entityId,
@@ -572,12 +574,94 @@ class ChartExplorerCardEditor extends LitElement {
       }
       case 'axes':
         return html`<h4>${t('time_axis')}</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>${t('value_axis')}</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
+      case 'scales':
+        return this._renderScales();
       case 'data':
         return html`${this._help ? html`<p class="note">${t('data_note')}</p>` : nothing}
           ${form()}`;
       default:
         return form();
     }
+  }
+
+  private _scaleEntries(): YAxisInput[] {
+    return Array.isArray(this._form.y_axes) ? (this._form.y_axes as YAxisInput[]) : [];
+  }
+
+  /** The chart's scales, by the card's rule (scaleId). */
+  private _scales(): { id: string; unit: string }[] {
+    const units: string[] = [];
+    const scales: { id: string; unit: string }[] = [];
+    this._entities.forEach((item) => {
+      const e = typeof item === 'string' ? undefined : item;
+      const unit = e?.unit ?? String(this.hass?.states[entityId(item)]?.attributes.unit_of_measurement ?? '');
+      const kind = this._glyphKind(item);
+      if (kind ? kind !== 'line' && kind !== 'bar' : !unit) return;
+      const id = e?.y_axis || scaleId(unit, units);
+      if (!scales.some((s) => s.id === id)) scales.push({ id, unit });
+    });
+    return scales;
+  }
+
+  /** For each side, the scale shown there and that scale's range, written to its `y_axes` entry. */
+  private _renderScales() {
+    const entries = this._scaleEntries();
+    const scales = this._scales();
+    const ids = scales.map((scale) => scale.id);
+    const sides = scaleSides(ids, (id) => entries.find((e) => e.id === id)?.side);
+    // A scale an entity named itself shows that name beside its unit.
+    const options = scales.map((s): [string, string] => [s.id, !s.unit ? s.id : /^(left|right|unit:)/.test(s.id) ? s.unit : `${s.unit} (${s.id})`]);
+    return (['right', 'left'] as const).map((side, index) => {
+      const holder: string | undefined = ids[sides.indexOf(side)];
+      const entry: Partial<YAxisInput> = (holder && entries.find((e) => e.id === holder)) || {};
+      const byDefault = ids.find((id) => defaultSide(id) === side) ?? 'none';
+      const title = side === 'left' ? t('left_side') : t('right_side');
+      const data: FormData = { scale_unit: holder ?? 'none', scale_min: entry.min, scale_max: entry.max };
+      const cell = (field: Field) => {
+        const key = field.name.replace('scale_', '') as 'unit' | 'min' | 'max';
+        const form = html`<ha-form
+          .hass=${this.hass}
+          .data=${data}
+          .schema=${[field]}
+          .computeLabel=${this._label}
+          .computeHelper=${index === 0 ? this._helper : undefined}
+          @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
+            event.stopPropagation();
+            const value = event.detail.value[field.name];
+            if (key === 'unit') this._setSide(side, String(value));
+            // A cleared number box gives no number: the scale fits the values again.
+            else if (holder) this._setScale(holder, key, Number.isFinite(value) ? value : undefined);
+          }}
+        ></ha-form>`;
+        const set = key === 'unit' ? data.scale_unit !== byDefault : entry[key] !== undefined;
+        if (!set) return this._gutter(form);
+        const reset = () => (key === 'unit' ? this._setSide(side, byDefault) : holder && this._setScale(holder, key, undefined));
+        return this._gutter(form, resetName(`${title} ${this._label(field)}`, t('reset_automatic')), reset);
+      };
+      return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined), cell)}`;
+    });
+  }
+
+  /** Shows `chosen` (a scale id, or 'none') on `side`, writing only the sides that differ from the defaults. */
+  private _setSide(side: 'left' | 'right', chosen: string): void {
+    const ids = this._scales().map((scale) => scale.id);
+    const entries = [...this._scaleEntries()];
+    const now = scaleSides(ids, (id) => entries.find((e) => e.id === id)?.side);
+    pickSide(ids, now, side, chosen).forEach((value, i) => {
+      const at = entries.findIndex((e) => e.id === ids[i]);
+      if (at >= 0) entries[at] = { ...entries[at], side: value };
+      else if (value) entries.push({ id: ids[i], side: value });
+    });
+    this._patch({ y_axes: entries });
+  }
+
+  private _setScale(id: string, key: keyof YAxisInput, value: unknown): void {
+    const entries = [...this._scaleEntries()];
+    const at = entries.findIndex((e) => e.id === id);
+    const entry = { ...(entries[at] ?? { id }), [key]: value };
+    if (at < 0) entries.push(entry);
+    else entries[at] = entry;
+    this._patch({ y_axes: entries });
   }
 
   /**

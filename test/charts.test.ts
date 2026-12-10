@@ -4,7 +4,9 @@ import type { HassEntity, HomeAssistant } from '../src/ha-types';
 import { hasTextStates, kindSettled, rowKind, textStatesInHistory } from '../src/rows';
 import { isOnState, stateColor } from '../src/chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments } from '../src/chart/timeline';
-import { AXIS_OFFSET, placeBars, stackAxes, stripNames, timelineHeight, type PlotAxis } from '../src/chart/timeseries';
+import { placeBars, stripNames, timelineHeight } from '../src/chart/timeseries';
+import { pickSide, scaleSides } from '../src/units';
+import type { ScaleSide } from '../src/config';
 import { heatColor } from '../src/chart/heatmap';
 import { inkOn, readableColor, seriesColor } from '../src/chart/theme';
 import {
@@ -166,24 +168,35 @@ describe('timeline', () => {
   });
 });
 
-describe('stacked scales', () => {
-  const axis = (position: PlotAxis['position'], show = true): PlotAxis => ({ position, show });
-  it('moves a second labelled scale on a side out, hides a third, and colours the numbers', () => {
-    const out = stackAxes([axis('left'), axis('right'), axis('left'), axis('left'), axis('right', false)], ['#a', '#b', '#c', '#d', '#e']);
-    expect(out.map((a) => [a.position, a.show, a.offset, a.color])).toEqual([
-      ['left', true, undefined, '#a'],
-      ['right', true, undefined, '#b'],
-      ['left', true, AXIS_OFFSET, '#c'],
-      ['left', false, undefined, undefined],
-      ['right', false, undefined, undefined],
-    ]);
+describe('scale sides', () => {
+  const sides = (ids: string[], set: Record<string, ScaleSide> = {}) => scaleSides(ids, (id) => set[id]);
+  it('puts the first unit on the right, the second on the left, and leaves the other scales without numbers', () => {
+    expect(sides(['left', 'right', 'unit:%', 'battery'])).toEqual(['right', 'left', 'none', 'none']);
   });
-  it('changes nothing with one labelled scale per side', () => {
-    const axes = [axis('left'), axis('right'), axis('left', false)];
-    expect(stackAxes(axes, ['#a', '#b', '#c'])).toEqual(axes);
+  it('gives a side picked by hand to its scale, taking it from the scale that has it by default', () => {
+    expect(sides(['left', 'right', 'unit:%'], { 'unit:%': 'left' })).toEqual(['right', 'none', 'left']);
+    expect(sides(['left', 'right'], { left: 'left', right: 'right' })).toEqual(['left', 'right']);
+    expect(sides(['left', 'right'], { left: 'left' })).toEqual(['left', 'none']);
+    expect(sides(['left', 'right'], { right: 'none' })).toEqual(['right', 'none']);
   });
-  it('leaves a scale shared by several colours in the text colour', () => {
-    expect(stackAxes([axis('left'), axis('left')], [undefined, '#b']).map((a) => a.color)).toEqual([undefined, '#b']);
+  it('keeps a side for the first of two scales picked for it', () => {
+    expect(sides(['left', 'unit:%', 'unit:V'], { 'unit:%': 'left', 'unit:V': 'left' })).toEqual(['right', 'left', 'none']);
+  });
+  // Picking a unit for a side, as the editor does, then reading the sides back as the card does.
+  const pick = (ids: string[], set: Record<string, ScaleSide>, side: 'left' | 'right', chosen: string) => {
+    const written = pickSide(ids, sides(ids, set), side, chosen);
+    return { written, shown: scaleSides(ids, (id) => written[ids.indexOf(id)]) };
+  };
+  it('swaps the two sides when the other side\'s unit is picked', () => {
+    expect(pick(['left', 'right'], {}, 'right', 'right')).toEqual({ written: ['left', 'right'], shown: ['left', 'right'] });
+  });
+  it('takes a side from its scale for a unit that had no numbers', () => {
+    expect(pick(['left', 'right', 'unit:V'], {}, 'left', 'unit:V')).toEqual({ written: [undefined, 'none', 'left'], shown: ['right', 'none', 'left'] });
+  });
+  it('leaves a side empty when None is picked, and writes nothing once all are back to default', () => {
+    expect(pick(['left', 'right'], {}, 'right', 'none')).toEqual({ written: ['none', undefined], shown: ['none', 'left'] });
+    expect(pick(['left', 'right'], { left: 'none' }, 'right', 'left').written).toEqual([undefined, undefined]);
+    expect(pick(['left', 'right'], { left: 'left', right: 'right' }, 'right', 'left').written).toEqual([undefined, undefined]);
   });
 });
 

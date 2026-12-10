@@ -61,6 +61,8 @@ const STRINGS = {
   find_setting: 'Find a setting',
   time_axis: 'Time axis',
   value_axis: 'Value axis',
+  left_side: 'Left side',
+  right_side: 'Right side',
   toolbar_parts: 'Toolbar parts',
   toolbar_off: 'Toolbar off',
   toolbar_tap: 'Tap a part to show or hide it.',

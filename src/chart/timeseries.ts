@@ -79,28 +79,6 @@ export interface PlotAxis {
   max?: number;
   /** Bars stand on zero, so their scale includes it. */
   zero?: boolean;
-  /** Pixels between the scale and the plot: a second labelled scale on a side sits further out. */
-  offset?: number;
-  /** Colour of the numbers, when a side has two labelled scales. */
-  color?: string;
-}
-
-// shortcut: a fixed offset, so inner numbers wider than AXIS_OFFSET run into the column outside them; measure the label widths when someone hits that.
-export const AXIS_OFFSET = 44;
-
-/**
- * Up to two labelled scales per side: the second sits AXIS_OFFSET further out, later ones stay hidden.
- * When a side has two, each labelled scale with a single series writes its numbers in that series' colour.
- */
-export function stackAxes(axes: PlotAxis[], colors: (string | undefined)[]): PlotAxis[] {
-  const count = { left: 0, right: 0 };
-  const stacked = axes.map((axis): PlotAxis => {
-    if (!axis.show) return axis;
-    const n = count[axis.position]++;
-    return n === 0 ? axis : n === 1 ? { ...axis, offset: AXIS_OFFSET } : { ...axis, show: false };
-  });
-  if (count.left < 2 && count.right < 2) return stacked;
-  return stacked.map((axis, i) => (axis.show && colors[i] ? { ...axis, color: colors[i] } : axis));
 }
 
 export interface PlotInput {
@@ -227,6 +205,8 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
     xAxis.push(timeAxis(0, !strips, true, input.xAxis.grid));
     const padded = paddedBounds(input.yPadding, input.yAxis.zero);
     const paddedZero = paddedBounds(input.yPadding, true);
+    // Only one scale draws grid lines, the first with numbers, so the lines meet the numbers.
+    const gridAxis = Math.max(0, input.axes.findIndex((axis) => axis.show));
     input.axes.forEach((axis, i) => {
       const bounds = axis.zero ? paddedZero : padded;
       // Zero stays on the axis, so a rescale to the bright lines does not apply to it.
@@ -234,7 +214,6 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
       yAxis.push({
         type: 'value',
         position: axis.position,
-        ...(axis.offset ? { offset: axis.offset } : {}),
         show: axis.show,
         // scale: false makes ECharts include zero.
         scale: !(input.yAxis.zero || axis.zero),
@@ -245,7 +224,6 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
         axisTick: { show: false },
         axisLabel: {
           ...font(input.yAxis.labelSize),
-          ...(axis.color ? { color: axis.color } : {}),
           show: input.yAxis.show,
           // Edges set by the space settings fall on odd numbers such as 38.2; label
           // only the round values between them, unless the edge was fixed by hand.
@@ -254,8 +232,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
           hideOverlap: true,
           formatter: (value: number) => input.axisNumber(value),
         },
-        // Only the first axis draws grid lines, so two scales do not draw two sets.
-        splitLine: i === 0 ? gridLine(input.yAxis.grid, theme.divider) : { show: false },
+        splitLine: i === gridAxis ? gridLine(input.yAxis.grid, theme.divider) : { show: false },
       });
     });
     if (input.bands.length || nowShown) {

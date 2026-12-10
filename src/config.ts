@@ -98,12 +98,14 @@ export interface EntityConfigInput {
   on_states?: string[];
 }
 
+export type ScaleSide = 'left' | 'right' | 'none';
+
 export interface YAxisInput {
   id: string;
   min?: number;
   max?: number;
-  side?: 'left' | 'right';
-  show?: boolean;
+  /** Where the scale's numbers show, one scale per side; `none` draws its lines without numbers. */
+  side?: ScaleSide;
 }
 
 export interface CardConfigInput {
@@ -305,7 +307,7 @@ export interface CardConfig {
   csv: CsvSettings;
   data: DataSettings;
   statistic?: 'mean' | 'min' | 'max';
-  yAxes: Record<string, { min?: number; max?: number; side?: 'left' | 'right'; show?: boolean }>;
+  yAxes: Record<string, { min?: number; max?: number; side?: ScaleSide }>;
 }
 
 export const DEFAULT_QUICK_RANGES = ['1h', '6h', '12h', '24h', '7d', '30d', '1y'];
@@ -341,11 +343,10 @@ export function normalizeConfig(input: unknown): CardConfig {
     if (!axis || typeof axis.id !== 'string') throw new Error('y_axes: every entry needs an "id".');
     const min = optionalNumber(axis.min, `y_axes ${axis.id} min`);
     const max = optionalNumber(axis.max, `y_axes ${axis.id} max`);
-    const side = axis.side == null ? undefined : oneOf(axis.side, `y_axes ${axis.id} side`, ['left', 'right'] as const, 'left');
-    const show = axis.show == null ? undefined : bool(axis.show, `y_axes ${axis.id} show`, false);
+    const side = axis.side == null ? undefined : oneOf(axis.side, `y_axes ${axis.id} side`, ['left', 'right', 'none'] as const, 'left');
     // A maximum that is not above the minimum would turn the scale upside down; fit instead.
     const range = min !== undefined && max !== undefined && max <= min ? {} : { min, max };
-    yAxes[axis.id] = { ...range, side, show };
+    yAxes[axis.id] = { ...range, side };
   }
 
   const lineWidth = positiveNumber(c.line_width, 'line_width', 2);

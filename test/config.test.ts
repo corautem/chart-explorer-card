@@ -93,10 +93,10 @@ describe('configuration', () => {
     expect(upsideDown.yAxes.left).toEqual({});
   });
 
-  it('reads a side and show per scale, and refuses an unknown side', () => {
-    const c = normalizeConfig({ entities: ['sensor.a'], y_axes: [{ id: 'unit:W', side: 'right', show: true }, { id: 'left', show: false, min: 60, max: 10 }] });
-    expect(c.yAxes['unit:W']).toEqual({ side: 'right', show: true });
-    expect(c.yAxes.left).toEqual({ show: false });
+  it('reads a side per scale, and refuses an unknown side', () => {
+    const c = normalizeConfig({ entities: ['sensor.a'], y_axes: [{ id: 'unit:W', side: 'right' }, { id: 'left', side: 'none', min: 60, max: 10 }] });
+    expect(c.yAxes['unit:W']).toEqual({ side: 'right' });
+    expect(c.yAxes.left).toEqual({ side: 'none' });
     expect(() => normalizeConfig({ entities: ['sensor.a'], y_axes: [{ id: 'left', side: 'top' as 'left' }] })).toThrow('side');
   });
 

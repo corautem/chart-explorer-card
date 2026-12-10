@@ -15,7 +15,7 @@ import { normalizeConfig } from '../src/config';
 import { shadeColor } from '../src/chart/theme';
 import { paddedBounds } from '../src/chart/timeseries';
 import { NumberFormatter } from '../src/number';
-import { sameFamily, unitFactor } from '../src/units';
+import { sameFamily, scaleId, unitFactor } from '../src/units';
 import {
   attributeValues,
   attributeValuesSchema,
@@ -166,6 +166,19 @@ describe('units on one scale', () => {
     expect(unitFactor('°C', 'kW')).toBe(1);
     expect(sameFamily('W', 'kW')).toBe(true);
     expect(sameFamily('W', 'Wh')).toBe(false);
+  });
+
+  it('gives the first unit the left scale, the second the right, later ones their own, and a family one scale', () => {
+    const units: string[] = [];
+    expect(['°C', 'W', '%', 'kW', 'Wh', 'kWh', '°C'].map((unit) => scaleId(unit, units))).toEqual([
+      'left',
+      'right',
+      'unit:%',
+      'right',
+      'unit:Wh',
+      'unit:Wh',
+      'left',
+    ]);
   });
 
   it('gives a flat line at zero a scale from 0 to 1, and never writes -0', () => {

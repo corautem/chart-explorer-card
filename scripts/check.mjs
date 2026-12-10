@@ -1194,7 +1194,7 @@ try {
         return { text: el.textContent, centre: r.left + r.width / 2 - wrap.left, plotLeft: left };
       });
     }, card());
-    const leftUnit = units.find((u) => u.text === '°C');
+    const leftUnit = units.find((u) => u.centre < u.plotLeft);
     check('units sit above the scales', units.length === 2, units.map((u) => u.text).join(' '));
     check('the left unit is centred over its numbers', leftUnit && Math.abs(leftUnit.centre - (4 + leftUnit.plotLeft - 8) / 2) < 2,
       leftUnit ? `centre ${leftUnit.centre.toFixed(1)}, column ${(4).toFixed(0)}-${(leftUnit.plotLeft - 8).toFixed(0)}` : 'none');

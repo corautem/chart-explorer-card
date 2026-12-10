@@ -132,6 +132,12 @@ describe('editor form data', () => {
     const original = { ...base, y_axes: [{ id: 'left', min: 0, max: 60 }] };
     expect(fromForm(toForm(original), original, ['sensor.a']).y_axes).toEqual([{ id: 'left', min: 0, max: 60 }]);
   });
+
+  it('writes the scales the editor changed, without emptied keys or entries', () => {
+    const form = { ...toForm(base), y_axes: [{ id: 'left', min: undefined, side: 'right' }, { id: 'right', max: undefined }] };
+    expect(fromForm(form, base, ['sensor.a']).y_axes).toEqual([{ id: 'left', side: 'right' }]);
+    expect('y_axes' in fromForm({ ...toForm(base), y_axes: [{ id: 'right' }] }, base, ['sensor.a'])).toBe(false);
+  });
 });
 
 describe('editor entity data', () => {
@@ -264,7 +270,7 @@ describe('editor summaries', () => {
 
   it('shows the label of a chosen option, not its value', () => {
     const summary = schemas.sectionSummary(data('line'), { ...base, y_axis: 'left', statistic: 'mean' });
-    expect(summary).toContain('Left scale');
+    expect(summary).toContain("First unit's scale");
     expect(summary).toContain('average in each period');
     expect(schemas.sectionSummary(line, { ...base, line_style: 'dotted' })).toContain('Dotted');
   });
@@ -282,7 +288,7 @@ describe('editor summaries', () => {
 describe('editor groups', () => {
   type Field = { name: string };
   // Keys a group edits that a card with nothing set leaves out of the form.
-  const UNSET_AT_DEFAULTS = ['title', ...schemas.CARD_COLORS];
+  const UNSET_AT_DEFAULTS = ['title', 'y_axes', ...schemas.CARD_COLORS];
   const keys = schemas.GROUPS.flatMap(schemas.groupKeys);
 
   it('puts every setting of the form in exactly one group', () => {

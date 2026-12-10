@@ -8,6 +8,7 @@ import {
   type AttributeValueInput,
   type CardConfigInput,
   type EntityConfigInput,
+  type YAxisInput,
 } from '../config';
 import { shadeColor, toHex, toRgb } from '../chart/theme';
 import { menuLabel } from '../localize';
@@ -207,7 +208,7 @@ export function toForm(config: CardConfigInput): FormData {
     unused_presets: [],
   };
   for (const [key, value] of Object.entries(config)) {
-    if (key !== 'type' && key !== 'entities' && key !== 'y_axes' && value !== undefined) form[key] = value;
+    if (key !== 'type' && key !== 'entities' && value !== undefined) form[key] = value;
   }
   // now_offset is the older name for the space after the end.
   const right = config.x_padding_right ?? config.now_offset;
@@ -263,8 +264,8 @@ export function fromForm(form: FormData, original: CardConfigInput, entities: En
   const originalRight = original.x_padding_right ?? original.now_offset;
   if (!out.x_padding_right && isLength(originalRight)) out.x_padding_right = originalRight;
   if (!out.x_padding_left && isLength(original.x_padding_left)) out.x_padding_left = original.x_padding_left;
-  // Fixed ranges are YAML-only now; keep them as written.
-  if (original.y_axes?.length) out.y_axes = original.y_axes;
+  const scales = tidyScales(form.y_axes);
+  if (scales.length) out.y_axes = scales;
 
   for (const [key, value] of Object.entries(original)) {
     if (!(key in out) && !ORDER.includes(key) && key !== 'recorder_days') out[key] = value;
@@ -506,6 +507,9 @@ export const LABELS: Record<string, string> = {
   y_axis_label_size: 'Value label size',
   y_axis_units: 'Show units above the axes',
   y_axis_zero: 'Always include zero',
+  scale_unit: 'Unit',
+  scale_min: 'Lowest value',
+  scale_max: 'Highest value',
   lightweight: 'Lightweight mode',
   animation: 'Animations',
   data_source: 'Data source',
@@ -585,6 +589,9 @@ export const HELPERS: Record<string, string> = {
   y_axis_grid: 'Lines across the chart at each value label.',
   y_axis_units: 'Writes the unit, such as °C or W, at the top of each axis.',
   y_axis_zero: 'Each axis starts at zero instead of fitting the values closely. Turns off Rescale the axis when a line is faded.',
+  scale_unit: 'The unit whose numbers show on this side. By default the first unit is on the right and the second on the left; picking the other side\'s unit swaps them. Units on neither side keep their lines without numbers. Lowest and highest values stay with their unit.',
+  scale_min: 'Empty fits the scale to the values shown.',
+  scale_max: 'Empty fits the scale to the values shown. A highest value not above the lowest is ignored.',
   lightweight: 'No animations, and live updates redraw the chart at most every 10 seconds. Saves processor time and battery on tablets and phones.',
   animation: 'Smooth transitions when the chart changes. Follows lightweight mode unless you change it here.',
   data_source: 'Automatic: every recorded change for short windows, averages for long ones. Raw history always shows every change and loads more; statistics load less and average each period.',
@@ -612,7 +619,7 @@ export const HELPERS: Record<string, string> = {
   min_divisor:
     'Periods where the divisor rose less than this, in its unit, stay empty, so a nearly idle day shows no absurd ratio. Leave empty for 50 Wh (0.05 kWh); other units count anything above zero.',
   attribute_time: 'The key holding each item\'s time. It is found automatically when it is called period_start, start, datetime, time and the like.',
-  y_axis: 'Entities with different units cannot share one scale: 1,500 W would flatten a 20 °C line. Automatic gives the first unit the left scale and the second the right; Left or Right puts this entity on that scale.',
+  y_axis: 'Entities with different units cannot share one scale: 1,500 W would flatten a 20 °C line. Automatic gives each unit its own scale; the first unit\'s numbers show on the right and the second\'s on the left (Style, Scales). The first or second unit\'s scale puts this entity on that scale.',
   statistic: 'For every entity: windows longer than 24 hours draw one point per 5 minutes, hour or day, with its average, lowest and highest value. Highest keeps short peaks, lowest keeps dips; energy and water meters always show their reading. An entity can choose differently on its own page.',
 };
 
@@ -775,6 +782,18 @@ export const Y_AXIS_SCHEMA: unknown[] = [
   { name: 'y_axis_label_size', selector: number(8, 24, 1, 'px') },
   { name: 'y_axis_grid', selector: select(GRID_OPTIONS) },
 ];
+
+/** One side's fields in the Scales group: the scale shown there, then that scale's range while there is one. */
+export const scaleSchema = (scales: [id: string, label: string][], range: boolean): unknown[] => [
+  { name: 'scale_unit', selector: select([...scales, ['none', 'None']]) },
+  ...(range ? [grid({ name: 'scale_min', selector: { number: { mode: 'box', step: 'any' } } }, { name: 'scale_max', selector: { number: { mode: 'box', step: 'any' } } })] : []),
+];
+
+/** The `y_axes` entries that set something, without empty keys. */
+const tidyScales = (value: unknown): YAxisInput[] =>
+  (Array.isArray(value) ? (value as Record<string, unknown>[]) : [])
+    .map((axis) => Object.fromEntries(Object.entries(axis ?? {}).filter(([, v]) => v !== undefined)) as unknown as YAxisInput)
+    .filter((axis) => Object.keys(axis).some((key) => key !== 'id'));
 
 const SPACE_SCHEMA: unknown[] = [
   { name: 'height', selector: number(80, 1200, 10, 'px') },
@@ -1094,7 +1113,7 @@ export function entityParts(
     });
   }
   const data: unknown[] = [];
-  if (numeric) data.push({ name: 'y_axis', selector: select([['auto', 'Automatic (by unit)'], ['left', 'Left scale'], ['right', 'Right scale']]) });
+  if (numeric) data.push({ name: 'y_axis', selector: select([['auto', 'Automatic (by unit)'], ['left', "First unit's scale"], ['right', "Second unit's scale"]]) });
   // A list or attribute is drawn as it is, and a ratio divides rises, so the choice for long windows does not apply.
   if (numeric && !list.chosen && !ratio) {
     data.push({
@@ -1348,6 +1367,18 @@ export const GROUPS: Group[] = [
     fold: true,
     schema: () => [...X_AXIS_SCHEMA, ...Y_AXIS_SCHEMA],
     summary: (f) => `Time: ${axis(f, 'x')} · Values: ${axis(f, 'y')}`,
+  },
+  {
+    tab: 'style',
+    id: 'scales',
+    title: 'Scales',
+    fold: true,
+    schema: () => [],
+    extra: ['y_axes'],
+    summary: (f) => {
+      const set = tidyScales(f.y_axes).length;
+      return set ? `${set} set by hand` : 'Automatic';
+    },
   },
   {
     tab: 'style',

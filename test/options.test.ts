@@ -215,12 +215,11 @@ describe('line focus', () => {
   });
 });
 
-describe('stacked scales', () => {
-  it("passes a stacked scale's offset and number colour to ECharts", () => {
-    const axes: PlotInput['axes'] = [{ position: 'left', show: true }, { position: 'left', show: true, offset: 44, color: '#c0ffee' }];
-    const [inner, outer] = buildOption({ ...input(NOW, [line('a')]), axes }).yAxis as { offset?: number; axisLabel: { color: string } }[];
-    expect([inner.offset, inner.axisLabel.color]).toEqual([undefined, theme.secondaryText]);
-    expect([outer.offset, outer.axisLabel.color]).toEqual([44, '#c0ffee']);
+describe('scales', () => {
+  it('draws grid lines from the first scale with numbers', () => {
+    const axes: PlotInput['axes'] = [{ position: 'left', show: false }, { position: 'right', show: true }];
+    const [hidden, shown] = buildOption({ ...input(NOW, [line('a')]), axes }).yAxis as { splitLine: { show: boolean } }[];
+    expect([hidden.splitLine.show, shown.splitLine.show]).toEqual([false, true]);
   });
 });
 

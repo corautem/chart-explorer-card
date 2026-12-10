@@ -2361,14 +2361,26 @@ try {
       el._cursor = Math.round((w.start + Math.min(w.end, Date.now())) / 2);
       const view = el._view(row);
       const text = el._reading(view).text;
-      const drawnValue = el._lineSeries(row).v[el._lineSeries(row).t.findLastIndex((t) => t <= el._cursor)];
-      const rawValue = el._series(row).v[el._series(row).t.findLastIndex((t) => t <= el._cursor)];
+      // The 2-hour time-weighted mean of the raw readings before the cursor, worked out here.
+      const s = el._series(row);
+      let area = 0;
+      let weight = 0;
+      for (let i = 0; i < s.t.length; i++) {
+        const from = Math.max(s.t[i], el._cursor - 2 * 3600e3);
+        const to = Math.min(s.t[i + 1] ?? el._cursor, el._cursor);
+        if (to > from && Number.isFinite(s.v[i])) {
+          area += s.v[i] * (to - from);
+          weight += to - from;
+        }
+      }
+      const expected = area / weight;
+      const rawValue = s.v[s.t.findLastIndex((t) => t <= el._cursor)];
       const tip = el._textAt(view, el._cursor);
       el._cursor = undefined;
       const now = el._reading(view).text;
-      return { text, tip, drawnValue, rawValue, now, state: el._hass.states[row.entity].state };
+      return { text, tip, expected, rawValue, now, state: el._hass.states[row.entity].state };
     }, card());
-    check('the values row and tooltip show the averaged value on hover', Math.abs(parseFloat(hover.text) - hover.drawnValue) < 0.06 && parseFloat(hover.tip) === parseFloat(hover.text) && Math.abs(hover.drawnValue - hover.rawValue) > 0.05, JSON.stringify(hover));
+    check('the values row and tooltip show the averaged value on hover', Math.abs(parseFloat(hover.text) - hover.expected) < 0.06 && parseFloat(hover.tip) === parseFloat(hover.text) && Math.abs(hover.expected - hover.rawValue) > 0.05, JSON.stringify(hover));
     check('with no hover the values row shows the current state', Math.abs(parseFloat(hover.now) - parseFloat(hover.state)) < 0.06, hover.now + ' / ' + hover.state);
     const parity = await page.evaluate(async ([sel, dir]) => {
       const el = document.querySelector(sel);

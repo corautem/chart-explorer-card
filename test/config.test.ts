@@ -226,7 +226,7 @@ describe('unknownKeys', () => {
     expect(unknownKeys(raw)).toEqual(['titel', 'entities[1].colour', 'y_axes[0].color']);
   });
   it('is empty for a config that only uses options in docs/options.md', () => {
-    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }] })).toEqual([]);
+    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }] })).toEqual([]);
     expect(unknownKeys(null)).toEqual([]);
   });
 });

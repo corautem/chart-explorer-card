@@ -328,7 +328,7 @@ const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 const CARD_KEYS = new Set([
   'type', 'view_layout', 'grid_options', 'layout_options', 'visibility',
   'entities', 'title', 'chart_type', 'period', 'stacked', 'timeline_row_height', 'timeline_names', 'timeline_labels',
-  'default_range', 'quick_ranges', 'unused_quick_ranges', 'presets', 'toolbar_position', 'show_range_label', 'show_arrows',
+  'default_range', 'quick_ranges', 'unused_quick_ranges', 'presets', 'unused_presets', 'toolbar_position', 'show_range_label', 'show_arrows',
   'show_now_button', 'show_quick_ranges', 'show_presets_menu', 'show_download', 'drag_action', 'corner_radius',
   'toolbar_background', 'toolbar_color', 'values_placement', 'value_position', 'values_color', 'name_align', 'value_size',
   'name_size', 'values_align', 'values_gap', 'show_names', 'line_focus', 'value_tap_action', 'value_hold_action',

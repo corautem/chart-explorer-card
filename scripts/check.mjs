@@ -1614,6 +1614,61 @@ try {
     await context.close();
   }
 
+  // ---- E3: colour thresholds in the entity page ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50', { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const saved = async () => JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    const steps = async () => {
+      const e = (await saved()).entities[0];
+      return typeof e === 'string' ? undefined : e.color_thresholds;
+    };
+    const step = (n, field) => `${ed} .ref-line[data-threshold="${n}"] [data-field="${field}"]`;
+    const typed = async (selector, text) => {
+      await page.locator(selector).fill(text);
+      await page.locator(selector).dispatchEvent('change');
+      await page.waitForTimeout(250);
+    };
+    await page.locator(`${ed} .row .row-text`).first().click();
+    await page.locator(`${ed} .group[data-group="e-line"] .group-head`).click();
+    await page.waitForTimeout(200);
+    check('an entity without thresholds saves none', (await steps()) === undefined);
+    check('the Line section has a button to add a colour threshold', (await page.locator(`${ed} .group[data-group="e-line"] .add-threshold`).count()) === 1);
+    await page.locator(`${ed} .add-threshold`).click();
+    await page.waitForTimeout(300);
+    check('Add a colour threshold saves one at 0', isDeepStrictEqual(await steps(), [{ value: 0, color: '#e53935' }]), JSON.stringify(await steps()));
+    await typed(step(0, 'value'), '20');
+    await typed(step(0, 'color'), '#ff9800');
+    check('value and colour are saved', isDeepStrictEqual(await steps(), [{ value: 20, color: '#ff9800' }]), JSON.stringify(await steps()));
+    await page.locator(`${ed} .add-threshold`).click();
+    await page.waitForTimeout(300);
+    await typed(step(1, 'value'), '25');
+    check('a second threshold is added', (await steps())?.length === 2 && (await steps())[1].value === 25, JSON.stringify(await steps()));
+    await page.locator(`${ed} .ref-line[data-threshold="0"] .remove-threshold`).click();
+    await page.waitForTimeout(300);
+    check('Remove takes that threshold out and keeps the other', isDeepStrictEqual(await steps(), [{ value: 25, color: '#e53935' }]), JSON.stringify(await steps()));
+    await page.locator(`${ed} .field:has(.add-threshold) > .gutter .field-reset`).click();
+    await page.waitForTimeout(300);
+    check('the reset beside the list removes every threshold', (await steps()) === undefined, JSON.stringify((await saved()).entities[0]));
+    await page.locator(`${ed} .add-threshold`).click();
+    await page.waitForTimeout(300);
+    await page.locator(`${ed} .ref-line[data-threshold="0"] .remove-threshold`).click();
+    await page.waitForTimeout(300);
+    check('removing the last threshold removes the key', (await steps()) === undefined);
+    await page.locator(`${ed} .add-threshold`).click();
+    await page.waitForTimeout(300);
+    check('the card draws without errors with a threshold', errors.length === 0, errors.join(' | '));
+    await page.locator(`${ed} button[aria-label="All entities"]`).click();
+    await page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
+    await page.locator(`${ed} .reset-all`).click();
+    await page.locator(`${ed} .reset-confirm button:not(.cancel)`).click();
+    await page.waitForTimeout(300);
+    check('Reset all removes the thresholds', (await steps()) === undefined, JSON.stringify((await saved()).entities[0]));
+    check('no page errors in the threshold editor', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
   // ---- Editor Reset all, and Undo ----
   {
     const ed = 'chart-explorer-card-editor';

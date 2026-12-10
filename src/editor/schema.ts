@@ -7,6 +7,7 @@ import {
   type AttributeSourceInput,
   type AttributeValueInput,
   type CardConfigInput,
+  type ColorThresholdInput,
   type EntityConfigInput,
   type ReferenceLineInput,
   type YAxisInput,
@@ -291,6 +292,7 @@ const ENTITY_KEYS = [
   'average_over',
   'show_range',
   'show_extrema',
+  'color_thresholds',
   'show_in_chart',
   'divide_by',
   'add',
@@ -439,6 +441,8 @@ export function entityFromForm(form: FormData, original: EntityItem, defaultColo
   if (form.fill === true) out.fill = true;
   if (form.show_range === true) out.show_range = true;
   if (form.show_extrema === true) out.show_extrema = true;
+  const steps = tidyThresholds(form.color_thresholds);
+  if (steps.length) out.color_thresholds = steps;
   if (form.fill === true && typeof form.fill_opacity === 'number' && Number.isFinite(form.fill_opacity)) {
     out.fill_opacity = Math.min(100, Math.max(0, form.fill_opacity)) / 100;
   }
@@ -545,6 +549,9 @@ export const LABELS: Record<string, string> = {
   multiply: 'Multiply by',
   time_shift: 'Shift in time',
   average_over: 'Average over',
+  color_thresholds: 'Colour thresholds',
+  threshold_value: 'At or above',
+  threshold_color: 'Colour',
   show_range: 'Shade the range behind the line',
   show_extrema: 'Mark the lowest and highest point',
   show_in_chart: 'Draw in the chart',
@@ -846,6 +853,36 @@ export const referenceFromForm = (data: FormData, original: Partial<ReferenceLin
   return line as unknown as ReferenceLineInput;
 };
 
+/** The colour a threshold's picker shows; a colour the picker cannot show (a name, var()) stays as written until another is picked. */
+export const thresholdToForm = (step: Partial<ColorThresholdInput>): FormData => ({
+  value: step.value,
+  color: toRgb(step.color ?? '') ?? [0, 0, 0],
+});
+
+/** The threshold the form shows, with the colour written as it was while the picker still shows it. */
+export const thresholdFromForm = (data: FormData, original: Partial<ColorThresholdInput>): ColorThresholdInput => {
+  const rgb = Array.isArray(data.color) ? (data.color as number[]) : [0, 0, 0];
+  const shown = toRgb(original.color ?? '') ?? [0, 0, 0];
+  return { value: data.value as number, color: original.color !== undefined && toHex(rgb) === toHex(shown) ? original.color : toHex(rgb) };
+};
+
+/** The entity with its thresholds replaced; none removes the key, and a bare ID stays one. */
+export function setThresholds(item: EntityItem, steps: ColorThresholdInput[]): EntityItem {
+  if (!steps.length) return resetEntity(item, ['color_thresholds']);
+  return { ...(typeof item === 'string' ? { entity: item } : item), color_thresholds: steps };
+}
+
+/** One colour threshold's fields. */
+export const thresholdSchema = (): unknown[] => [
+  grid({ name: 'value', selector: { number: { mode: 'box', step: 'any' } } }, { name: 'color', selector: { color_rgb: {} } }),
+];
+
+/** The `color_thresholds` entries with a number value and a colour. */
+const tidyThresholds = (value: unknown): ColorThresholdInput[] =>
+  (Array.isArray(value) ? (value as Partial<ColorThresholdInput>[]) : []).filter(
+    (step) => typeof step?.value === 'number' && Number.isFinite(step.value) && typeof step.color === 'string' && step.color !== '',
+  ) as ColorThresholdInput[];
+
 /** The `reference_lines` entries with a number value, without empty or default keys. */
 const tidyReferences = (value: unknown): ReferenceLineInput[] =>
   (Array.isArray(value) ? (value as Record<string, unknown>[]) : [])
@@ -946,6 +983,8 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 /** Explanations on the entity page where they differ from the card-wide ones. */
 export const ENTITY_HELPERS: Record<string, string> = {
   average_over: 'A length such as 30min, 1h or 1d. Each point of the line becomes the average of that length before it, so noisy readings look smooth. Leave empty to draw the values as recorded.',
+  color_thresholds:
+    "Colours the part of the line at or above each value, up to the next one; the part below the lowest value keeps the entity's colour. Values are in the entity's own unit.",
   show_range: 'Shades the span from the lowest to the highest value of each period behind the line. It shows on windows drawn from statistics, not on raw history.',
   show_extrema: 'Marks the lowest and the highest point of the line in view with a dot, the value and the time.',
   width: "Starts at the card's line width (Style tab, Lines and tooltip). A different width here applies to this entity only.",
@@ -1167,6 +1206,8 @@ export function entityParts(
             ...(ratio ? [] : [{ name: 'show_range', selector: { boolean: {} } }, { name: 'show_extrema', selector: { boolean: {} } }]),
           ],
     });
+    // The editor draws the list of thresholds itself; the entry stands for it in resets and search.
+    sections[0].schema.push({ name: 'color_thresholds', selector: { color_thresholds: {} } });
   }
   sections.push({
     id: 'e-show',
@@ -1320,7 +1361,13 @@ export function sectionSummary(section: EntitySection, d: FormData): string {
   const say = (name: string) => label(section.schema, name, d);
   switch (section.id) {
     case 'e-line':
-      return [say('curve'), ...(has.has('line_style') ? [say('line_style')] : []), `${d.width} px`, ...(has.has('fill') ? [d.fill ? 'fill' : 'no fill'] : [])].join(' · ');
+      return [
+        say('curve'),
+        ...(has.has('line_style') ? [say('line_style')] : []),
+        `${d.width} px`,
+        ...(has.has('fill') ? [d.fill ? 'fill' : 'no fill'] : []),
+        ...(tidyThresholds(d.color_thresholds).length ? [`${tidyThresholds(d.color_thresholds).length} colour thresholds`] : []),
+      ].join(' · ');
     case 'e-show': {
       const where = d.show_in_chart && d.show_in_header ? 'Chart and values row' : d.show_in_chart ? 'Chart only' : d.show_in_header ? 'Values row only' : 'Hidden';
       return `${where} · name ${d.show_name ? 'shown' : 'hidden'}`;

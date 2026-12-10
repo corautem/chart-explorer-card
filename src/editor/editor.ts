@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing, svg } from 'lit';
-import type { AttributeSourceInput, CardConfigInput, EntityConfigInput, ReferenceLineInput, YAxisInput } from '../config';
+import type { AttributeSourceInput, CardConfigInput, ColorThresholdInput, EntityConfigInput, ReferenceLineInput, YAxisInput } from '../config';
 import { defaultSide, pickSide, scaleId, scaleSides } from '../units';
 import type { HomeAssistant } from '../ha-types';
 import { readTheme, readableColor, seriesColor, toRgb } from '../chart/theme';
@@ -25,6 +25,10 @@ import {
   referenceFromForm,
   referenceSchema,
   referenceToForm,
+  setThresholds,
+  thresholdFromForm,
+  thresholdSchema,
+  thresholdToForm,
   scaleSchema,
   describe,
   entityFromForm,
@@ -1268,6 +1272,7 @@ class ChartExplorerCardEditor extends LitElement {
     };
     return this._fields(schema, (field) => {
       const key = field.name;
+      if (key === 'color_thresholds') return this._renderThresholds(item, index);
       const form = html`<ha-form
         data-key=${key}
         .hass=${this.hass}
@@ -1281,6 +1286,43 @@ class ChartExplorerCardEditor extends LitElement {
       const label = resetName(this._label(field), special[key] ?? defaultText(field, base[key]));
       return this._gutter(form, label, () => this._resetEntity(index, [key], formAt(key)));
     });
+  }
+
+  /** The entity's colour thresholds, one row of fields each, with a button to remove it and one to add another. */
+  private _renderThresholds(item: EntityItem, index: number) {
+    const steps = typeof item === 'string' || !Array.isArray(item.color_thresholds) ? [] : item.color_thresholds;
+    const schema = thresholdSchema();
+    const set = (next: ColorThresholdInput[]) => {
+      const entities = [...this._entities];
+      entities[index] = setThresholds(item, next);
+      this._commit(entities);
+    };
+    const rows = html`<h4>${LABELS.color_thresholds}</h4>
+      ${this._help ? html`<p class="note">${ENTITY_HELPERS.color_thresholds}</p>` : nothing}
+      ${steps.map(
+        (step, i) => html`<div class="ref-line" data-threshold=${i}>
+          <ha-form
+            .hass=${this.hass}
+            .data=${thresholdToForm(step)}
+            .schema=${schema}
+            .computeLabel=${(field: { name: string }) => LABELS[`threshold_${field.name}`] ?? field.name}
+            @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
+              event.stopPropagation();
+              // A cleared number box gives no number: the threshold keeps its value.
+              const value = Number.isFinite(event.detail.value.value) ? event.detail.value.value : step.value;
+              set(steps.map((was, k) => (k === i ? thresholdFromForm({ ...event.detail.value, value }, was) : was)));
+            }}
+          ></ha-form>
+          <button class="icon remove-threshold" title="Remove" aria-label="Remove colour threshold ${i + 1}" @click=${() => set(steps.filter((_, k) => k !== i))}>
+            ${icon('delete')}
+          </button>
+        </div>`,
+      )}
+      <div class="add-state">
+        <button class="add-threshold" @click=${() => set([...steps, { value: 0, color: '#e53935' }])}>Add a colour threshold</button>
+      </div>`;
+    if (!entitySets(item, 'color_thresholds')) return this._gutter(rows);
+    return this._gutter(rows, resetName(LABELS.color_thresholds, t('reset_none')), () => this._resetEntity(index, ['color_thresholds'], '.add-threshold'));
   }
 
   /** Puts an entity's fields back to their defaults and focuses what `focus` selects. */

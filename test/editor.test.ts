@@ -231,7 +231,7 @@ describe('editor range and extremes switches', () => {
   it('puts them in the Line section of line rows, but not of a list, a ratio, bars or strips', () => {
     expect(names(schemas.entityParts('line'), 'e-line')).toEqual(expect.arrayContaining(['show_range', 'show_extrema']));
     const list = schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' });
-    expect(names(list, 'e-line')).toEqual(['curve', 'width']);
+    expect(names(list, 'e-line')).toEqual(['curve', 'width', 'color_thresholds']);
     expect(names(schemas.entityParts('line', 'line', [], undefined, true), 'e-line')).not.toContain('show_range');
     for (const kind of ['bar', 'timeline', 'band']) expect(names(schemas.entityParts(kind), 'e-line')).toEqual([]);
   });
@@ -294,6 +294,64 @@ describe('editor average field', () => {
     expect(hits.some((hit) => hit.field.name === 'average_over' && hit.entity?.section?.id === 'e-data')).toBe(true);
     const section = schemas.entityParts('line').sections.find((s) => s.id === 'e-data')!;
     expect(schemas.sectionSummary(section, { ...entityToForm({ entity: 'sensor.demo_power', average_over: '1h' }, blue) })).toContain('averaged over 1h');
+  });
+});
+
+describe('editor colour thresholds', () => {
+  const blue = '#2a78d6';
+  const item = { entity: 'sensor.demo_temperature', color_thresholds: [{ value: 20, color: '#e53935' }, { value: 25, color: 'orange' }] };
+  const lineFields = (parts: ReturnType<typeof schemas.entityParts>) =>
+    schemas.fieldsOf(parts.sections.find((s) => s.id === 'e-line')?.schema ?? []).map((f) => f.name);
+
+  it('writes none for an entity without thresholds, and keeps a saved list as it is', () => {
+    expect(entityFromForm(entityToForm('sensor.demo_temperature', blue), 'sensor.demo_temperature', blue)).toBe('sensor.demo_temperature');
+    expect(entityFromForm(entityToForm(item, blue), item, blue)).toEqual(item);
+  });
+
+  it('drops an entry without a number value or a colour, and the key when none is left', () => {
+    const form = entityToForm(item, blue);
+    const odd = [{ value: 20, color: '#e53935' }, { value: Number.NaN, color: 'red' }, { value: 3, color: '' }, { color: 'red' }];
+    expect(entityFromForm({ ...form, color_thresholds: odd }, item, blue)).toEqual({ entity: 'sensor.demo_temperature', color_thresholds: [{ value: 20, color: '#e53935' }] });
+    expect(entityFromForm({ ...form, color_thresholds: [] }, item, blue)).toBe('sensor.demo_temperature');
+  });
+
+  it('shows a colour in the picker and writes back the written colour until another is picked', () => {
+    expect(schemas.thresholdToForm({ value: 20, color: '#e53935' })).toEqual({ value: 20, color: [229, 57, 53] });
+    const shown = schemas.thresholdToForm({ value: 20, color: 'orange' });
+    expect(schemas.thresholdFromForm(shown, { value: 20, color: 'orange' })).toEqual({ value: 20, color: 'orange' });
+    expect(schemas.thresholdFromForm({ ...shown, value: 22 }, { value: 20, color: 'var(--warning-color)' })).toEqual({ value: 22, color: 'var(--warning-color)' });
+    expect(schemas.thresholdFromForm({ value: 20, color: [1, 2, 3] }, { value: 20, color: '#e53935' })).toEqual({ value: 20, color: '#010203' });
+  });
+
+  it('adds, edits and removes thresholds on an entity, and a removed last one removes the key', () => {
+    const added = schemas.setThresholds('sensor.demo_temperature', [{ value: 0, color: '#e53935' }]);
+    expect(added).toEqual({ entity: 'sensor.demo_temperature', color_thresholds: [{ value: 0, color: '#e53935' }] });
+    expect(schemas.setThresholds({ ...item, name: 'T' }, [{ value: 1, color: 'red' }])).toEqual({ entity: 'sensor.demo_temperature', name: 'T', color_thresholds: [{ value: 1, color: 'red' }] });
+    expect(schemas.setThresholds(added, [])).toBe('sensor.demo_temperature');
+    expect(schemas.setThresholds({ ...item, name: 'T' }, [])).toEqual({ entity: 'sensor.demo_temperature', name: 'T' });
+  });
+
+  it('are in the Line section of every line row, but not of bars or strips', () => {
+    expect(lineFields(schemas.entityParts('line'))).toContain('color_thresholds');
+    expect(lineFields(schemas.entityParts('line', 'line', [], undefined, true))).toContain('color_thresholds');
+    expect(lineFields(schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' }))).toContain('color_thresholds');
+    for (const kind of ['bar', 'timeline', 'band']) expect(lineFields(schemas.entityParts(kind))).not.toContain('color_thresholds');
+  });
+
+  it('are removed by Reset all, and by their own reset', () => {
+    const config = { type: 'custom:chart-explorer-card', entities: [{ ...item, name: 'T' }] } as CardConfigInput;
+    expect(schemas.resetAll(config).entities).toEqual([{ entity: 'sensor.demo_temperature', name: 'T' }]);
+    expect(schemas.entitySets(item, 'color_thresholds')).toBe(true);
+    expect(schemas.resetEntity(item, ['color_thresholds'])).toBe('sensor.demo_temperature');
+  });
+
+  it('are found by the search box, and counted in the Line summary', () => {
+    expect(schemas.LABELS.color_thresholds).toBeTruthy();
+    expect(schemas.ENTITY_HELPERS.color_thresholds).toBeTruthy();
+    const hits = schemas.findSettings(schemas.LABELS.color_thresholds, schemas.BASE_FORM, false);
+    expect(hits.some((hit) => hit.field.name === 'color_thresholds' && hit.entity?.section?.id === 'e-line')).toBe(true);
+    const section = schemas.entityParts('line').sections.find((s) => s.id === 'e-line')!;
+    expect(schemas.sectionSummary(section, entityToForm(item, blue))).toContain('2 colour thresholds');
   });
 });
 
@@ -594,6 +652,7 @@ describe('editor resets', () => {
       average_over: '1h',
       show_range: true,
       show_extrema: true,
+      color_thresholds: [{ value: 20, color: '#e53935' }],
       divide_by: 'sensor.b',
       add: 'sensor.c',
       min_divisor: 1,
@@ -645,6 +704,7 @@ describe('editor resets', () => {
       show_unit: false,
       decimals: 1,
       y_axis: 'right',
+      color_thresholds: [{ value: 20, color: 'orange' }],
       faded: true,
       state_colors: { on: '#00ff00' },
     };

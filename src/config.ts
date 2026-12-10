@@ -61,8 +61,8 @@ export interface EntityConfigInput {
   /** Multiplies every value, for a unit the card cannot convert, such as 1000 to show kW as W. */
   multiply?: number;
   /**
-   * Moves the entity in time, as apexcharts-card's offset does: -8h draws, at
-   * each moment, the value from 8 hours earlier, so its points move 8 hours later.
+   * Moves the entity in time: -8h draws, at each moment, the value from 8 hours
+   * earlier, so its points move 8 hours later.
    */
   time_shift?: string;
   /** False keeps the entity in the values row only: no line, no scale. */

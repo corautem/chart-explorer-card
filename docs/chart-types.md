@@ -242,7 +242,7 @@ entities:
     time_shift: -8h
 ```
 
-`time_shift` works as apexcharts-card's `offset` does: `-8h` draws, at each moment, the value from 8 hours earlier, so the points move 8 hours later; `+30m` moves them 30 minutes earlier. The values row shows the value drawn at the present, and while you hover the one at the cursor; the CSV writes the shifted times.
+`time_shift` moves an entity in time: `-8h` draws, at each moment, the value from 8 hours earlier, so the points move 8 hours later; `+30m` moves them 30 minutes earlier. The values row shows the value drawn at the present, and while you hover the one at the cursor; the CSV writes the shifted times.
 
 ### A single number from its history
 

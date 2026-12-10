@@ -113,7 +113,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `decimals` | the entity's display precision; 2 for a ratio | Decimal places for the value. |
 | `show_in_header` | `true` | `false` hides the entity from the values row; its line stays. |
 | `show_in_chart` | `true` | `false` keeps the entity in the values row only, with its current value: no line, no scale of its own, nothing loaded. For totals or a forecast's remaining energy shown beside lines in another unit. |
-| `time_shift` | none | Moves the entity in time, as apexcharts-card's `offset` does: `-8h` draws, at each moment, the value from 8 hours earlier, so its points move 8 hours later; `+30m` moves them 30 minutes earlier. Lines, bars, lists and the values row follow, and so does the CSV. Not with `divide_by`. |
+| `time_shift` | none | Moves the entity in time: `-8h` draws, at each moment, the value from 8 hours earlier, so its points move 8 hours later; `+30m` moves them 30 minutes earlier. Lines, bars, lists and the values row follow, and so does the CSV. Not with `divide_by`. |
 | `show_unit` | `true` | `false` leaves the unit off the value above the chart and in the tooltip. |
 | `show_name` | `true` | `false` shows this entity's value or state without its name, and a timeline strip without the name above it. When every strip has it off, the space above the strips is not reserved. |
 | `faded` | `false` | Start with the line faded (YAML only). |

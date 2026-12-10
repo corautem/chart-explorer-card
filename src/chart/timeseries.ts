@@ -79,6 +79,8 @@ export interface PlotAxis {
   max?: number;
   /** Bars stand on zero, so their scale includes it. */
   zero?: boolean;
+  /** A logarithmic scale: values at or below zero are gaps and the range never reaches zero. */
+  log?: boolean;
 }
 
 /** A flat line at a fixed value, drawn after every other series; `key` is its series id. */
@@ -158,7 +160,28 @@ export function timeLabelHeight(xAxis: CardConfig['xAxis']): number {
   return xAxis.show ? xAxis.labelSize + 12 : 4;
 }
 
-export function buildOption(input: PlotInput): Record<string, unknown> {
+/** Takes what a log axis cannot draw (values and reference lines at or below zero) out of the input. */
+function withoutNonPositive(input: PlotInput): PlotInput {
+  const log = (axisIndex: number) => input.axes[axisIndex]?.log;
+  if (!input.axes.some((axis) => axis.log)) return input;
+  const positive = (v: number) => (v > 0 ? v : NaN);
+  return {
+    ...input,
+    series: input.series.map((s) =>
+      log(s.axisIndex)
+        ? {
+            ...s,
+            data: { t: s.data.t, v: s.data.v.map(positive) },
+            band: s.band && { ...s.band, low: s.band.low.map(positive), high: s.band.high.map(positive) },
+          }
+        : s,
+    ),
+    references: input.references?.filter((r) => !log(r.axisIndex) || r.value > 0),
+  };
+}
+
+export function buildOption(plot: PlotInput): Record<string, unknown> {
+  const input = withoutNonPositive(plot);
   const { theme, window } = input;
   const font = (size: number) => ({ color: theme.secondaryText, fontSize: size, fontFamily: theme.fontFamily });
   const extents = input.fadeRescale ? brightExtents(input) : [];
@@ -222,15 +245,18 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
     input.axes.forEach((axis, i) => {
       const bounds = axis.zero ? paddedZero : padded;
       // Zero stays on the axis, so a rescale to the bright lines does not apply to it.
-      const fit = input.yAxis.zero || axis.zero ? undefined : extents[i];
+      const fit = !axis.log && (input.yAxis.zero || axis.zero) ? undefined : extents[i];
+      // A log axis leaves its range to ECharts (round powers of ten) unless fade_rescale or y_axes sets it;
+      // y_axis_zero, the padding and a minimum of 0 do not apply, and nothing here may reach zero.
+      const fixed = (v: number | undefined) => (axis.log && !(v! > 0) ? undefined : v);
       yAxis.push({
-        type: 'value',
+        type: axis.log ? 'log' : 'value',
         position: axis.position,
         show: axis.show,
         // scale: false makes ECharts include zero.
         scale: !(input.yAxis.zero || axis.zero),
-        min: axis.min ?? fit?.min ?? bounds.min,
-        max: axis.max ?? fit?.max ?? bounds.max,
+        min: axis.log ? (fixed(axis.min) ?? fit?.min) : (axis.min ?? fit?.min ?? bounds.min),
+        max: axis.log ? (fixed(axis.max) ?? fit?.max) : (axis.max ?? fit?.max ?? bounds.max),
         splitNumber: 4,
         axisLine: { show: false },
         axisTick: { show: false },
@@ -812,6 +838,7 @@ function brightExtents(input: PlotInput): ({ min: number; max: number } | undefi
       high = Math.max(high, r.value);
     }
     if (!Number.isFinite(low)) return undefined;
+    if (input.axes[axisIndex].log) return low === high ? { min: low / 2, max: high * 2 } : { min: low, max: high };
     // A flat line at zero gets 0 to 1, as paddedBounds does, not a scale that runs below zero.
     if (low === 0 && high === 0) return { min: 0, max: 1 };
     if (low === high) {

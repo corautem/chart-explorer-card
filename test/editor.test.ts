@@ -133,6 +133,13 @@ describe('editor form data', () => {
     expect(fromForm(toForm(original), original, ['sensor.a']).y_axes).toEqual([{ id: 'left', min: 0, max: 60 }]);
   });
 
+  it('keeps scale: log on an entry when the editor saves', () => {
+    const original = { ...base, y_axes: [{ id: 'left', scale: 'log' as const }] };
+    expect(fromForm(toForm(original), original, ['sensor.a']).y_axes).toEqual([{ id: 'left', scale: 'log' }]);
+    const moved = { ...toForm(original), y_axes: [{ id: 'left', scale: 'log', side: 'right' }] };
+    expect(fromForm(moved, original, ['sensor.a']).y_axes).toEqual([{ id: 'left', scale: 'log', side: 'right' }]);
+  });
+
   it('writes the scales the editor changed, without emptied keys or entries', () => {
     const form = { ...toForm(base), y_axes: [{ id: 'left', min: undefined, side: 'right' }, { id: 'right', max: undefined }] };
     expect(fromForm(form, base, ['sensor.a']).y_axes).toEqual([{ id: 'left', side: 'right' }]);

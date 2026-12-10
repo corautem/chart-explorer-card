@@ -1876,6 +1876,7 @@ export class ChartExplorerCard extends LitElement {
       min: config.yAxes[id]?.min,
       max: config.yAxes[id]?.max,
       zero: withBars[i],
+      log: config.yAxes[id]?.scale === 'log',
     }));
     return { axes, ids, axisOf, factorOf };
   }

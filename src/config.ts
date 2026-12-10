@@ -117,6 +117,8 @@ export interface YAxisInput {
   max?: number;
   /** Where the scale's numbers show, one scale per side; `none` draws its lines without numbers. */
   side?: ScaleSide;
+  /** `log` draws the scale logarithmically; values at or below zero become gaps. Linear unless set. */
+  scale?: 'linear' | 'log';
 }
 
 export interface CardConfigInput {
@@ -323,7 +325,7 @@ export interface CardConfig {
   csv: CsvSettings;
   data: DataSettings;
   statistic?: 'mean' | 'min' | 'max';
-  yAxes: Record<string, { min?: number; max?: number; side?: ScaleSide }>;
+  yAxes: Record<string, { min?: number; max?: number; side?: ScaleSide; scale?: 'log' }>;
   referenceLines: ReferenceLine[];
 }
 
@@ -368,7 +370,7 @@ const ENTITY_KEYS = new Set([
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
   'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range',
 ]);
-const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side']);
+const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
 
 /** Option names the card does not read, as `name`, `entities[1].name` or `y_axes[0].name`; they are ignored. */
@@ -412,15 +414,22 @@ export function normalizeConfig(input: unknown): CardConfig {
     const side = axis.side == null ? undefined : oneOf(axis.side, `y_axes ${axis.id} side`, ['left', 'right', 'none'] as const, 'left');
     // A maximum that is not above the minimum would turn the scale upside down; fit instead.
     const range = min !== undefined && max !== undefined && max <= min ? {} : { min, max };
-    yAxes[axis.id] = { ...range, side };
+    const log = axis.scale == null ? false : oneOf(axis.scale, `y_axes ${axis.id} scale`, ['linear', 'log'] as const, 'linear') === 'log';
+    yAxes[axis.id] = { ...range, side, ...(log && { scale: 'log' as const }) };
+  }
+
+  const chartType = oneOf(c.chart_type, 'chart_type', CHART_TYPES, 'line');
+  const stacked = bool(c.stacked, 'stacked', false);
+  if ((stacked || chartType === 'area') && Object.values(yAxes).some((a) => a.scale === 'log')) {
+    throw new Error('y_axes: a logarithmic scale cannot be combined with stacked bars or stacked areas (chart_type: area), because stacked values add up and a log scale cannot show the sum. Use a linear scale or turn stacking off.');
   }
 
   const lineWidth = positiveNumber(c.line_width, 'line_width', 2);
   return {
     title: c.title === undefined || c.title === null ? undefined : String(c.title),
     entities: c.entities.flatMap((e, index) => normalizeEntity(e, index, lineWidth)),
-    chartType: oneOf(c.chart_type, 'chart_type', CHART_TYPES, 'line'),
-    stacked: bool(c.stacked, 'stacked', false),
+    chartType,
+    stacked,
     period: oneOf(c.period, 'period', ['auto', 'hour', 'day', 'week', 'month'], 'auto'),
     timeline: {
       rowHeight: clamp(positiveNumber(c.timeline_row_height, 'timeline_row_height', 22), 8, 80),

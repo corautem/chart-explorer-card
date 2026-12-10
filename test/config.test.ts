@@ -226,10 +226,28 @@ describe('unknownKeys', () => {
     expect(unknownKeys(raw)).toEqual(['titel', 'entities[1].colour', 'y_axes[0].color']);
   });
   it('is empty for a config that only uses options in docs/options.md', () => {
-    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }], reference_lines: [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dashed', y_axis: 'left' }] })).toEqual([]);
+    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right', scale: 'log' }], reference_lines: [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dashed', y_axis: 'left' }] })).toEqual([]);
     expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', show_range: true }] })).toEqual([]);
     expect(unknownKeys({ entities: [], reference_lines: [{ value: 21, colour: 'red' }] })).toEqual(['reference_lines[0].colour']);
     expect(unknownKeys(null)).toEqual([]);
+  });
+});
+
+describe('y_axes scale', () => {
+  const axes = (y_axes: unknown, extra: object = {}) => normalizeConfig({ entities: ['sensor.a'], y_axes, ...extra } as never);
+
+  it('is linear unless set, and log is read per scale', () => {
+    expect(axes([{ id: 'left' }]).yAxes.left.scale).toBeUndefined();
+    expect(axes([{ id: 'left', scale: 'linear' }]).yAxes.left.scale).toBeUndefined();
+    expect(axes([{ id: 'left', scale: 'log' }]).yAxes.left.scale).toBe('log');
+    expect(() => axes([{ id: 'left', scale: 'sqrt' }])).toThrow('scale');
+  });
+
+  it('refuses stacked bars and stacked areas on a log scale, in plain words', () => {
+    const log = [{ id: 'left', scale: 'log' }];
+    expect(() => axes(log, { stacked: true })).toThrow(/log/);
+    expect(() => axes(log, { chart_type: 'area' })).toThrow(/log/);
+    expect(axes([{ id: 'left' }], { stacked: true }).stacked).toBe(true);
   });
 });
 

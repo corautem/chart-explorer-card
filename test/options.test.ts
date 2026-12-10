@@ -307,3 +307,60 @@ describe('reference lines', () => {
     expect(max(buildOption({ ...rescaled, references: [reference('__ref:0', 21)] }))).toBeGreaterThanOrEqual(21);
   });
 });
+
+describe('logarithmic scale', () => {
+  type Axis = { type: string; min?: unknown; max?: unknown; scale?: boolean };
+  const axes = (option: Record<string, unknown>) => option.yAxis as Axis[];
+  const dataOf = (option: Record<string, unknown>, id: string) =>
+    ((option.series as { id: string; data: [number, number | null][] }[]).find((s) => s.id === id) as { data: [number, number | null][] }).data;
+  const logAxis = { position: 'left' as const, show: true, log: true };
+  const wide = (v: number[]): PlotSeries => ({ ...line('a'), data: { t: [NOW - 2 * HOUR, NOW - HOUR, NOW], v } });
+  const base = (series: PlotSeries[], extra: Partial<PlotInput> = {}): PlotInput => ({ ...input(NOW, series), axes: [logAxis], ...extra });
+
+  it('is off unless set: the option is the same as without the flag', () => {
+    const plain = input(NOW, [line('a')]);
+    const off = { ...plain, axes: [{ position: 'left' as const, show: true, log: false }] };
+    expect(JSON.stringify(buildOption(off))).toBe(JSON.stringify(buildOption(plain)));
+    expect(axes(buildOption(plain))[0].type).toBe('value');
+  });
+
+  it('makes the axis logarithmic and leaves its range to ECharts', () => {
+    const axis = axes(buildOption(base([wide([1, 10, 100])], { yAxis: { show: true, labelSize: 11, units: false, zero: true, grid: 'dashed' } })))[0];
+    expect(axis.type).toBe('log');
+    expect(axis.min).toBeUndefined();
+    expect(axis.max).toBeUndefined();
+  });
+
+  it('ignores a fixed minimum at or below zero but keeps a positive one', () => {
+    expect(axes(buildOption(base([wide([1, 10, 100])], { axes: [{ ...logAxis, min: 0 }] })))[0].min).toBeUndefined();
+    expect(axes(buildOption(base([wide([1, 10, 100])], { axes: [{ ...logAxis, min: 0.5, max: 500 }] })))[0]).toMatchObject({ min: 0.5, max: 500 });
+  });
+
+  it('turns values at or below zero into gaps', () => {
+    const data = dataOf(buildOption(base([wide([0, -3, 5])])), 'a');
+    expect(data.map((p) => p[1])).toEqual([null, null, 5]);
+  });
+
+  it('keeps the rescaled range above zero, even for a flat line', () => {
+    const rescaled = { fadeRescale: true };
+    const spread = axes(buildOption(base([wide([0, 2, 50])], rescaled)))[0];
+    expect(spread.min as number).toBeGreaterThan(0);
+    const flat = axes(buildOption(base([wide([4, 4, 4])], rescaled)))[0];
+    expect(flat.min as number).toBeGreaterThan(0);
+    expect(flat.max as number).toBeGreaterThan(flat.min as number);
+    const none = axes(buildOption(base([wide([0, 0, 0])], rescaled)))[0];
+    expect(none.min === undefined || (none.min as number) > 0).toBe(true);
+  });
+
+  it('leaves reference lines and range bands at or below zero out', () => {
+    const ranged = { ...wide([2, 3, 4]), band: { low: [-1, 1, 2], high: [3, 4, 5], opacity: 0.2 } };
+    const ref = (key: string, value: number): PlotReference => ({ key, name: 'Target', color: '#e53935', lineStyle: 'dashed', value, axisIndex: 0 });
+    const option = buildOption(base([ranged], { references: [ref('__ref:0', 0), ref('__ref:1', 30)], fadeRescale: true }));
+    const drawn = (option.series as { id: string }[]).map((s) => s.id);
+    expect(drawn).not.toContain('__ref:0');
+    expect(drawn).toContain('__ref:1');
+    const range = (option.series as { id: string; data: number[][] }[]).find((s) => s.id === 'a:range') as { data: number[][] };
+    expect(range.data.map((p) => p[1])).toEqual([NaN, 1, 2]);
+    expect(axes(option)[0].min as number).toBeGreaterThan(0);
+  });
+});

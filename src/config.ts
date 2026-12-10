@@ -100,6 +100,16 @@ export interface EntityConfigInput {
 
 export type ScaleSide = 'left' | 'right' | 'none';
 
+/** A flat line at a fixed value, such as a target temperature. */
+export interface ReferenceLineInput {
+  value: number;
+  name?: string;
+  color?: string;
+  line_style?: Exclude<LineStyle, 'none'>;
+  /** The scale it sits on, as an entity's `y_axis`; the first scale by default. */
+  y_axis?: string;
+}
+
 export interface YAxisInput {
   id: string;
   min?: number;
@@ -187,6 +197,7 @@ export interface CardConfigInput {
   five_minute_max_days?: number;
   hourly_max_days?: number;
   y_axes?: YAxisInput[];
+  reference_lines?: ReferenceLineInput[];
 }
 
 /** The meters of a ratio row besides the entity itself. */
@@ -310,6 +321,15 @@ export interface CardConfig {
   data: DataSettings;
   statistic?: 'mean' | 'min' | 'max';
   yAxes: Record<string, { min?: number; max?: number; side?: ScaleSide }>;
+  referenceLines: ReferenceLine[];
+}
+
+export interface ReferenceLine {
+  value: number;
+  name?: string;
+  color?: string;
+  lineStyle: Exclude<LineStyle, 'none'>;
+  yAxis?: string;
 }
 
 export const DEFAULT_QUICK_RANGES = ['1h', '6h', '12h', '24h', '7d', '30d', '1y'];
@@ -338,7 +358,7 @@ const CARD_KEYS = new Set([
   'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'show_now_line', 'x_axis_show',
   'x_axis_label_size', 'x_axis_grid', 'y_axis_show', 'y_axis_label_size', 'y_axis_grid', 'grid_style', 'y_axis_units',
   'y_axis_zero', 'csv_separator', 'csv_decimal', 'csv_fill', 'data_source', 'statistic', 'raw_max_hours',
-  'five_minute_max_days', 'hourly_max_days', 'y_axes',
+  'five_minute_max_days', 'hourly_max_days', 'y_axes', 'reference_lines',
 ]);
 const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
@@ -346,6 +366,7 @@ const ENTITY_KEYS = new Set([
   'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side']);
+const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
 
 /** Option names the card does not read, as `name`, `entities[1].name` or `y_axes[0].name`; they are ignored. */
 export function unknownKeys(raw: unknown): string[] {
@@ -355,9 +376,10 @@ export function unknownKeys(raw: unknown): string[] {
     for (const key of Object.keys(value)) if (!known.has(key)) out.push(path + key);
   };
   scan(raw, CARD_KEYS, '');
-  const c = raw as { entities?: unknown; y_axes?: unknown } | null | undefined;
+  const c = raw as { entities?: unknown; y_axes?: unknown; reference_lines?: unknown } | null | undefined;
   if (Array.isArray(c?.entities)) c.entities.forEach((e, i) => scan(e, ENTITY_KEYS, `entities[${i}].`));
   if (Array.isArray(c?.y_axes)) c.y_axes.forEach((a, i) => scan(a, Y_AXIS_KEYS, `y_axes[${i}].`));
+  if (Array.isArray(c?.reference_lines)) c.reference_lines.forEach((l, i) => scan(l, REFERENCE_KEYS, `reference_lines[${i}].`));
   return out;
 }
 
@@ -472,7 +494,26 @@ export function normalizeConfig(input: unknown): CardConfig {
     statistic:
       c.statistic === undefined ? undefined : oneOf<'mean' | 'min' | 'max'>(c.statistic, 'statistic', ['mean', 'min', 'max'], 'mean'),
     yAxes,
+    referenceLines: referenceLines(c.reference_lines),
   };
+}
+
+function referenceLines(value: unknown): ReferenceLine[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) throw new Error('reference_lines must be a list of { value: ... } entries.');
+  return value.map((item: ReferenceLineInput, i) => {
+    const where = `Reference line ${i + 1}`;
+    if (!item || typeof item !== 'object') throw new Error(`${where} must be { value: ... }, with a number such as 21.`);
+    const amount = optionalNumber(item.value, `${where} value`);
+    if (amount === undefined) throw new Error(`${where} value must be a number, such as 21.`);
+    return {
+      value: amount,
+      name: item.name === undefined || item.name === null || item.name === '' ? undefined : String(item.name),
+      color: cssColor(item.color),
+      lineStyle: oneOf(item.line_style, `${where} line_style`, ['solid', 'dashed', 'dotted'] as const, 'dashed'),
+      yAxis: item.y_axis === undefined ? undefined : String(item.y_axis),
+    };
+  });
 }
 
 /**

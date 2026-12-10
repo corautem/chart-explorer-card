@@ -288,7 +288,7 @@ describe('editor summaries', () => {
 describe('editor groups', () => {
   type Field = { name: string };
   // Keys a group edits that a card with nothing set leaves out of the form.
-  const UNSET_AT_DEFAULTS = ['title', 'y_axes', ...schemas.CARD_COLORS];
+  const UNSET_AT_DEFAULTS = ['title', 'y_axes', 'reference_lines', ...schemas.CARD_COLORS];
   const keys = schemas.GROUPS.flatMap(schemas.groupKeys);
 
   it('puts every setting of the form in exactly one group', () => {
@@ -543,5 +543,50 @@ describe('editor resets', () => {
     const copy = structuredClone(config);
     expect(schemas.resetAll(config)).toStrictEqual({ type: 'custom:chart-explorer-card', title: 'Heating', ...ha, entities: [kept, 'sensor.d', 'sensor.e'] });
     expect(config).toStrictEqual(copy);
+  });
+});
+
+describe('editor reference lines', () => {
+  const plain: CardConfigInput = { type: 'custom:chart-explorer-card', entities: ['sensor.demo_power'] };
+  const lines = [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dotted', y_axis: 'right' }, { value: 5 }];
+  const save = (config: CardConfigInput) => fromForm(toForm(config), config, ['sensor.demo_power']) as Record<string, unknown>;
+
+  it('keeps the lines through a save, and writes none for a card without them', () => {
+    expect(save({ ...plain, reference_lines: lines } as CardConfigInput).reference_lines).toEqual(lines);
+    expect(save(plain)).not.toHaveProperty('reference_lines');
+  });
+
+  it('writes a line as the form shows it, leaving out what is automatic or blank', () => {
+    const form = { ...toForm(plain), reference_lines: [{ value: 21, name: '', color: undefined, line_style: 'dashed', y_axis: 'auto' }, { name: 'No value' }] };
+    expect(fromForm(form, plain, ['sensor.demo_power']).reference_lines).toEqual([{ value: 21 }]);
+  });
+
+  it('shows a line in the picker and writes back only a colour the user picked', () => {
+    const data = schemas.referenceToForm({ value: 21, color: '#e53935' }, '#727272');
+    expect(data).toMatchObject({ value: 21, color: [229, 57, 53], line_style: 'dashed', y_axis: 'auto' });
+    expect(schemas.referenceToForm({ value: 21 }, '#727272').color).toEqual([114, 114, 114]);
+    expect(schemas.referenceFromForm(schemas.referenceToForm({ value: 21 }, '#727272'), { value: 21 }, '#727272')).toEqual({ value: 21 });
+    expect(schemas.referenceFromForm({ ...data, color: [1, 2, 3], y_axis: 'right', line_style: 'solid', name: 'Max' }, { value: 21 }, '#727272')).toEqual({
+      value: 21,
+      name: 'Max',
+      color: '#010203',
+      line_style: 'solid',
+      y_axis: 'right',
+    });
+  });
+
+  it('is dropped by Reset all and by resetting the group', () => {
+    const config = { ...plain, height: 300, reference_lines: lines } as CardConfigInput;
+    expect(schemas.resetAll(config)).toEqual(plain);
+    const reset = schemas.resetKeys(toForm(config), config, ['reference_lines']);
+    expect(fromForm(reset.form, reset.config, ['sensor.demo_power'])).toEqual({ ...plain, height: 300 });
+  });
+
+  it('has a group on the Style tab, after Scales', () => {
+    const style = schemas.GROUPS.filter((g) => g.tab === 'style').map((g) => g.id);
+    expect(style.indexOf('reference-lines')).toBe(style.indexOf('scales') + 1);
+    const group = schemas.GROUPS.find((g) => g.id === 'reference-lines')!;
+    expect(group.summary?.({ reference_lines: lines })).toBe('2 lines');
+    expect(group.summary?.({})).toBe('None');
   });
 });

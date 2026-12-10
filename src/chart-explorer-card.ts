@@ -1447,7 +1447,7 @@ export class ChartExplorerCard extends LitElement {
     const now = Date.now();
     const width = chart.getWidth() || this._chartWidth || 600;
     const columns = Math.max(60, Math.round(width));
-    const { axes, axisOf, factorOf } = this._axes(config);
+    const { axes, ids, axisOf, factorOf } = this._axes(config);
     const axis = this._axisFor(w);
     const extendTo = Math.min(w.end, now);
     const pixel = (w.end - w.start) / columns;
@@ -1577,6 +1577,15 @@ export class ChartExplorerCard extends LitElement {
       series,
       bars,
       bands,
+      references: config.referenceLines.map((line, i) => ({
+        key: `__ref:${i}`,
+        name: line.name,
+        color: line.color ?? theme.secondaryText,
+        lineStyle: line.lineStyle,
+        value: line.value,
+        // A scale no entity uses, or none named, is the first one.
+        axisIndex: Math.max(0, ids.indexOf(line.yAxis ?? '')),
+      })),
       timeline: strips.length
         ? { rows: strips, rowHeight: config.timeline.rowHeight, names: stripNames(config.timeline.names, stripRows), labels: config.timeline.labels, inset: this._inset }
         : undefined,
@@ -1828,7 +1837,7 @@ export class ChartExplorerCard extends LitElement {
    * of one family, such as W and kW, share a scale in the first one's unit; the
    * others are converted for drawing (`factorOf`), and their values keep their own unit.
    */
-  private _axes(config: CardConfig): { axes: PlotAxis[]; axisOf: Map<string, number>; factorOf: Map<string, number> } {
+  private _axes(config: CardConfig): { axes: PlotAxis[]; ids: string[]; axisOf: Map<string, number>; factorOf: Map<string, number> } {
     const ids: string[] = [];
     const axisUnits: string[] = [];
     const withBars: boolean[] = [];
@@ -1866,7 +1875,7 @@ export class ChartExplorerCard extends LitElement {
       max: config.yAxes[id]?.max,
       zero: withBars[i],
     }));
-    return { axes, axisOf, factorOf };
+    return { axes, ids, axisOf, factorOf };
   }
 
   /** A row's value at `ms`, as the tooltip writes it. */

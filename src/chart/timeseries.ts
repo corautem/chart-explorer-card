@@ -81,6 +81,16 @@ export interface PlotAxis {
   zero?: boolean;
 }
 
+/** A flat line at a fixed value, drawn after every other series; `key` is its series id. */
+export interface PlotReference {
+  key: string;
+  name?: string;
+  color: string;
+  lineStyle: 'solid' | 'dashed' | 'dotted';
+  value: number;
+  axisIndex: number;
+}
+
 export interface PlotInput {
   window: TimeWindow;
   /** Edges of the time axis: the window plus any space before and after it. */
@@ -92,6 +102,8 @@ export interface PlotInput {
   series: PlotSeries[];
   bars: PlotBar[];
   bands: PlotBand[];
+  /** Lines at fixed values; none unless the card sets reference_lines. */
+  references?: PlotReference[];
   timeline?: TimelineSettings;
   /** False when every entity is a timeline strip: only the strips are drawn. */
   hasMain: boolean;
@@ -250,6 +262,7 @@ export function buildOption(input: PlotInput): Record<string, unknown> {
       const tip = liveTip(line, input);
       if (tip) series.push(tip);
     }
+    for (const reference of input.references ?? []) series.push(referenceSeries(reference, input));
   }
 
   if (strips) {
@@ -631,6 +644,37 @@ function rangeSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
   };
 }
 
+const dash = (style: LineStyle) => (style === 'dashed' ? [6, 4] : style === 'dotted' ? [1, 4] : 'solid');
+
+/** Two points across the whole time axis, so a drag shows the line without a rebuild; the name sits above its left end. */
+function referenceSeries(r: PlotReference, input: PlotInput): Record<string, unknown> {
+  const left: [number, number] = [input.axisStart, r.value];
+  const label = {
+    show: true,
+    position: 'top',
+    align: 'left',
+    distance: 2,
+    formatter: r.name,
+    color: r.color,
+    fontSize: NAME_SIZE,
+    fontFamily: input.theme.fontFamily,
+  };
+  return {
+    type: 'line',
+    id: r.key,
+    name: r.name,
+    yAxisIndex: r.axisIndex,
+    data: [r.name ? { value: left, label } : left, [input.axisEnd, r.value]],
+    showSymbol: false,
+    symbol: 'none',
+    silent: true,
+    z: 1,
+    animation: input.animation,
+    lineStyle: { color: r.color, width: 1.5, type: dash(r.lineStyle) },
+    emphasis: { disabled: true },
+  };
+}
+
 function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
   const opacity = strength(input, s.key, s.faded);
   const hidden = s.lineStyle === 'none';
@@ -660,7 +704,7 @@ function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
       color: s.color,
       width: hidden ? 0 : s.width,
       opacity: hidden ? 0 : opacity,
-      type: s.lineStyle === 'dashed' ? [6, 4] : s.lineStyle === 'dotted' ? [1, 4] : 'solid',
+      type: dash(s.lineStyle),
       cap: 'round',
       join: 'round',
     },
@@ -760,6 +804,12 @@ function brightExtents(input: PlotInput): ({ min: number; max: number } | undefi
           if (value > high) high = value;
         }
       }
+    }
+    // A reference line outside the bright lines stays in view.
+    for (const r of input.references ?? []) {
+      if (r.axisIndex !== axisIndex || !Number.isFinite(low)) continue;
+      low = Math.min(low, r.value);
+      high = Math.max(high, r.value);
     }
     if (!Number.isFinite(low)) return undefined;
     // A flat line at zero gets 0 to 1, as paddedBounds does, not a scale that runs below zero.

@@ -226,7 +226,32 @@ describe('unknownKeys', () => {
     expect(unknownKeys(raw)).toEqual(['titel', 'entities[1].colour', 'y_axes[0].color']);
   });
   it('is empty for a config that only uses options in docs/options.md', () => {
-    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }] })).toEqual([]);
+    expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }], reference_lines: [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dashed', y_axis: 'left' }] })).toEqual([]);
+    expect(unknownKeys({ entities: [], reference_lines: [{ value: 21, colour: 'red' }] })).toEqual(['reference_lines[0].colour']);
     expect(unknownKeys(null)).toEqual([]);
+  });
+});
+
+describe('reference lines', () => {
+  const base = { type: 'custom:chart-explorer-card', entities: ['sensor.demo_power'] };
+  const lines = (reference_lines: unknown) => normalizeConfig({ ...base, reference_lines }).referenceLines;
+
+  it('are off unless set', () => {
+    expect(normalizeConfig(base).referenceLines).toEqual([]);
+  });
+
+  it('read value, name, colour, line type and scale, with a dashed line by default', () => {
+    expect(lines([{ value: 21, name: 'Target', color: '#e53935', line_style: 'dotted', y_axis: 'right' }, { value: '-3.5' }])).toEqual([
+      { value: 21, name: 'Target', color: '#e53935', lineStyle: 'dotted', yAxis: 'right' },
+      { value: -3.5, name: undefined, color: undefined, lineStyle: 'dashed', yAxis: undefined },
+    ]);
+  });
+
+  it('name what is wrong with a line', () => {
+    expect(() => lines('21')).toThrow('reference_lines must be a list');
+    expect(() => lines([21])).toThrow('Reference line 1');
+    expect(() => lines([{ value: 1 }, { name: 'Target' }])).toThrow(/Reference line 2.*value.*number/);
+    expect(() => lines([{ value: 'high' }])).toThrow(/Reference line 1.*value.*number/);
+    expect(() => lines([{ value: 1, line_style: 'none' }])).toThrow(/Reference line 1 line_style must be one of: solid, dashed, dotted/);
   });
 });

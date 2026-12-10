@@ -1,5 +1,5 @@
 import { LitElement, css, html, nothing, svg } from 'lit';
-import type { AttributeSourceInput, CardConfigInput, EntityConfigInput, YAxisInput } from '../config';
+import type { AttributeSourceInput, CardConfigInput, EntityConfigInput, ReferenceLineInput, YAxisInput } from '../config';
 import { defaultSide, pickSide, scaleId, scaleSides } from '../units';
 import type { HomeAssistant } from '../ha-types';
 import { readTheme, readableColor, seriesColor, toRgb } from '../chart/theme';
@@ -22,6 +22,9 @@ import {
   TOOLBAR_POSITION_SCHEMA,
   X_AXIS_SCHEMA,
   Y_AXIS_SCHEMA,
+  referenceFromForm,
+  referenceSchema,
+  referenceToForm,
   scaleSchema,
   describe,
   entityFromForm,
@@ -576,6 +579,8 @@ class ChartExplorerCardEditor extends LitElement {
         return html`<h4>${t('time_axis')}</h4>${this._settingsForm(X_AXIS_SCHEMA)}<h4>${t('value_axis')}</h4>${this._settingsForm(Y_AXIS_SCHEMA)}`;
       case 'scales':
         return this._renderScales();
+      case 'reference-lines':
+        return this._renderReferenceLines();
       case 'data':
         return html`${this._help ? html`<p class="note">${t('data_note')}</p>` : nothing}
           ${form()}`;
@@ -603,14 +608,48 @@ class ChartExplorerCardEditor extends LitElement {
     return scales;
   }
 
+  /** The scales as select options; a scale an entity named itself shows that name beside its unit. */
+  private _scaleOptions(): [string, string][] {
+    return this._scales().map((s): [string, string] => [s.id, !s.unit ? s.id : /^(left|right|unit:)/.test(s.id) ? s.unit : `${s.unit} (${s.id})`]);
+  }
+
+  /** The saved lines, one row of fields each, with a button to remove it and one to add another. */
+  private _renderReferenceLines() {
+    const lines = Array.isArray(this._form.reference_lines) ? (this._form.reference_lines as ReferenceLineInput[]) : [];
+    const automatic = readTheme(this, this._dark).secondaryText;
+    const schema = referenceSchema(this._scaleOptions());
+    const set = (next: ReferenceLineInput[]) => this._patch({ reference_lines: next });
+    return html`${lines.map(
+      (line, index) => html`<div class="ref-line" data-line=${index}>
+        <ha-form
+          .hass=${this.hass}
+          .data=${referenceToForm(line, automatic)}
+          .schema=${schema}
+          .computeLabel=${(field: { name: string }) => LABELS[`reference_${field.name}`] ?? field.name}
+          .computeHelper=${(field: { name: string }) => (this._help ? HELPERS[`reference_${field.name}`] : undefined)}
+          @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
+            event.stopPropagation();
+            // A cleared number box gives no number: the line keeps its value.
+            const value = Number.isFinite(event.detail.value.value) ? event.detail.value.value : line.value;
+            set(lines.map((was, i) => (i === index ? referenceFromForm({ ...event.detail.value, value }, was, automatic) : was)));
+          }}
+        ></ha-form>
+        <button class="icon remove-reference" title="Remove" aria-label="Remove reference line ${index + 1}" @click=${() => set(lines.filter((_, i) => i !== index))}>
+          ${icon('delete')}
+        </button>
+      </div>`,
+    )}
+    <div class="add-state">
+      <button class="add-reference" @click=${() => set([...lines, { value: 0 }])}>Add a reference line</button>
+    </div>`;
+  }
+
   /** For each side, the scale shown there and that scale's range, written to its `y_axes` entry. */
   private _renderScales() {
     const entries = this._scaleEntries();
-    const scales = this._scales();
-    const ids = scales.map((scale) => scale.id);
+    const ids = this._scales().map((scale) => scale.id);
     const sides = scaleSides(ids, (id) => entries.find((e) => e.id === id)?.side);
-    // A scale an entity named itself shows that name beside its unit.
-    const options = scales.map((s): [string, string] => [s.id, !s.unit ? s.id : /^(left|right|unit:)/.test(s.id) ? s.unit : `${s.unit} (${s.id})`]);
+    const options = this._scaleOptions();
     return (['right', 'left'] as const).map((side, index) => {
       const holder: string | undefined = ids[sides.indexOf(side)];
       const entry: Partial<YAxisInput> = (holder && entries.find((e) => e.id === holder)) || {};
@@ -2305,6 +2344,17 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .add-range .span-text.invalid {
       border-color: var(--error-color, #db4437);
+    }
+    .ref-line {
+      display: flex;
+      align-items: flex-start;
+      gap: var(--ha-space-2, 8px);
+      padding-bottom: var(--ha-space-2, 8px);
+      border-bottom: 1px solid var(--divider-color);
+    }
+    .ref-line ha-form {
+      flex: 1;
+      min-width: 0;
     }
     .add-state {
       display: flex;

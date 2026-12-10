@@ -1374,6 +1374,77 @@ try {
     await context.close();
   }
 
+  // ---- N1: reference lines in the card and in the editor ----
+  {
+    const lines = [{ value: 21, name: 'Target', color: '#e53935' }, { value: 3, line_style: 'solid', y_axis: 'nonexistent' }];
+    const { page, context, errors } = await open(`?only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify({ reference_lines: lines }))}`);
+    await page.waitForTimeout(1500);
+    const drawn = await page.evaluate((sel) => {
+      const chart = document.querySelector(sel)._chart;
+      const option = chart.getOption();
+      const refs = option.series.filter((s) => String(s.id).startsWith('__ref'));
+      // The automatic range is a function of the data, so read the scale itself.
+      const max = chart.getModel().getComponent('yAxis', 0).axis.scale.getExtent()[1];
+      return { ids: option.series.map((s) => s.id), refs: refs.map((s) => ({ axis: s.yAxisIndex, values: s.data.map((p) => (p.value ?? p)[1]) })), max };
+    }, card());
+    check('reference lines are drawn after every other series, on the first scale when the scale is unknown',
+      drawn.refs.length === 2 && drawn.ids.slice(-2).every((id) => String(id).startsWith('__ref')) && drawn.refs.every((r) => r.axis === 0), JSON.stringify(drawn));
+    check('each reference line is two points at its value, and the scale reaches the highest', drawn.refs[0]?.values.join() === '21,21' && drawn.refs[1]?.values.join() === '3,3' && drawn.max >= 21, JSON.stringify(drawn));
+    const rows = await page.evaluate((sel) => document.querySelector(sel)._config.entities.length, card());
+    check('reference lines are not in the values row', (await page.locator(`${card()} .item`).count()) === rows, String(rows));
+    check('no page errors with reference lines', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+  {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50', { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const saved = async () => JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    const group = `${ed} .group[data-group="reference-lines"]`;
+    const line = (n) => `${group} .ref-line[data-line="${n}"]`;
+    const typed = async (n, field, text) => {
+      await page.locator(`${line(n)} [data-field="${field}"]`).fill(text);
+      await page.locator(`${line(n)} [data-field="${field}"]`).dispatchEvent('change');
+      await page.waitForTimeout(250);
+    };
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    check('Reference lines is a group on the Style tab, right after Scales', await page.locator(`${ed} .group[data-group="scales"] + .group[data-group="reference-lines"]`).count() === 1);
+    await page.locator(`${group} .group-head`).click();
+    check('a card without reference lines saves none', !('reference_lines' in (await saved())));
+    await page.locator(`${group} .add-reference`).click();
+    await page.waitForTimeout(300);
+    check('Add a line saves a line at 0', isDeepStrictEqual((await saved()).reference_lines, [{ value: 0 }]), JSON.stringify((await saved()).reference_lines));
+    await typed(0, 'value', '21');
+    await typed(0, 'name', 'Target');
+    await page.locator(`${line(0)} [data-field="line_style"]`).selectOption('solid');
+    await page.waitForTimeout(250);
+    check('value, name and line type are saved', isDeepStrictEqual((await saved()).reference_lines, [{ value: 21, name: 'Target', line_style: 'solid' }]), JSON.stringify((await saved()).reference_lines));
+    check('the scale choice lists automatic and the chart scales', (await page.locator(`${line(0)} [data-field="y_axis"] option`).count()) >= 2);
+    await page.locator(`${group} .add-reference`).click();
+    await page.waitForTimeout(300);
+    check('a second line is added', (await saved()).reference_lines?.length === 2);
+    await page.locator(`${line(0)} .remove-reference`).click();
+    await page.waitForTimeout(300);
+    check('Remove takes that line out and keeps the other', isDeepStrictEqual((await saved()).reference_lines, [{ value: 0 }]), JSON.stringify((await saved()).reference_lines));
+    await typed(0, 'value', '21');
+    await page.locator(`${group} .group-reset`).click();
+    await page.waitForTimeout(300);
+    check('the group reset removes every line', !('reference_lines' in (await saved())));
+    await page.locator(`${group} .add-reference`).click();
+    await page.waitForTimeout(300);
+    const before = await saved();
+    await page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
+    await page.locator(`${ed} .reset-all`).click();
+    await page.locator(`${ed} .reset-confirm button:not(.cancel)`).click();
+    await page.waitForTimeout(300);
+    check('Reset all removes the reference lines', before.reference_lines?.length === 1 && !('reference_lines' in (await saved())), JSON.stringify(await saved()));
+    await page.locator(`${ed} .reset-all`).click();
+    await page.waitForTimeout(300);
+    check('Undo brings them back', isDeepStrictEqual((await saved()).reference_lines, before.reference_lines));
+    check('no page errors in the reference line editor', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
   // ---- Editor Reset all, and Undo ----
   {
     const ed = 'chart-explorer-card-editor';

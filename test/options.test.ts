@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildOption, FOCUS_DIM, focusPatch, type PlotBar, type PlotInput, type PlotSeries } from '../src/chart/timeseries';
+import { buildOption, FOCUS_DIM, focusPatch, type PlotBar, type PlotInput, type PlotReference, type PlotSeries } from '../src/chart/timeseries';
 import type { Theme } from '../src/chart/theme';
 import { buildHeatmapOption } from '../src/chart/heatmap';
 import { buildPieOption } from '../src/chart/pie';
@@ -247,5 +247,53 @@ describe('fade rescale and zero', () => {
   });
   it('keeps zero on an axis that includes it by itself', () => {
     expect(typeof yMin({ axes: [{ position: 'left', show: true, zero: true }] })).toBe('function');
+  });
+});
+
+describe('reference lines', () => {
+  const reference = (key: string, value: number): PlotReference => ({ key, name: 'Target', color: '#e53935', lineStyle: 'dashed', value, axisIndex: 0 });
+  type Drawn = { id?: string; type?: string; yAxisIndex?: number; data?: unknown; silent?: boolean; showSymbol?: boolean };
+  const seriesOf = (option: Record<string, unknown>) => option.series as Drawn[];
+  const plain = input(NOW, [line('a'), line('b')]);
+
+  it('adds nothing to a chart without them', () => {
+    // JSON drops the formatter functions, which are new closures on every call.
+    expect(JSON.stringify(buildOption({ ...plain, references: [] }))).toBe(JSON.stringify(buildOption(plain)));
+  });
+
+  it('draws each as one flat line over the whole time axis, after every other series', () => {
+    const without = seriesOf(buildOption(plain));
+    const drawn = seriesOf(buildOption({ ...plain, references: [reference('__ref:0', 21), reference('__ref:1', 5)] }));
+    expect(drawn.length).toBe(without.length + 2);
+    expect(drawn.slice(0, without.length)).toEqual(without);
+    const [first, second] = drawn.slice(without.length);
+    expect(first).toMatchObject({ type: 'line', id: '__ref:0', yAxisIndex: 0, silent: true, showSymbol: false });
+    const points = (s: Drawn) => (s.data as ({ value: number[] } | number[])[]).map((p) => (Array.isArray(p) ? p : p.value));
+    expect(points(first)).toEqual([[plain.axisStart, 21], [plain.axisEnd, 21]]);
+    expect(points(second)).toEqual([[plain.axisStart, 5], [plain.axisEnd, 5]]);
+  });
+
+  it('keeps the entity series and what line focus patches as they were', () => {
+    const refs = { references: [reference('__ref:0', 21)] };
+    expect(focusPatch({ ...plain, ...refs, focus: 'a' })).toEqual(focusPatch({ ...plain, focus: 'a' }));
+    const ids = (option: Record<string, unknown>) => seriesOf(option).map((s) => s.id);
+    expect(ids(buildOption({ ...plain, ...refs }))).toEqual([...ids(buildOption(plain)), '__ref:0']);
+  });
+
+  it('draws the line type and colour given, with the name only when there is one', () => {
+    const [solid, dotted] = seriesOf(
+      buildOption({ ...plain, references: [{ ...reference('__ref:0', 1), lineStyle: 'solid', name: undefined }, { ...reference('__ref:1', 2), lineStyle: 'dotted' }] }),
+    ).slice(-2) as { lineStyle: { type: unknown; color: string }; data: { label?: { show: boolean; formatter: string } }[] }[];
+    expect(solid.lineStyle).toMatchObject({ type: 'solid', color: '#e53935' });
+    expect(dotted.lineStyle.type).not.toBe('solid');
+    expect(solid.data[0].label).toBeUndefined();
+    expect(dotted.data[0].label).toMatchObject({ show: true, formatter: 'Target' });
+  });
+
+  it('keeps a value outside the lines in view when the scale rescales to bright lines', () => {
+    const rescaled = { ...plain, fadeRescale: true };
+    const max = (option: Record<string, unknown>) => (option.yAxis as { max: number }[])[0].max;
+    expect(max(buildOption(rescaled))).toBeLessThan(5);
+    expect(max(buildOption({ ...rescaled, references: [reference('__ref:0', 21)] }))).toBeGreaterThanOrEqual(21);
   });
 });

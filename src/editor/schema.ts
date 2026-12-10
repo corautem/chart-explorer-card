@@ -8,6 +8,7 @@ import {
   type AttributeValueInput,
   type CardConfigInput,
   type EntityConfigInput,
+  type ReferenceLineInput,
   type YAxisInput,
 } from '../config';
 import { shadeColor, toHex, toRgb } from '../chart/theme';
@@ -139,6 +140,7 @@ const ORDER = [
   'y_axis_units',
   'y_axis_zero',
   'y_axes',
+  'reference_lines',
   'lightweight',
   'animation',
   'data_source',
@@ -266,6 +268,8 @@ export function fromForm(form: FormData, original: CardConfigInput, entities: En
   if (!out.x_padding_left && isLength(original.x_padding_left)) out.x_padding_left = original.x_padding_left;
   const scales = tidyScales(form.y_axes);
   if (scales.length) out.y_axes = scales;
+  const references = tidyReferences(form.reference_lines);
+  if (references.length) out.reference_lines = references;
 
   for (const [key, value] of Object.entries(original)) {
     if (!(key in out) && !ORDER.includes(key) && key !== 'recorder_days') out[key] = value;
@@ -508,6 +512,11 @@ export const LABELS: Record<string, string> = {
   y_axis_units: 'Show units above the axes',
   y_axis_zero: 'Always include zero',
   scale_unit: 'Unit',
+  reference_value: 'Value',
+  reference_name: 'Name',
+  reference_color: 'Colour',
+  reference_line_style: 'Line',
+  reference_y_axis: 'Scale',
   scale_min: 'Lowest value',
   scale_max: 'Highest value',
   lightweight: 'Lightweight mode',
@@ -590,6 +599,8 @@ export const HELPERS: Record<string, string> = {
   y_axis_units: 'Writes the unit, such as °C or W, at the top of each axis.',
   y_axis_zero: 'Each axis starts at zero instead of fitting the values closely. Turns off Rescale the axis when a line is faded.',
   scale_unit: 'The unit whose numbers show on this side. By default the first unit is on the right and the second on the left; picking the other side\'s unit swaps them. Units on neither side keep their lines without numbers. Lowest and highest values stay with their unit.',
+  reference_name: 'Drawn above the left end of the line. Empty draws no name.',
+  reference_y_axis: 'The scale the value is read on. Automatic is the first scale.',
   scale_min: 'Empty fits the scale to the values shown.',
   scale_max: 'Empty fits the scale to the values shown. A highest value not above the lowest is ignored.',
   lightweight: 'No animations, and live updates redraw the chart at most every 10 seconds. Saves processor time and battery on tablets and phones.',
@@ -788,6 +799,54 @@ export const scaleSchema = (scales: [id: string, label: string][], range: boolea
   { name: 'scale_unit', selector: select([...scales, ['none', 'None']]) },
   ...(range ? [grid({ name: 'scale_min', selector: { number: { mode: 'box', step: 'any' } } }, { name: 'scale_max', selector: { number: { mode: 'box', step: 'any' } } })] : []),
 ];
+
+/** One reference line's fields; `scales` are the chart's scales, the first being what Automatic means. */
+export const referenceSchema = (scales: [id: string, label: string][]): unknown[] => [
+  grid({ name: 'value', selector: { number: { mode: 'box', step: 'any' } } }, { name: 'name', selector: { text: {} } }),
+  grid(
+    { name: 'color', selector: { color_rgb: {} } },
+    {
+      name: 'line_style',
+      selector: select([
+        ['dashed', 'Dashed'],
+        ['dotted', 'Dotted'],
+        ['solid', 'Solid'],
+      ]),
+    },
+  ),
+  { name: 'y_axis', selector: select([['auto', 'Automatic'], ...scales.slice(1)]) },
+];
+
+/** A reference line as its fields show it: the colour in use while none is set, and Automatic or the default for the rest. */
+export const referenceToForm = (line: Partial<ReferenceLineInput>, automatic: string): FormData => ({
+  value: line.value,
+  name: line.name ?? '',
+  color: toRgb(line.color ?? automatic) ?? [0, 0, 0],
+  line_style: line.line_style ?? 'dashed',
+  y_axis: line.y_axis ?? 'auto',
+});
+
+/** Writes only what differs from the defaults, so a saved line stays as short as the YAML would be. */
+export const referenceFromForm = (data: FormData, original: Partial<ReferenceLineInput>, automatic: string): ReferenceLineInput => {
+  const line: Record<string, unknown> = { value: data.value };
+  if (data.name) line.name = data.name;
+  const color = Array.isArray(data.color) ? pickedColor(data.color as number[], original.color, automatic) : original.color;
+  if (color) line.color = color;
+  if (data.line_style && data.line_style !== 'dashed') line.line_style = data.line_style;
+  if (data.y_axis && data.y_axis !== 'auto') line.y_axis = data.y_axis;
+  return line as unknown as ReferenceLineInput;
+};
+
+/** The `reference_lines` entries with a number value, without empty or default keys. */
+const tidyReferences = (value: unknown): ReferenceLineInput[] =>
+  (Array.isArray(value) ? (value as Record<string, unknown>[]) : [])
+    .filter((line) => typeof line?.value === 'number' && Number.isFinite(line.value))
+    .map(
+      (line) =>
+        Object.fromEntries(
+          Object.entries(line).filter(([k, v]) => v !== undefined && v !== '' && !(k === 'line_style' && v === 'dashed') && !(k === 'y_axis' && v === 'auto')),
+        ) as unknown as ReferenceLineInput,
+    );
 
 /** The `y_axes` entries that set something, without empty keys. */
 const tidyScales = (value: unknown): YAxisInput[] =>
@@ -1378,6 +1437,18 @@ export const GROUPS: Group[] = [
     summary: (f) => {
       const set = tidyScales(f.y_axes).length;
       return set ? `${set} set by hand` : 'Automatic';
+    },
+  },
+  {
+    tab: 'style',
+    id: 'reference-lines',
+    title: 'Reference lines',
+    fold: true,
+    schema: () => [],
+    extra: ['reference_lines'],
+    summary: (f) => {
+      const count = tidyReferences(f.reference_lines).length;
+      return count ? `${count} ${count === 1 ? 'line' : 'lines'}` : 'None';
     },
   },
   {

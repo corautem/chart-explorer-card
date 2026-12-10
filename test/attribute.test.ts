@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   attributeSeries,
   automaticValueKey,
+  drawsHistory,
   hasKnownTimeKey,
   listValueAt,
   itemKeys,
@@ -275,5 +276,17 @@ describe('a value from a list at a time', () => {
   });
   it('keeps a single value after its time, as before', () => {
     expect(listValueAt({ t: [0], v: [5] }, 86400000)).toBe(5);
+  });
+});
+
+describe('drawsHistory', () => {
+  it('is true for a named attribute without values that holds a single value', () => {
+    expect(drawsHistory(false, 21.5)).toBe(true);
+    expect(drawsHistory(false, undefined)).toBe(true);
+  });
+  it('is false once values are set, or when the attribute holds a list', () => {
+    expect(drawsHistory(true, 21.5)).toBe(false);
+    expect(drawsHistory(false, [{ start: 1, value: 2 }])).toBe(false);
+    expect(drawsHistory(false, { '2026-01-01T00:00:00Z': 2 })).toBe(false);
   });
 });

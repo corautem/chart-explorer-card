@@ -178,6 +178,11 @@ export function isListValue(raw: unknown): boolean {
   return Array.isArray(raw) || (Boolean(raw) && typeof raw === 'object');
 }
 
+/** Whether a named attribute is drawn from its recorded history: no values are set and it holds a single value, not a list. */
+export function drawsHistory(hasValues: boolean, raw: unknown): boolean {
+  return !hasValues && !isListValue(raw);
+}
+
 /** Attributes that hold a single number, such as a threshold, whose recorded history can be drawn. */
 export function numberAttributes(attributes: Record<string, unknown> | undefined): string[] {
   return Object.entries(attributes ?? {})

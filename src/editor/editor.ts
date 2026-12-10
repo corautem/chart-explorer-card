@@ -5,7 +5,7 @@ import type { HomeAssistant } from '../ha-types';
 import { readTheme, readableColor, seriesColor, toRgb } from '../chart/theme';
 import { isMissingState, stateColor, type StateColorContext } from '../chart/states';
 import { isStateKind, kindSettled, rowKind } from '../rows';
-import { automaticValueKey, hasKnownTimeKey, isListValue, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
+import { automaticValueKey, drawsHistory, hasKnownTimeKey, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
 import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
@@ -1265,7 +1265,7 @@ class ChartExplorerCardEditor extends LitElement {
     const chosen = (typeof source === 'string' ? source : source?.name) ?? '';
     const raw = chosen ? stateObj?.attributes[chosen] : undefined;
     // A named attribute without values that holds a single number is drawn from its history.
-    const history = Boolean(chosen) && !(typeof source === 'object' && source?.values?.length) && !isListValue(raw);
+    const history = Boolean(chosen) && drawsHistory(Boolean(typeof source === 'object' && source?.values?.length), raw);
     const list: ListSource = {
       attributes: listAttributes(stateObj?.attributes),
       numbers: numberAttributes(stateObj?.attributes),

@@ -21,7 +21,7 @@ import { addUnits, followsCalendar, slides, startOfUnit } from './time/range';
 import { resolveWeekStart } from './time/week';
 import { MetaCache, WindowCache, cacheKey, canReuse, entityKey, loadWindow, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor, type LoadInput } from './data/loader';
 import { bucketAt, bucketPeriodFor, bucketValues, periodEdges, windowValue } from './data/buckets';
-import { attributeSeries, isListValue, listValueAt, sliceSeries, suggestedListUnit, type AttributeSeries } from './data/attribute';
+import { attributeSeries, drawsHistory, listValueAt, sliceSeries, suggestedListUnit, type AttributeSeries } from './data/attribute';
 import { attributeKey } from './data/history';
 import { ratioPeriods, runningRatio, windowRatio, type RatioPart, type RatioPeriods } from './data/ratio';
 import { inCommonUnits, scaleId, scaleSides, unitFactor } from './units';
@@ -978,8 +978,8 @@ export class ChartExplorerCard extends LitElement {
    * without values, holding a single number rather than a list (a threshold).
    */
   private _attributeHistory(row: EntityConfig): boolean {
-    if (!row.attribute || row.attribute.value !== undefined) return false;
-    return !isListValue(this._hass?.states[row.entity]?.attributes[row.attribute.name]);
+    if (!row.attribute) return false;
+    return drawsHistory(row.attribute.value !== undefined, this._hass?.states[row.entity]?.attributes[row.attribute.name]);
   }
 
   /** A list row: values read from a list in the attribute, drawn as the list is now. */

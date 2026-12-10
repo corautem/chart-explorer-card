@@ -6,7 +6,7 @@
 |---|---|
 | `line` | One line per entity over time. |
 | `area` | The lines stacked as filled areas, each on top of the one before; entities on the same scale add up, such as the power of several circuits. |
-| `bar` | One bar per hour, day, week or month (`period`, automatic by default). Meters such as energy show how much they rose in each bar; other entities their average. `stacked: true` stacks the bars instead of standing them side by side. |
+| `bar` | One bar per 15 minutes, hour, day, week, month, quarter or year (`period`, automatic by default). Meters such as energy show how much they rose in each bar; other entities their average. `stacked: true` stacks the bars instead of standing them side by side. |
 | `pie`, `donut` | Each entity's share over the window: meters by how much they rose, other entities by their average. An entity with states gets a pie of its own showing the time spent in each state. |
 | `heatmap` | One entity, the days of the window across and the hours of the day down. For a number, each hour is coloured by its value (for a meter, how much it rose in that hour), with a colour key from lowest to highest under the chart. For an entity with states, each hour takes the colour of the state that held longest in it, and the key lists the states. It shows the first entity that is not faded, so tapping names chooses which. |
 
@@ -68,7 +68,18 @@ entities:
     name: Hot water
 ```
 
-Automatic bar lengths are hours for windows up to two days, days up to 45 days, weeks up to 200 days, then months; `period` fixes one. The values row shows the total of the bars on screen for a meter, and the bar under the cursor while you hover.
+Automatic bar lengths are hours for windows up to two days, days up to 45 days, weeks up to 200 days, then months; `period` fixes one, and is the only way to get 15 minutes, quarters or years:
+
+```yaml
+type: custom:chart-explorer-card
+chart_type: bar
+period: quarter
+default_range: 1y
+entities:
+  - entity: sensor.demo_energy
+```
+
+Bar edges follow local time, also across a clock change. A meter's bar adds up its rise over the period; for other entities it is the average, each part weighted by its length. The values row shows the total of the bars on screen for a meter, and the bar under the cursor while you hover.
 
 ### Ratios, such as a heat pump's COP
 

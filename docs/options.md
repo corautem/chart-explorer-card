@@ -26,7 +26,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `entities` | required | List of entities (see below). |
 | `title` | none | Card title. |
 | `chart_type` | `line` | `line`, `area` (stacked), `bar`, `pie`, `donut` or `heatmap`. With `line`, `area` and `bar`, each entity can be drawn its own way with its `type`, so lines can share the chart with timeline strips, bands or bars. In a pie, donut or heatmap `type` only decides whether an entity counts as numbers or as states. See [Chart types](chart-types.md). |
-| `period` | `auto` | Length of each bar: `hour`, `day`, `week` or `month`. Automatic uses hours for windows up to two days, days up to 45 days, weeks up to 200 days, then months. |
+| `period` | `auto` | Length of each bar: `15minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`. Automatic uses hours for windows up to two days, days up to 45 days, weeks up to 200 days, then months; it never picks `15minute`, `quarter` or `year`. Bars start at :00, :15, :30 and :45 (`15minute`), on 1 January, April, July and October (`quarter`) or on 1 January (`year`), all in local time. `15minute` reaches back as far as the recorder keeps 5-minute statistics and raw history. `quarter` and `year` add up monthly statistics. |
 | `stacked` | `false` | `true` stacks bars on the same scale. |
 | `timeline_row_height` | `22` | Height of each timeline strip in pixels. |
 | `timeline_names` | `true` | The entity name above each strip. `false` hides every strip name; for one strip, set `show_name: false` on its entity. |

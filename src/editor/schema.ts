@@ -558,7 +558,7 @@ export const HELPERS: Record<string, string> = {
   chart_type:
     "With Lines, Areas or Bars each entity can be drawn its own way, under Draw as on its page, so lines can share the chart with status strips or bars. A pie or donut shows each entity's total (meters) or average over the window, and for an entity with states the time spent in each. A heatmap shows the first entity that is not faded, hour by hour (tap names to choose): numbers by value, states by the state that held longest in each hour. In these three, Draw as only decides whether an entity counts as numbers or as states.",
   stacked: 'Bars on the same scale stand on top of each other instead of side by side.',
-  period: 'Automatic uses hours for windows up to two days, then days, weeks (up to about six months) and months. Meters show how much they rose in each bar; other entities their average.',
+  period: 'Automatic uses hours for windows up to two days, then days, weeks (up to about six months) and months. Fifteen minutes, quarters (January, April, July, October) and years are never chosen automatically; fifteen minutes reach back as far as the recorder keeps 5-minute statistics and raw history. Meters show how much they rose in each bar; other entities their average.',
   timeline_row_height: 'Height of each strip in pixels.',
   timeline_names: 'The entity name above each strip, so strips can be told apart.',
   timeline_labels: 'The state, such as Standby, inside each part of a strip that is wide enough.',
@@ -867,10 +867,13 @@ const BARS_SCHEMA: unknown[] = [
     name: 'period',
     selector: select([
       ['auto', 'Automatic'],
+      ['15minute', 'Fifteen minutes'],
       ['hour', 'One hour'],
       ['day', 'One day'],
       ['week', 'One week'],
       ['month', 'One month'],
+      ['quarter', 'One quarter'],
+      ['year', 'One year'],
     ]),
   },
   { name: 'stacked', selector: { boolean: {} } },

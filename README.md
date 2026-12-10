@@ -8,7 +8,7 @@ A Home Assistant dashboard card for exploring history: lines, stacked areas, bar
 
 ## Features
 
-- **Eight ways to draw history:** lines, stacked areas, bars per hour, day, week or month, pie, donut, heatmaps of numbers or of states, and timeline strips or shaded bands for entities such as a heat pump status or a door.
+- **Eight ways to draw history:** lines, stacked areas, bars per 15 minutes up to a year, pie, donut, heatmaps of numbers or of states, and timeline strips or shaded bands for entities such as a heat pump status or a door.
 - **Ratios such as a heat pump's COP:** one meter's rise divided by others' per bar, with the whole window's ratio above the chart and the ratio so far as a line.
 - **Forecasts and other lists:** the values in a list kept in an attribute, such as a solar forecast or electricity prices, are drawn into the future, each with its own colour, line and fill, and with shaded ranges between them.
 - **Time controls in one row:** previous and next, Now, and a Presets menu with quick ranges from 1 hour to 1 year, presets such as Today or Last month, spans across the past and the future (12 hours back to 48 ahead, or today and the next two days), and a custom range.
@@ -27,7 +27,7 @@ It brings a time-range toolbar, zooming and export into a dashboard card, so his
 |---|---|
 | `line` (default) | One line per entity. Each entity can be drawn its own way: entities with states draw as strips under the chart, or as shaded bands behind the lines, and any entity can be bars, apart from values read from an attribute. |
 | `area` | The lines stacked as filled areas. |
-| `bar` | One bar per hour, day, week or month; meters show how much they rose. |
+| `bar` | One bar per 15 minutes, hour, day, week, month, quarter or year; meters show how much they rose. |
 | `pie`, `donut` | Each entity's share of the window; an entity with states gets a pie of the time spent in each state. |
 | `heatmap` | One entity, days across and hours down, each hour coloured by its value or by the state that held longest. |
 

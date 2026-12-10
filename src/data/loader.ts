@@ -239,13 +239,13 @@ export function entityKey(row: { entity: string; timeShift?: number }): string {
  * Data loaded for a window moved by `shift` (8 hours earlier for -8h), brought
  * back onto the shown window: every time moves by -shift, and the entities are
  * kept under their shifted keys, so one entity can be drawn shifted and not.
- * With `calendar`, day, week and month buckets move by whole local days, so
+ * With `calendar`, day, week, month, quarter and year buckets move by whole local days, so
  * a bar still starts at midnight in a week with a clock change.
  */
 export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: number, calendar = false): void {
   const by = -shift;
   const move = (t: number[]) => t.map((time) => time + by);
-  const days = calendar && shifted.buckets?.period !== 'hour' && by % DAY === 0 ? by / DAY : undefined;
+  const days = calendar && shifted.buckets?.period !== 'hour' && shifted.buckets?.period !== '15minute' && by % DAY === 0 ? by / DAY : undefined;
   const moveBuckets = days === undefined ? move : (t: number[]) => t.map((time) => addUnits(time, 'day', days));
   for (const [id, entity] of shifted.entities) {
     into.entities.set(`${id}@${shift}`, {

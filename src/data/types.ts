@@ -36,7 +36,7 @@ export interface EntityData {
   error?: string;
 }
 
-/** Values per period (hour, day, week or month), for bars, pies and heatmaps. */
+/** Values per period (15 minutes up to a year), for bars, pies and heatmaps. */
 export interface Buckets {
   /** Start and end of each period. */
   t: number[];
@@ -48,7 +48,7 @@ export interface Buckets {
   change: number[];
 }
 
-export type BucketPeriod = 'hour' | 'day' | 'week' | 'month';
+export type BucketPeriod = '15minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
 
 export interface BucketData {
   period: BucketPeriod;

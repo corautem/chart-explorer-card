@@ -1,13 +1,13 @@
 import type { BarPeriod } from '../config';
 import type { HomeAssistant } from '../ha-types';
-import { DAY, HOUR } from '../time/duration';
+import { DAY, HOUR, MINUTE } from '../time/duration';
 import { addUnits, startOfUnit, type TimeWindow } from '../time/range';
 import { fetchHistory } from './history';
 import type { MetaCache } from './loader';
 import { fetchStatistics, isMeanType, num, rowTime, type StatisticsPeriod, type StatisticsRow } from './statistics';
 import type { BucketData, BucketPeriod, Buckets, Series } from './types';
 
-/** The bar length for a window: hours up to two days, then days, weeks and months. */
+/** The bar length for a window: hours up to two days, then days, weeks and months; quarters, years and 15 minutes only when set. */
 export function bucketPeriodFor(window: TimeWindow, setting: BarPeriod): BucketPeriod {
   if (setting !== 'auto') return setting;
   const length = window.end - window.start;
@@ -18,22 +18,31 @@ export function bucketPeriodFor(window: TimeWindow, setting: BarPeriod): BucketP
 }
 
 /**
- * Start of the local hour containing `ms`. Worked out by subtracting the
- * minutes past the hour rather than by setting the clock to the hour, which in
+ * Start of the local hour (or quarter of an hour) containing `ms`. Worked out
+ * by subtracting the minutes past it rather than by setting the clock, which in
  * the hour repeated when clocks go back can land on its first occurrence.
  */
-function hourStart(ms: number): number {
+function clockStart(ms: number, minutes: number): number {
   const date = new Date(ms);
-  return ms - (date.getMinutes() * 60_000 + date.getSeconds() * 1000 + date.getMilliseconds());
+  return ms - ((date.getMinutes() % minutes) * 60_000 + date.getSeconds() * 1000 + date.getMilliseconds());
 }
 
-/** Start of the local hour, day, week or month containing `ms`. */
+/** Start of the local 15 minutes, hour, day, week, month, quarter or year containing `ms`. */
 export function periodStart(ms: number, period: BucketPeriod, weekStart: number): number {
-  return period === 'hour' ? hourStart(ms) : startOfUnit(ms, period, weekStart);
+  if (period === '15minute') return clockStart(ms, 15);
+  if (period === 'hour') return clockStart(ms, 60);
+  if (period === 'quarter') {
+    const date = new Date(startOfUnit(ms, 'month', weekStart));
+    date.setMonth(date.getMonth() - (date.getMonth() % 3));
+    return date.getTime();
+  }
+  return startOfUnit(ms, period, weekStart);
 }
 
 function nextPeriod(ms: number, period: BucketPeriod): number {
-  return period === 'hour' ? hourStart(ms + HOUR) : addUnits(ms, period, 1);
+  if (period === '15minute') return clockStart(ms + 15 * MINUTE, 15);
+  if (period === 'hour') return clockStart(ms + HOUR, 60);
+  return period === 'quarter' ? addUnits(ms, 'month', 3) : addUnits(ms, period, 1);
 }
 
 /** Edges of the local periods that overlap [start, end): each period runs from one edge to the next. */
@@ -42,7 +51,7 @@ export function periodEdges(start: number, end: number, period: BucketPeriod, we
   // 20,000 periods is over two years of hours; longer windows use longer periods.
   while (edges[edges.length - 1] < end && edges.length < 20_000) {
     const last = edges[edges.length - 1];
-    edges.push(Math.max(nextPeriod(last, period), last + HOUR));
+    edges.push(Math.max(nextPeriod(last, period), last + (period === '15minute' ? 15 * MINUTE : HOUR)));
   }
   if (edges.length === 1) edges.push(nextPeriod(edges[0], period));
   return edges;
@@ -157,8 +166,24 @@ export function finish(accs: Accumulator[], edges: number[]): Buckets {
   return out;
 }
 
-const FETCH_PERIOD: Record<BucketPeriod, StatisticsPeriod> = { hour: 'hour', day: 'day', week: 'day', month: 'month' };
-const FETCH_LENGTH: Record<BucketPeriod, number> = { hour: HOUR, day: DAY, week: DAY, month: 31 * DAY };
+const FETCH_PERIOD: Record<BucketPeriod, StatisticsPeriod> = {
+  '15minute': '5minute',
+  hour: 'hour',
+  day: 'day',
+  week: 'day',
+  month: 'month',
+  quarter: 'month',
+  year: 'month',
+};
+const FETCH_LENGTH: Record<BucketPeriod, number> = {
+  '15minute': 5 * MINUTE,
+  hour: HOUR,
+  day: DAY,
+  week: DAY,
+  month: 31 * DAY,
+  quarter: 31 * DAY,
+  year: 31 * DAY,
+};
 const TAIL = 3 * HOUR;
 
 /**
@@ -190,9 +215,11 @@ export async function loadBuckets(
   // Within the last few hours some data has not been compiled into statistics yet.
   const live = until > now - 2 * HOUR;
   const fetchPeriod = FETCH_PERIOD[period];
+  // Hourly and 5-minute rows show where compiled statistics end themselves; longer rows need an hourly probe.
+  const direct = fetchPeriod === 'hour' || fetchPeriod === '5minute';
   const [stats, probe, tail, raw] = await Promise.all([
     fetchStatistics(hass, statIds, edges[0], until, fetchPeriod, ['mean', 'min', 'max', 'change']),
-    live && fetchPeriod !== 'hour'
+    live && !direct
       ? fetchStatistics(hass, statIds, until - TAIL, until, 'hour', ['mean'])
       : Promise.resolve(undefined),
     live ? fetchHistory(hass, statIds, until - TAIL, until) : Promise.resolve(new Map<string, Series>()),
@@ -203,13 +230,13 @@ export async function loadBuckets(
   for (const id of statIds) {
     const accs = accumulators(edges.length - 1);
     const rows = stats[id] ?? [];
-    // Where compiled statistics end: the end of the newest hourly row.
-    const hourly = fetchPeriod === 'hour' ? rows : (probe?.[id] ?? []);
-    const newest = hourly.length ? rowTime(hourly[hourly.length - 1].start) + HOUR : until - TAIL;
+    // Where compiled statistics end: the end of the newest hourly (or 5-minute) row.
+    const recent = direct ? rows : (probe?.[id] ?? []);
+    const newest = recent.length ? rowTime(recent[recent.length - 1].start) + (direct ? FETCH_LENGTH[period] : HOUR) : until - TAIL;
     const covered = live ? Math.min(until, newest) : until;
     for (const row of rows) addRow(accs, edges, row, FETCH_LENGTH[period], covered);
-    const recent = tail.get(id);
-    if (live && recent && covered < until) addRaw(accs, edges, recent, covered, until, increasing(id));
+    const latest = tail.get(id);
+    if (live && latest && covered < until) addRaw(accs, edges, latest, covered, until, increasing(id));
     const info = meta.get(id);
     result.entities.set(id, {
       buckets: finish(accs, edges),

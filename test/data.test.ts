@@ -497,4 +497,17 @@ describe('time shift of daily bars across a clock change', () => {
   it('moves the same rows by fixed hours when the shift is in hours', () => {
     expect(merged(-48 * 3_600_000).t).toEqual(days.map((t) => t + 2 * DAY));
   });
+
+  it('moves 15-minute buckets by fixed time, like hourly ones', () => {
+    // Noon a week before the spring change in New York, Berlin and the autumn change in Sydney.
+    const noons = [new Date(2026, 2, 1, 12), new Date(2026, 2, 22, 12), new Date(2026, 2, 29, 12)].map((d) => d.getTime());
+    const t = noons.flatMap((noon) => [0, 1, 2, 3].map((k) => noon + k * 15 * 60_000));
+    const entry = { meanType: true, buckets: { t, end: t.map((time) => time + 15 * 60_000), mean: t.map(() => 1), min: t.map(() => 1), max: t.map(() => 1), change: t.map(() => NaN) } };
+    const quarterHours: LoadedData = { ...loaded(), buckets: { period: '15minute', entities: new Map([['sensor.demo_power', entry]]) } };
+    const main: LoadedData = { ...loaded(), buckets: undefined };
+    mergeShifted(main, quarterHours, -7 * DAY, true);
+    const moved = main.buckets?.entities.get('sensor.demo_power@-604800000')?.buckets as { t: number[]; end: number[] };
+    expect(moved.t).toEqual(t.map((time) => time + 7 * DAY));
+    expect(moved.end).toEqual(t.map((time) => time + 7 * DAY + 15 * 60_000));
+  });
 });

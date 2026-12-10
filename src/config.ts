@@ -21,7 +21,7 @@ export type ChartType = 'line' | 'area' | 'bar' | 'pie' | 'donut' | 'heatmap';
 /** How one entity is drawn; automatic picks a timeline for text and on/off states. */
 export type EntityType = 'auto' | 'line' | 'bar' | 'timeline' | 'band';
 /** The length of each bar; automatic picks it from the window. */
-export type BarPeriod = 'auto' | 'hour' | 'day' | 'week' | 'month';
+export type BarPeriod = 'auto' | '15minute' | 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year';
 /** Empty space at a side of the chart: a share of the range, or a length of time. */
 export interface Space {
   percent?: number;
@@ -430,7 +430,7 @@ export function normalizeConfig(input: unknown): CardConfig {
     entities: c.entities.flatMap((e, index) => normalizeEntity(e, index, lineWidth)),
     chartType,
     stacked,
-    period: oneOf(c.period, 'period', ['auto', 'hour', 'day', 'week', 'month'], 'auto'),
+    period: oneOf(c.period, 'period', ['auto', '15minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'], 'auto'),
     timeline: {
       rowHeight: clamp(positiveNumber(c.timeline_row_height, 'timeline_row_height', 22), 8, 80),
       names: bool(c.timeline_names, 'timeline_names', true),

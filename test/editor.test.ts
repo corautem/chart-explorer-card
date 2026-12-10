@@ -270,6 +270,25 @@ describe('editor layout', () => {
   });
 });
 
+describe('bar length field', () => {
+  const bars = () => schemas.GROUPS.find((g) => g.id === 'bars')!;
+  const period = () => schemas.fieldsOf(bars().schema({}, false)).find((f) => f.name === 'period') as unknown as { selector: { select: { options: { value: string }[] } } };
+
+  it('lists the lengths in order, including 15 minutes, quarter and year', () => {
+    expect(period().selector.select.options.map((o) => o.value)).toEqual(['auto', '15minute', 'hour', 'day', 'week', 'month', 'quarter', 'year']);
+  });
+
+  it('shows and keeps a saved 15 minutes, quarter or year', () => {
+    for (const value of ['15minute', 'quarter', 'year']) {
+      const saved = { ...base, chart_type: 'bar', period: value } as CardConfigInput;
+      const form = toForm(saved);
+      expect(form.period).toBe(value);
+      expect(fromForm(form, saved, ['sensor.a']).period).toBe(value);
+      expect(bars().summary?.(form)).not.toContain('Automatic');
+    }
+  });
+});
+
 describe('editor summaries', () => {
   const data = (kind: string) => schemas.entityParts(kind).sections.find((s) => s.id === 'e-data')!;
   const line = schemas.entityParts('line').sections.find((s) => s.id === 'e-line')!;

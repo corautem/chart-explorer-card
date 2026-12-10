@@ -343,6 +343,134 @@ describe('loading periods', () => {
   });
 });
 
+describe('15-minute, quarter and year periods', () => {
+  // Local midnights of the 2026 clock changes: Europe 29 Mar and 25 Oct, United States 8 Mar and 1 Nov, Sydney 5 Apr and 4 Oct.
+  const changeDays = [[2, 29], [9, 25], [2, 8], [10, 1], [3, 5], [9, 4]].map(([month, date]) => new Date(2026, month, date).getTime());
+  const nextMidnight = (ms: number) => new Date(new Date(ms).getFullYear(), new Date(ms).getMonth(), new Date(ms).getDate() + 1).getTime();
+  const QUARTER = 15 * MINUTE;
+
+  it('accepts the three settings and leaves auto alone', () => {
+    const w = (days: number) => ({ start: 0, end: days * DAY });
+    for (const setting of ['15minute', 'quarter', 'year'] as const) {
+      expect(bucketPeriodFor(w(7), setting)).toBe(setting);
+      expect(normalizeConfig({ entities: ['sensor.demo_power'], period: setting }).period).toBe(setting);
+    }
+    expect(bucketPeriodFor(w(1), 'auto')).toBe('hour');
+    expect(bucketPeriodFor(w(365 * 3), 'auto')).toBe('month');
+  });
+
+  it('puts 15-minute edges on :00, :15, :30 and :45 across both clock changes', () => {
+    for (const start of changeDays) {
+      const end = nextMidnight(start);
+      const edges = periodEdges(start + 20 * MINUTE, end, '15minute', 1);
+      expect(new Date(edges[0]).getMinutes()).toBe(15);
+      for (let i = 1; i < edges.length; i++) expect(edges[i] - edges[i - 1]).toBe(QUARTER);
+      for (const edge of edges) expect([new Date(edge).getMinutes() % 15, new Date(edge).getSeconds()]).toEqual([0, 0]);
+      expect(edges[edges.length - 1]).toBe(end);
+      expect(edges[0]).toBe(start + 15 * MINUTE);
+    }
+  });
+
+  it('starts quarters on 1 January, April, July and October, and years on 1 January', () => {
+    const quarters = periodEdges(new Date(2026, 1, 10).getTime(), new Date(2026, 10, 5).getTime(), 'quarter', 1);
+    expect(quarters.map((ms) => [new Date(ms).getMonth(), new Date(ms).getDate(), new Date(ms).getHours()])).toEqual([
+      [0, 1, 0], [3, 1, 0], [6, 1, 0], [9, 1, 0], [0, 1, 0],
+    ]);
+    expect(new Date(quarters[4]).getFullYear()).toBe(2027);
+    const years = periodEdges(new Date(2025, 6, 4).getTime(), new Date(2026, 0, 2).getTime(), 'year', 1);
+    expect(years.map((ms) => new Date(ms).getFullYear())).toEqual([2025, 2026, 2027]);
+    expect(years.every((ms) => new Date(ms).getMonth() === 0 && new Date(ms).getDate() === 1 && new Date(ms).getHours() === 0)).toBe(true);
+  });
+
+  // A hass that answers statistics with the rows rows(period) gives, for a made-up meter and a made-up average.
+  function hassWith(log: Record<string, unknown>[], rows: (period: string) => Record<string, unknown>[]): HomeAssistant {
+    return {
+      states: {},
+      locale: { language: 'en' },
+      connection: { subscribeMessage: async () => () => undefined },
+      callWS: async <T,>(msg: Record<string, unknown>) => {
+        log.push(msg);
+        if (msg.type === 'recorder/get_statistics_metadata') {
+          return [
+            { statistic_id: 'sensor.demo_energy', has_sum: true, statistics_unit_of_measurement: 'kWh' },
+            { statistic_id: 'sensor.demo_temperature', has_mean: true, statistics_unit_of_measurement: '°C' },
+          ] as T;
+        }
+        if (msg.type === 'recorder/statistics_during_period') {
+          const list = rows(String(msg.period));
+          const mean = list.map((row) => ({ ...row, change: undefined }));
+          const energy = list.map((row) => ({ ...row, mean: undefined }));
+          return { 'sensor.demo_energy': energy, 'sensor.demo_temperature': mean } as T;
+        }
+        return {} as T;
+      },
+    };
+  }
+  const both = ['sensor.demo_energy', 'sensor.demo_temperature'];
+
+  it('builds 15-minute periods from 5-minute statistics across both clock changes', async () => {
+    for (const start of changeDays) {
+      const end = nextMidnight(start);
+      const log: Record<string, unknown>[] = [];
+      const rows = (period: string) => {
+        if (period !== '5minute') return [];
+        const out = [];
+        for (let t = start; t < end; t += 5 * MINUTE) out.push({ start: t, end: t + 5 * MINUTE, change: 1, mean: ((t - start) / (5 * MINUTE)) % 3 });
+        return out;
+      };
+      const data = await loadBuckets(hassWith(log, rows), both, { start, end }, end + DAY, '15minute', new MetaCache());
+      const meter = data.entities.get('sensor.demo_energy')!.buckets;
+      const average = data.entities.get('sensor.demo_temperature')!.buckets;
+      expect(log.some((msg) => msg.period === '5minute')).toBe(true);
+      expect(meter.t).toHaveLength((end - start) / QUARTER);
+      expect(meter.t.every((t, i) => t === start + i * QUARTER && new Date(t).getMinutes() % 15 === 0)).toBe(true);
+      // Three rows of 1 add up to 3; means of 0, 1 and 2 over equal lengths give 1.
+      expect(meter.change.every((value) => value === 3)).toBe(true);
+      expect(average.mean.every((value) => value === 1)).toBe(true);
+    }
+  });
+
+  it('builds 15-minute periods from raw history for an entity without statistics', async () => {
+    const start = new Date(2026, 9, 25).getTime();
+    const end = start + 2 * HOUR;
+    const hass: HomeAssistant = {
+      states: {},
+      locale: { language: 'en' },
+      connection: { subscribeMessage: async () => () => undefined },
+      callWS: async <T,>(msg: Record<string, unknown>) => {
+        if (msg.type === 'recorder/get_statistics_metadata') return [] as T;
+        return { 'sensor.demo_power': [{ s: '10', lu: start / 1000 }, { s: '30', lu: (start + 30 * MINUTE) / 1000 }] } as T;
+      },
+    };
+    const data = await loadBuckets(hass, ['sensor.demo_power'], { start, end }, end + DAY, '15minute', new MetaCache());
+    expect(data.entities.get('sensor.demo_power')!.buckets.mean).toEqual([10, 10, 30, 30, 30, 30, 30, 30]);
+  });
+
+  it('adds up months into quarters and years, and weighs means by the length of each month', async () => {
+    // Berlin and New York lose an hour in March, Sydney gains one in April, so the months differ by zone.
+    const months = Array.from({ length: 24 }, (_, i) => new Date(2026, i, 1).getTime());
+    const rows = (period: string) =>
+      period === 'month' ? months.map((t, i) => ({ start: t, end: months[i + 1] ?? new Date(2028, 0, 1).getTime(), change: i + 1, mean: i + 1 })) : [];
+    const log: Record<string, unknown>[] = [];
+    const window = { start: new Date(2026, 0, 1).getTime(), end: new Date(2028, 0, 1).getTime() };
+    const now = new Date(2029, 0, 1).getTime();
+    const quarters = await loadBuckets(hassWith(log, rows), both, window, now, 'quarter', new MetaCache());
+    const q = quarters.entities.get('sensor.demo_energy')!.buckets;
+    expect(log.some((msg) => msg.period === 'month')).toBe(true);
+    expect(q.t.map((t) => [new Date(t).getMonth(), new Date(t).getDate(), new Date(t).getHours()])).toEqual(
+      [0, 3, 6, 9, 0, 3, 6, 9].map((month) => [month, 1, 0]),
+    );
+    expect(q.change).toEqual([6, 15, 24, 33, 42, 51, 60, 69]);
+    const mean = quarters.entities.get('sensor.demo_temperature')!.buckets.mean;
+    const length = (i: number) => months[i + 1] - months[i];
+    const expected = (1 * length(0) + 2 * length(1) + 3 * length(2)) / (length(0) + length(1) + length(2));
+    expect(mean[0]).toBeCloseTo(expected, 9);
+    const years = await loadBuckets(hassWith([], rows), both, window, now, 'year', new MetaCache());
+    expect(years.entities.get('sensor.demo_energy')!.buckets.change).toEqual([78, 222]);
+    expect(years.entities.get('sensor.demo_energy')!.buckets.t.map((t) => new Date(t).getFullYear())).toEqual([2026, 2027]);
+  });
+});
+
 describe('heatmap colours', () => {
   it('runs from near the background to the entity colour', () => {
     expect(heatColor(1, '#2a78d6', '#ffffff')).toBe('#2a78d6');

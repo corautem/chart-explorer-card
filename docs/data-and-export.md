@@ -30,7 +30,7 @@ New states arrive through the connection the dashboard already has; the card doe
 - The first row is at the window start and holds the values the lines enter the window with.
 - After that, each row is a moment when at least one entity changed. Other cells in the row stay blank (`csv_fill: previous` repeats the last value instead).
 - Entities with states get their state as text, such as `standby`.
-- Bars and heatmaps give one row per period (hour, day, week or month), with the time the period starts. A heatmap of states gives the state that held longest in each hour, then one column per state with its minutes in that hour.
+- Bars and heatmaps give one row per period (15 minutes, hour, day, week, month, quarter or year), with the time the period starts: a quarter that begins on 1 April is `2026-04-01 00:00:00`, a year `2026-01-01 00:00:00`. The tooltip shows the time under the cursor, as for every bar. A heatmap of states gives the state that held longest in each hour, then one column per state with its minutes in that hour.
 - A pie gives one row per slice with `name`, `value`, `unit` and `percent`; for an entity with states, the hours spent in each state.
 - The file is UTF-8 with a byte order mark, so Excel reads `°C` correctly. For European Excel, use `csv_separator: ";"` and `csv_decimal: ","`.
 

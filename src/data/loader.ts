@@ -1,7 +1,7 @@
 import type { DataSettings, EntityConfig, StatisticKind } from '../config';
 import type { HomeAssistant } from '../ha-types';
-import { HOUR, MINUTE } from '../time/duration';
-import type { TimeWindow } from '../time/range';
+import { DAY, HOUR, MINUTE } from '../time/duration';
+import { addUnits, type TimeWindow } from '../time/range';
 import { fetchAttributeHistory, fetchHistory, type AttributeRequest } from './history';
 import { PERIOD_MS, chooseResolution } from './resolution';
 import { concatSeries, emptySeries, indexAtOrAfter, indexAtOrBefore } from './series';
@@ -239,10 +239,14 @@ export function entityKey(row: { entity: string; timeShift?: number }): string {
  * Data loaded for a window moved by `shift` (8 hours earlier for -8h), brought
  * back onto the shown window: every time moves by -shift, and the entities are
  * kept under their shifted keys, so one entity can be drawn shifted and not.
+ * With `calendar`, day, week and month buckets move by whole local days, so
+ * a bar still starts at midnight in a week with a clock change.
  */
-export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: number): void {
+export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: number, calendar = false): void {
   const by = -shift;
   const move = (t: number[]) => t.map((time) => time + by);
+  const days = calendar && shifted.buckets?.period !== 'hour' && by % DAY === 0 ? by / DAY : undefined;
+  const moveBuckets = days === undefined ? move : (t: number[]) => t.map((time) => addUnits(time, 'day', days));
   for (const [id, entity] of shifted.entities) {
     into.entities.set(`${id}@${shift}`, {
       ...entity,
@@ -255,7 +259,7 @@ export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: numbe
     for (const [id, entry] of shifted.buckets.entities) {
       into.buckets.entities.set(`${id}@${shift}`, {
         ...entry,
-        buckets: { ...entry.buckets, t: move(entry.buckets.t), end: move(entry.buckets.end) },
+        buckets: { ...entry.buckets, t: moveBuckets(entry.buckets.t), end: moveBuckets(entry.buckets.end) },
       });
     }
   }

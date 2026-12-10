@@ -217,6 +217,8 @@ export interface EntityConfig {
   multiply?: number;
   /** Milliseconds, signed as written: -8h is -28,800,000, and draws each value 8 hours after it was recorded. */
   timeShift?: number;
+  /** True when the shift was written in days or weeks: shifted bars then move by calendar days, not fixed hours. */
+  timeShiftCalendar?: boolean;
   /** False: in the values row only, with its current value; nothing drawn, no scale. */
   showInChart: boolean;
   /** For a value from an attribute: the key whose value the fill reaches up to, a shaded range. */
@@ -539,6 +541,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     ratio,
     multiply: multiplier(e.multiply, `${where} multiply`),
     timeShift: timeShift(e, where),
+    timeShiftCalendar: /[dw]\s*$/.test(String(e.time_shift)) || undefined,
     showInChart: bool(e.show_in_chart, `${where} show_in_chart`, true),
     name: e.name === undefined ? undefined : String(e.name),
     color: e.color === undefined ? undefined : String(e.color),

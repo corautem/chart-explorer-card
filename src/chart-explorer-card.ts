@@ -245,7 +245,7 @@ export class ChartExplorerCard extends LitElement {
       config.entities.map((row) => row.type),
       config.entities.map((row) => (row.attribute ? [row.attribute.name, row.attribute.value !== undefined] : '')),
       config.entities.map((row) => (row.ratio ? [...row.ratio.add, ...row.ratio.divideBy] : [])),
-      config.entities.map((row) => [row.timeShift ?? 0, row.showInChart]),
+      config.entities.map((row) => [row.timeShift ?? 0, row.timeShiftCalendar, row.showInChart]),
     ]);
     const sameData = previous !== undefined && dataKey === this._dataKey;
     this._config = config;
@@ -664,10 +664,11 @@ export class ChartExplorerCard extends LitElement {
     };
     const shifted = [...groups].map(async ([shift, rows]) => {
       const data = await loadWindow(input({ start: w.start + shift, end: w.end + shift }, rows));
-      return { shift, data };
+      // shortcut: a 24h row and a 1d row on one entity share a group, and both move by days; split the group if that matters.
+      return { shift, data, calendar: rows.some((row) => row.timeShiftCalendar) };
     });
     const [data, ...others] = await Promise.all([loadWindow(input(w)), ...shifted]);
-    for (const { shift, data: other } of others) mergeShifted(data, other, shift);
+    for (const { shift, data: other, calendar } of others) mergeShifted(data, other, shift, calendar);
     return data;
   }
 

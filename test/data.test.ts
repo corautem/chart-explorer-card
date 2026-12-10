@@ -3,7 +3,7 @@ import type { DataSettings, EntityConfig } from '../src/config';
 import { normalizeConfig } from '../src/config';
 import type { HomeAssistant } from '../src/ha-types';
 import { parseHistory } from '../src/data/history';
-import { MetaCache, WindowCache, canReuse, loadWindow, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
+import { MetaCache, WindowCache, canReuse, loadWindow, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
 import { chooseResolution } from '../src/data/resolution';
 import type { EntityData, LoadedData, Series } from '../src/data/types';
 import { appendPoint, decimate, holdValues, trimBefore, valueAt } from '../src/data/series';
@@ -425,5 +425,45 @@ describe('MetaCache.ensure', () => {
     await expect(meta.ensure(hassWith(calls, true), ['sensor.demo_power'])).rejects.toThrow();
     await meta.ensure(hassWith(calls), ['sensor.demo_power']);
     expect(calls).toEqual([['sensor.demo_power'], ['sensor.demo_power']]);
+  });
+});
+
+describe('time shift of daily bars across a clock change', () => {
+  const DAY = 86_400_000;
+  // Every local midnight from 1 March to 15 April 2026 covers the spring change in Berlin and New York and the autumn change in Sydney.
+  const days = Array.from({ length: 46 }, (_, i) => new Date(2026, 2, 1 + i).getTime());
+  const loaded = (): LoadedData => ({
+    window: { start: days[0], end: days[days.length - 1] },
+    resolution: 'day',
+    loadedAt: 0,
+    entities: new Map(),
+    buckets: {
+      period: 'day',
+      entities: new Map([
+        ['sensor.demo_power', { meanType: true, buckets: { t: days, end: days.map((t) => new Date(t).setDate(new Date(t).getDate() + 1)), mean: days.map(() => 1), min: days.map(() => 1), max: days.map(() => 1), change: days.map(() => NaN) } }],
+      ]),
+    },
+  });
+  const merged = (shift: number, calendar?: boolean) => {
+    const main: LoadedData = { ...loaded(), buckets: undefined };
+    mergeShifted(main, loaded(), shift, calendar);
+    return main.buckets?.entities.get(`sensor.demo_power@${shift}`)?.buckets as { t: number[]; end: number[] };
+  };
+
+  it('reads whether the shift was written in days or weeks', () => {
+    const flag = (shift: string) => normalizeConfig({ entities: [{ entity: 'sensor.demo_power', time_shift: shift }] }).entities[0].timeShiftCalendar === true;
+    expect([flag('-7d'), flag('+1w'), flag('-24h'), flag('-30m')]).toEqual([true, true, false, false]);
+  });
+
+  it('moves day buckets by calendar days, so each lands on local midnight', () => {
+    const bars = merged(-7 * DAY, true);
+    const expected = days.map((t) => new Date(new Date(t).setDate(new Date(t).getDate() + 7)).getTime());
+    expect(bars.t).toEqual(expected);
+    expect(bars.t.every((t) => new Date(t).getHours() === 0)).toBe(true);
+    expect(bars.end.every((t) => new Date(t).getHours() === 0)).toBe(true);
+  });
+
+  it('moves the same rows by fixed hours when the shift is in hours', () => {
+    expect(merged(-48 * 3_600_000).t).toEqual(days.map((t) => t + 2 * DAY));
   });
 });

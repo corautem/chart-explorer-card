@@ -200,6 +200,15 @@ export const cardStyles = css`
     text-overflow: ellipsis;
   }
 
+  /* Narrowest cards: the label takes a row of its own under the buttons. */
+  .toolbar.wrap {
+    flex-wrap: wrap;
+  }
+  .wrap .label {
+    order: 1;
+    flex: 1 0 100%;
+  }
+
   /* Menus and the custom range */
   .menu,
   .popover {

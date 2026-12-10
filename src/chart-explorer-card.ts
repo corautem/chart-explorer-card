@@ -1966,7 +1966,8 @@ export class ChartExplorerCard extends LitElement {
    * Keeps the toolbar on one row. When it does not fit, the label first goes
    * onto two lines, then the menu button names the window briefly ("24h"
    * instead of "Past 24 hours"), then the label may be cut short. Each step
-   * remembers the width it needed, to step back.
+   * remembers the width it needed, to step back. If the cut label would get
+   * less than 9 em, it moves to a row of its own under the buttons instead.
    */
   private _checkToolbar(): void {
     const bar = this.renderRoot.querySelector<HTMLElement>('.toolbar');
@@ -1976,6 +1977,10 @@ export class ChartExplorerCard extends LitElement {
       this._levelWidths[this._toolbarLevel] = bar.scrollWidth;
       this._toolbarLevel++;
       this.requestUpdate();
+    } else if (this._toolbarLevel === 3 && this._labelShortBy(bar) > 0) {
+      this._levelWidths[3] = available + this._labelShortBy(bar);
+      this._toolbarLevel = 4;
+      this.requestUpdate();
     } else if (
       this._toolbarLevel > 0 &&
       available >= (this._levelWidths[this._toolbarLevel - 1] ?? Number.POSITIVE_INFINITY)
@@ -1983,6 +1988,12 @@ export class ChartExplorerCard extends LitElement {
       this._toolbarLevel--;
       this.requestUpdate();
     }
+  }
+
+  /** How many pixels the cut label lacks to reach 9 em. */
+  private _labelShortBy(bar: HTMLElement): number {
+    const label = bar.querySelector<HTMLElement>('.label');
+    return label ? 9 * parseFloat(getComputedStyle(label).fontSize) - label.clientWidth : 0;
   }
 
   // ---- Visibility and the minute clock ----
@@ -2305,7 +2316,7 @@ export class ChartExplorerCard extends LitElement {
     const activePreset = spec ? presetOf(spec) : undefined;
     const itemName = level >= 2 ? buttonLabel : menuLabel;
     const menuText = activeMenuItem ? itemName(activeMenuItem) : activePreset ? presetName(activePreset) : t('presets');
-    const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level >= 3 ? ' shrink' : ''}${config.toolbarBackground ? '' : ' no-track'}`;
+    const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level === 3 ? ' shrink' : ''}${level >= 4 ? ' wrap' : ''}${config.toolbarBackground ? '' : ' no-track'}`;
     return html`
       <div class="toolbar-wrap">
         <div class=${classes} style=${this._toolbarStyle(config)}>

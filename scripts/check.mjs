@@ -386,6 +386,21 @@ try {
     check('corner_radius: the heatmap cells are rounded by default and square at 0', cell[0] === 2 && cell[1] === 0, cell.join(' | '));
   }
   {
+    // At 240 px the range label must not be squeezed or cut: its text fits and each date stays on one line.
+    for (const position of ['top', 'bottom']) {
+      const set = encodeURIComponent(JSON.stringify({ toolbar_position: position }));
+      const { page, context } = await open(`?only=1&live=0&width=240&set=${set}`, { width: 300, height: 900 });
+      await page.waitForTimeout(800);
+      const m = await page.locator(`${card()} .toolbar .label`).evaluate((el) => ({
+        cut: [...el.children].some((s) => s.scrollWidth > s.clientWidth + 1),
+        lines: [...el.children].map((s) => Math.round(s.getBoundingClientRect().height / parseFloat(getComputedStyle(s).lineHeight))),
+        bar: el.closest('.toolbar').scrollWidth <= el.closest('.toolbar').clientWidth + 1,
+      }));
+      check(`toolbar at 240 px (${position}): each date of the range label is whole, on its own line, inside the bar`, !m.cut && m.lines.every((n) => n === 1) && m.bar, JSON.stringify(m));
+      await context.close();
+    }
+  }
+  {
     // toolbar_color and toolbar_background, each through set=.
     const read = async (settings, theme, fn, accent) => {
       const { page, context } = await open(`?only=1&live=0${theme ? '&theme=dark' : ''}&set=${encodeURIComponent(JSON.stringify(settings))}`);

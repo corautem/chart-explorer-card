@@ -103,8 +103,8 @@ export interface PlotInput {
   /** Space above the highest and below the lowest value, as fractions of the value range. */
   yPadding: { top: number; bottom: number };
   now: number;
-  /** The chart's size in pixels; the extrema labels use it to stay inside the plot. */
-  size?: { width: number; height: number };
+  /** Whether a pixel lies inside the plot; the extrema labels use it to stay inside. */
+  inPlot?: (x: number, y: number) => boolean;
   series: PlotSeries[];
   bars: PlotBar[];
   bands: PlotBand[];
@@ -293,8 +293,7 @@ export function buildOption(plot: PlotInput): Record<string, unknown> {
       if (tip) series.push(tip);
     }
     for (const reference of input.references ?? []) series.push(referenceSeries(reference, input));
-    const edge = { top, bottom: strips ? stripHeight + labelRoom + 6 : 4 };
-    for (const line of input.series) series.push(...extremaSeries(line, input, edge));
+    for (const line of input.series) series.push(...extremaSeries(line, input));
   }
 
   if (strips) {
@@ -799,7 +798,7 @@ function isLive(input: PlotInput): boolean {
  * Dots with a label at the highest and lowest point of a line in view, drawn from the points the
  * line itself draws (thinned, converted, log gaps out). A flat line gets one.
  */
-function extremaSeries(s: PlotSeries, input: PlotInput, edge: { top: number; bottom: number }): Record<string, unknown>[] {
+function extremaSeries(s: PlotSeries, input: PlotInput): Record<string, unknown>[] {
   if (!s.extrema || s.stack !== undefined) return [];
   const { t, v } = s.data;
   let lo = -1;
@@ -811,7 +810,7 @@ function extremaSeries(s: PlotSeries, input: PlotInput, edge: { top: number; bot
   }
   if (hi < 0) return [];
   const opacity = strength(input, s.key, s.faded);
-  const { size } = input;
+  const inside = input.inPlot ?? (() => true);
   const mark = (end: 'max' | 'min', i: number) => {
     const above = end === 'max';
     return {
@@ -836,20 +835,26 @@ function extremaSeries(s: PlotSeries, input: PlotInput, edge: { top: number; bot
         fontSize: NAME_SIZE,
         fontFamily: input.theme.fontFamily,
         lineHeight: NAME_SIZE + 3,
+        // Readable where it crosses a line, which still shows through.
+        backgroundColor: withAlpha(input.theme.background, 0.75),
+        padding: [1, 3],
+        borderRadius: 3,
       },
       // Turned to the other side of its point, or inwards, where the label would leave the plot.
       labelLayout: (p: { rect: { x: number; y: number; width: number; height: number }; labelRect: { width: number; height: number } }) => {
         const x = p.rect.x + p.rect.width / 2;
-        const room = (size?.width ?? Infinity) - x;
-        const roomAbove = p.rect.y - edge.top;
-        const roomBelow = (size?.height ?? Infinity) - edge.bottom - (p.rect.y + p.rect.height);
-        const fits = (upwards: boolean) => (upwards ? roomAbove : roomBelow) >= p.labelRect.height + 4;
+        const y = p.rect.y + p.rect.height / 2;
+        const { width, height } = p.labelRect;
+        const fits = (upwards: boolean) =>
+          inside(x, upwards ? p.rect.y - 4 - height : p.rect.y + p.rect.height + 4 + height);
         const up = fits(above) ? above : fits(!above) ? !above : above;
         return {
           x,
           y: up ? p.rect.y - 4 : p.rect.y + p.rect.height + 4,
-          align: x < p.labelRect.width / 2 ? 'left' : room < p.labelRect.width / 2 ? 'right' : 'center',
+          align: !inside(x - width / 2, y) ? 'left' : !inside(x + width / 2, y) ? 'right' : 'center',
           verticalAlign: up ? 'bottom' : 'top',
+          // Two rows' markers close together: their labels move apart.
+          moveOverlap: 'shiftY',
         };
       },
       emphasis: { disabled: true },

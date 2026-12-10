@@ -1537,9 +1537,9 @@ export class ChartExplorerCard extends LitElement {
         extrema:
           row.showExtrema && !row.ratio && !this._attributeList(row) && !stacked
             ? (value) => {
-                // Written in the unit the line is drawn in.
-                const unit = (factorOf.get(row.key) ?? 1) === 1 ? view.unit : axes[axisIndex]?.unit;
-                return `${this._numbers.format(value, view.decimals)}${unit ? ` ${unit}` : ''}`;
+                // Drawn in its scale's unit (kW on a W scale), written in its own, as the tooltip does.
+                const text = this._numbers.format(value / (factorOf.get(row.key) ?? 1), view.decimals);
+                return view.unit && row.showUnit ? `${text} ${view.unit}` : text;
               }
             : undefined,
       };
@@ -1618,7 +1618,8 @@ export class ChartExplorerCard extends LitElement {
       axisEnd: axis.end,
       yPadding: config.yPadding,
       now,
-      size: { width: chart.getWidth(), height: chart.getHeight() },
+      // The plot's edges are known only once ECharts lays it out, when the labels are placed.
+      inPlot: (x: number, y: number) => chart.containPixel({ gridIndex: 0 }, [x, y]),
       series,
       bars,
       bands,

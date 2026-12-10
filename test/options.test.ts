@@ -400,7 +400,7 @@ describe('show_extrema markers', () => {
     ...extra,
   });
   const markers = (option: Record<string, unknown>) => (option.series as Marker[]).filter((s) => /:(min|max)$/.test(s.id));
-  const run = (series: PlotSeries[], extra: Partial<PlotInput> = {}) => buildOption({ ...input(NOW, series), size: { width: 400, height: 200 }, ...extra });
+  const run = (series: PlotSeries[], extra: Partial<PlotInput> = {}) => buildOption({ ...input(NOW, series), inPlot: (x, y) => x >= 40 && x <= 360 && y >= 20 && y <= 170, ...extra });
   const T = [NOW - 5 * HOUR, NOW - 3 * HOUR, NOW - 2 * HOUR, NOW];
 
   it('is off unless set: no markers and the same option as before', () => {
@@ -445,10 +445,11 @@ describe('show_extrema markers', () => {
     expect(max.labelLayout(at(200, 100))).toMatchObject({ align: 'center', verticalAlign: 'bottom' });
     expect(min.labelLayout(at(200, 100))).toMatchObject({ align: 'center', verticalAlign: 'top' });
     // Near the top the label goes below, near the bottom above, near the edges it turns inwards.
-    expect(max.labelLayout(at(200, 12))).toMatchObject({ verticalAlign: 'top' });
-    expect(min.labelLayout(at(200, 190))).toMatchObject({ verticalAlign: 'bottom' });
-    expect(max.labelLayout(at(10, 100)).align).toBe('left');
-    expect(max.labelLayout(at(395, 100)).align).toBe('right');
+    // The plot (x 40 to 360, y 20 to 170) is smaller than the chart: the scales and time labels sit outside it.
+    expect(max.labelLayout(at(200, 30))).toMatchObject({ verticalAlign: 'top' });
+    expect(min.labelLayout(at(200, 150))).toMatchObject({ verticalAlign: 'bottom' });
+    expect(max.labelLayout(at(50, 100)).align).toBe('left');
+    expect(max.labelLayout(at(345, 100)).align).toBe('right');
   });
 
   it('fades and dims with its line', () => {

@@ -1426,40 +1426,35 @@ try {
       drawn.marks.find((m) => m.id.endsWith(':max'))?.value === drawn.high && drawn.marks.find((m) => m.id.endsWith(':min'))?.value === drawn.low, JSON.stringify(drawn));
     check('each label carries a value with its unit and a time', drawn.marks.length === 2 && drawn.marks.every((m) => /W\n.*\d/.test(m.label ?? '')), JSON.stringify(drawn.marks));
     check('the markers are not in the values row', drawn.items === 2, String(drawn.items));
-    check('no page errors with show_extrema', errors.length === 0, errors.join(' | '));
-    await context.close();
-  }
-
-  // ---- N6: show_extrema markers ----
-  {
-    const { page, context, errors } = await open('?only=1&live=0&delay=50');
-    await page.waitForTimeout(1000);
-    await page.evaluate((sel) => document.querySelector(sel).setConfig({
-      type: 'custom:chart-explorer-card',
-      default_range: '24h',
-      entities: [{ entity: 'sensor.demo_house_power', show_extrema: true }, { entity: 'sensor.demo_solar_power' }],
-    }), card());
-    await page.waitForTimeout(1500);
-    const drawn = await page.evaluate((sel) => {
+    const turned = await page.evaluate((sel) => {
       const el = document.querySelector(sel);
-      const series = el._chart.getOption().series;
-      const line = series.find((s) => s.id === 'sensor.demo_house_power' || String(s.id).startsWith('sensor.demo_house_power'));
-      const values = line.data.map((p) => p[1]).filter((v) => v !== null);
-      const marks = series.filter((s) => /:(min|max)$/.test(String(s.id)));
-      return {
-        ids: series.map((s) => String(s.id)),
-        marks: marks.map((s) => ({ id: String(s.id), value: (s.data[0].value ?? s.data[0])[1], label: s.data[0].label?.formatter })),
-        low: Math.min(...values),
-        high: Math.max(...values),
-        items: el.shadowRoot.querySelectorAll('.item').length,
-      };
+      const chart = el._chart;
+      const max = chart.getOption().series.find((s) => /:max(:\d+)?$/.test(String(s.id)));
+      const right = Number(chart.convertToPixel({ xAxisIndex: 0 }, el._drawn.axisEnd));
+      const at = (x) => max.labelLayout({ rect: { x: x - 3, y: chart.getHeight() / 2, width: 6, height: 6 }, labelRect: { width: 60, height: 28 } }).align;
+      return { edge: at(right - 20), middle: at(chart.getWidth() / 2), spare: chart.getWidth() - right };
     }, card());
-    check('show_extrema adds two marker series, after every other series, for the row that sets it only',
-      drawn.marks.length === 2 && drawn.ids.slice(-2).every((id) => /:(min|max)$/.test(id)) && drawn.ids.filter((id) => id.includes('solar') && /:(min|max)$/.test(id)).length === 0, JSON.stringify(drawn));
-    check('the markers sit at the highest and lowest value the line draws',
-      drawn.marks.find((m) => m.id.endsWith(':max'))?.value === drawn.high && drawn.marks.find((m) => m.id.endsWith(':min'))?.value === drawn.low, JSON.stringify(drawn));
-    check('each label carries a value with its unit and a time', drawn.marks.every((m) => /W\n.+\d/.test(m.label ?? '')), JSON.stringify(drawn.marks));
-    check('the markers are not in the values row', drawn.items === 2, String(drawn.items));
+    check('a marker label at the plot\'s right edge turns inwards, clear of the scale numbers', // spare + 20 > 30: measured against the whole chart, the old test would have centred this label.
+      turned.edge === 'right' && turned.middle === 'center' && turned.spare + 20 > 30, JSON.stringify(turned));
+    const placed = await page.evaluate(async (sel) => {
+      const el = document.querySelector(sel);
+      el.setConfig({
+        type: 'custom:chart-explorer-card',
+        default_range: '24h',
+        entities: [{ entity: 'sensor.demo_house_power' }, { entity: 'sensor.demo_solar_power', show_extrema: true }],
+      });
+      await new Promise((r) => setTimeout(r, 1500));
+      const chart = el._chart;
+      const max = chart.getOption().series.find((s) => /solar_power:max(:\d+)?$/.test(String(s.id)));
+      window.__placed = 0;
+      const layout = max.labelLayout;
+      chart.setOption({ series: [{ id: max.id, labelLayout: (p) => { window.__placed++; return layout(p); } }] });
+      chart.resize({ width: chart.getWidth() - 2 });
+      await new Promise((r) => setTimeout(r, 300));
+      return { calls: window.__placed, label: max.data[0].label.formatter };
+    }, card());
+    check('ECharts places the marker labels (LabelLayout is registered)', placed.calls > 0, String(placed.calls));
+    check('a kW line on a W scale is labelled in kW, as its tooltip', /^[\d.,]+ kW\n/.test(placed.label), JSON.stringify(placed.label));
     check('no page errors with show_extrema', errors.length === 0, errors.join(' | '));
     await context.close();
   }

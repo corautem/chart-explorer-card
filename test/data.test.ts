@@ -398,3 +398,32 @@ describe('background refresh', () => {
     expect(old.buckets?.entities.get('sensor.heat')?.buckets.mean).toEqual([1, 2, 3, 4]);
   });
 });
+
+describe('MetaCache.ensure', () => {
+  const hassWith = (calls: string[][], fail = false) =>
+    ({
+      callWS: async (msg: { statistic_ids: string[] }) => {
+        calls.push(msg.statistic_ids);
+        await Promise.resolve();
+        if (fail) throw new Error('Simulated failure');
+        return msg.statistic_ids.map((id) => ({ statistic_id: id }));
+      },
+    }) as unknown as HomeAssistant;
+
+  it('asks once for an id while another request for it is in flight', async () => {
+    const calls: string[][] = [];
+    const meta = new MetaCache();
+    const hass = hassWith(calls);
+    await Promise.all([meta.ensure(hass, ['sensor.demo_power']), meta.ensure(hass, ['sensor.demo_power', 'sensor.demo_flow'])]);
+    expect(calls).toEqual([['sensor.demo_power'], ['sensor.demo_flow']]);
+    expect(meta.get('sensor.demo_flow')).toBeDefined();
+  });
+
+  it('asks again after a request failed', async () => {
+    const calls: string[][] = [];
+    const meta = new MetaCache();
+    await expect(meta.ensure(hassWith(calls, true), ['sensor.demo_power'])).rejects.toThrow();
+    await meta.ensure(hassWith(calls), ['sensor.demo_power']);
+    expect(calls).toEqual([['sensor.demo_power'], ['sensor.demo_power']]);
+  });
+});

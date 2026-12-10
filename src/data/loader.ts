@@ -24,11 +24,21 @@ export class MetaCache {
   private readonly known = new Map<string, StatisticsMeta | null>();
   private boundary?: { at: number; observed: number };
 
+  private readonly pending = new Map<string, Promise<void>>();
+
   async ensure(hass: HomeAssistant, ids: string[]): Promise<void> {
     const missing = ids.filter((id) => !this.known.has(id));
-    if (!missing.length) return;
-    const found = await fetchStatisticsMeta(hass, missing);
-    for (const id of missing) this.known.set(id, found.get(id) ?? null);
+    const fresh = missing.filter((id) => !this.pending.has(id));
+    if (fresh.length) {
+      const request = fetchStatisticsMeta(hass, fresh).then((found) => {
+        for (const id of fresh) this.known.set(id, found.get(id) ?? null);
+      });
+      // Settled either way, so a failed request is asked for again next time.
+      const done = () => fresh.forEach((id) => this.pending.delete(id));
+      request.then(done, done);
+      fresh.forEach((id) => this.pending.set(id, request));
+    }
+    await Promise.all(new Set(missing.map((id) => this.pending.get(id))));
   }
 
   get(id: string): StatisticsMeta | undefined {

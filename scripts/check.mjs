@@ -1535,20 +1535,22 @@ try {
     await page.mouse.up();
     await page.waitForTimeout(1500);
     const dragged = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
-    check('the colour edge is right after dragging to another window', sides(dragged), JSON.stringify(dragged));
+    // How many points pass the probe's calm-stretch filter depends on the fake data at that time of day, so the gradient's own edge is compared with the axis too.
+    const gradientEdge = () => page.evaluate((sel) => {
+      const g = document.querySelector(sel)._chart.getOption().series.find((s) => s.id === '0:sensor.demo_house_power').lineStyle.color;
+      return g?.colorStops ? { y: g.y, y2: g.y2, edge: g.y + g.colorStops[1].offset * (g.y2 - g.y) } : { edge: NaN };
+    }, card());
+    const drawnRight = (r, g) => r.above.ok === r.above.n && r.below.ok === r.below.n && r.above.n + r.below.n >= 1 && Math.abs(g.edge - r.edge) < 1.5;
+    const draggedGradient = await gradientEdge();
+    check('the colour edge is right after dragging to another window', drawnRight(dragged, draggedGradient), JSON.stringify({ was: focusedPixels.edge, gradient: draggedGradient, dragged }));
 
     // A taller card with the same width (a sections view row change) moves the axis with no full draw.
     const setWrap = (flex) => page.evaluate((arg) => { document.querySelector(arg.sel).shadowRoot.querySelector('.chart-wrap').style.flex = arg.flex; }, { sel: card(), flex });
     await setWrap('0 0 460px');
     await page.waitForTimeout(800);
     const taller = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
-    // Few points pass the probe's calm-stretch filter at this height, so the gradient's own edge is compared with the axis too.
-    const gradient = await page.evaluate((sel) => {
-      const g = document.querySelector(sel)._chart.getOption().series.find((s) => s.id === '0:sensor.demo_house_power').lineStyle.color;
-      return { y: g.y, y2: g.y2, edge: g.y + g.colorStops[1].offset * (g.y2 - g.y) };
-    }, card());
-    const noneWrong = taller.above.ok === taller.above.n && taller.below.ok === taller.below.n;
-    check('the colour edge follows the axis when only the chart height changes', Math.abs(taller.edge - dragged.edge) > 10 && Math.abs(gradient.edge - taller.edge) < 1.5 && noneWrong, JSON.stringify({ was: dragged.edge, gradient, taller }));
+    const gradient = await gradientEdge();
+    check('the colour edge follows the axis when only the chart height changes', Math.abs(taller.edge - dragged.edge) > 10 && drawnRight(taller, gradient), JSON.stringify({ was: dragged.edge, gradient, taller }));
     await setWrap('');
 
     // A kW row on a W scale: thresholds are in kW, the row's own unit.

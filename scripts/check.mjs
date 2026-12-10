@@ -1669,6 +1669,43 @@ try {
     await context.close();
   }
 
+  // ---- E4: Linear or Log for each side of Style, Scales ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const group = `${ed} .group[data-group="scales"]`;
+    const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50', { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const saved = async () => JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${group} .group-head`).click();
+    const types = page.locator(`${group} [data-field="scale_type"]`);
+    check('each side with a scale has a Linear or Log choice', (await types.count()) >= 1, String(await types.count()));
+    check('a card without a log scale saves no y_axes', !('y_axes' in (await saved())));
+    await types.first().selectOption('log');
+    await page.waitForTimeout(300);
+    const logged = (await saved()).y_axes;
+    check('Log writes scale: log to that scale', logged?.length === 1 && logged[0].scale === 'log', JSON.stringify(logged));
+    check('the card draws without errors on a log scale', errors.length === 0, errors.join(' | '));
+    await page.locator(`${group} .field:has([data-field="scale_type"]) > .gutter .field-reset`).first().click();
+    await page.waitForTimeout(300);
+    check('the field reset goes back to Linear and drops the key', !('y_axes' in (await saved())), JSON.stringify((await saved()).y_axes));
+    await types.first().selectOption('log');
+    await page.waitForTimeout(300);
+    await types.first().selectOption('linear');
+    await page.waitForTimeout(300);
+    check('picking Linear drops the key', !('y_axes' in (await saved())), JSON.stringify((await saved()).y_axes));
+    await context.close();
+  }
+  {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context } = await open(`?editor=1&only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify({ stacked: true }))}`, { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${ed} .group[data-group="scales"] .group-head`).click();
+    check('a stacked card has no scale type choice', (await page.locator(`${ed} [data-field="scale_type"]`).count()) === 0);
+    await context.close();
+  }
+
   // ---- Editor Reset all, and Undo ----
   {
     const ed = 'chart-explorer-card-editor';

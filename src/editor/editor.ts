@@ -29,6 +29,7 @@ import {
   thresholdFromForm,
   thresholdSchema,
   thresholdToForm,
+  logScaleAllowed,
   scaleSchema,
   describe,
   entityFromForm,
@@ -659,9 +660,9 @@ class ChartExplorerCardEditor extends LitElement {
       const entry: Partial<YAxisInput> = (holder && entries.find((e) => e.id === holder)) || {};
       const byDefault = ids.find((id) => defaultSide(id) === side) ?? 'none';
       const title = side === 'left' ? t('left_side') : t('right_side');
-      const data: FormData = { scale_unit: holder ?? 'none', scale_min: entry.min, scale_max: entry.max };
+      const data: FormData = { scale_unit: holder ?? 'none', scale_min: entry.min, scale_max: entry.max, scale_type: entry.scale ?? 'linear' };
       const cell = (field: Field) => {
-        const key = field.name.replace('scale_', '') as 'unit' | 'min' | 'max';
+        const key = field.name.replace('scale_', '') as 'unit' | 'min' | 'max' | 'type';
         const form = html`<ha-form
           .hass=${this.hass}
           .data=${data}
@@ -672,16 +673,17 @@ class ChartExplorerCardEditor extends LitElement {
             event.stopPropagation();
             const value = event.detail.value[field.name];
             if (key === 'unit') this._setSide(side, String(value));
+            else if (key === 'type') holder && this._setScale(holder, 'scale', value === 'log' ? 'log' : undefined);
             // A cleared number box gives no number: the scale fits the values again.
             else if (holder) this._setScale(holder, key, Number.isFinite(value) ? value : undefined);
           }}
         ></ha-form>`;
-        const set = key === 'unit' ? data.scale_unit !== byDefault : entry[key] !== undefined;
+        const set = key === 'unit' ? data.scale_unit !== byDefault : key === 'type' ? entry.scale === 'log' : entry[key] !== undefined;
         if (!set) return this._gutter(form);
-        const reset = () => (key === 'unit' ? this._setSide(side, byDefault) : holder && this._setScale(holder, key, undefined));
+        const reset = () => (key === 'unit' ? this._setSide(side, byDefault) : holder && this._setScale(holder, key === 'type' ? 'scale' : key, undefined));
         return this._gutter(form, resetName(`${title} ${this._label(field)}`, t('reset_automatic')), reset);
       };
-      return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined), cell)}`;
+      return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined, logScaleAllowed(this._form)), cell)}`;
     });
   }
 
@@ -849,7 +851,7 @@ class ChartExplorerCardEditor extends LitElement {
                 ${tabName(hit.group.tab)} › ${hit.group.title} · <code>${hit.field.name}</code>
               </button>
               ${hit.when ? html`<div class="when">${hit.when}</div>` : nothing}
-              ${this._settingsForm([hit.field], this._colourData())}
+              ${hit.pointer ? html`<div class="pointer">${this._label(hit.field)}</div>` : this._settingsForm([hit.field], this._colourData())}
             </div>`
           : html`<div class="hit">
               <button class="crumb" ?disabled=${!this._entities.length} @click=${() => this._goToEntity(hit.entity?.section?.id)}>

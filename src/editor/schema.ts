@@ -529,6 +529,7 @@ export const LABELS: Record<string, string> = {
   reference_y_axis: 'Scale',
   scale_min: 'Lowest value',
   scale_max: 'Highest value',
+  scale_type: 'Scale type',
   lightweight: 'Lightweight mode',
   animation: 'Animations',
   data_source: 'Data source',
@@ -619,6 +620,7 @@ export const HELPERS: Record<string, string> = {
   reference_y_axis: 'The scale the value is read on. Automatic is the first scale.',
   scale_min: 'Empty fits the scale to the values shown.',
   scale_max: 'Empty fits the scale to the values shown. A highest value not above the lowest is ignored.',
+  scale_type: 'Log suits values that span several powers of ten; values at or below zero become gaps. Not offered for stacked bars or area charts.',
   lightweight: 'No animations, and live updates redraw the chart at most every 10 seconds. Saves processor time and battery on tablets and phones.',
   animation: 'Smooth transitions when the chart changes. Follows lightweight mode unless you change it here.',
   data_source: 'Automatic: every recorded change for short windows, averages for long ones. Raw history always shows every change and loads more; statistics load less and average each period.',
@@ -811,10 +813,14 @@ export const Y_AXIS_SCHEMA: unknown[] = [
 ];
 
 /** One side's fields in the Scales group: the scale shown there, then that scale's range while there is one. */
-export const scaleSchema = (scales: [id: string, label: string][], range: boolean): unknown[] => [
+export const scaleSchema = (scales: [id: string, label: string][], range: boolean, log = false): unknown[] => [
   { name: 'scale_unit', selector: select([...scales, ['none', 'None']]) },
   ...(range ? [grid({ name: 'scale_min', selector: { number: { mode: 'box', step: 'any' } } }, { name: 'scale_max', selector: { number: { mode: 'box', step: 'any' } } })] : []),
+  ...(range && log ? [{ name: 'scale_type', selector: select([['linear', 'Linear'], ['log', 'Log']]) }] : []),
 ];
+
+/** The card refuses a log scale with stacked bars or an area chart, so the editor offers it only without them. */
+export const logScaleAllowed = (form: FormData): boolean => form.stacked !== true && form.chart_type !== 'area';
 
 /** One reference line's fields; `scales` are the chart's scales, the first being what Automatic means. */
 export const referenceSchema = (scales: [id: string, label: string][]): unknown[] => [
@@ -1582,6 +1588,8 @@ interface Hit {
   entity?: { section?: EntitySection };
   /** For a setting the current choices hide: when it shows. */
   when?: string;
+  /** Shows the label only, as the setting lives in a list the group draws itself. */
+  pointer?: true;
 }
 
 // Every field shows with these choices, so search finds the ones the current choices hide.
@@ -1612,6 +1620,9 @@ export function findSettings(query: string, form: FormData, narrow: boolean, bar
       hits.push({ field, group, ...(when ? { when } : {}) });
     }
   }
+  const scales = GROUPS.find((g) => g.id === 'scales');
+  const scaleType = fieldsOf(scaleSchema([], true, true)).find((f) => f.name === 'scale_type');
+  if (scales && scaleType && matches(scaleType, HELPERS.scale_type)) hits.push({ field: scaleType, group: scales, pointer: true });
   const onEntity = (field: Field) => matches(field, ENTITY_HELPERS[field.name] ?? HELPERS[field.name]);
   for (const field of fieldsOf(ENTITY_PARTS.open)) if (onEntity(field)) hits.push({ field, entity: {} });
   for (const section of ENTITY_PARTS.sections) {

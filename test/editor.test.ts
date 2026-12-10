@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as schemas from '../src/editor/schema';
+import type { Field } from '../src/editor/schema';
 import { entityFromForm, entityToForm, fromForm, rangeLabel, tidyRangeItems, toForm } from '../src/editor/schema';
 import type { CardConfigInput } from '../src/config';
 
@@ -766,5 +767,29 @@ describe('editor reference lines', () => {
     const group = schemas.GROUPS.find((g) => g.id === 'reference-lines')!;
     expect(group.summary?.({ reference_lines: lines })).toBe('2 lines');
     expect(group.summary?.({})).toBe('None');
+  });
+});
+
+describe('editor scale choice', () => {
+  const scales: [string, string][] = [['left', 'W'], ['right', '°C']];
+  const names = (list: unknown[]) => schemas.fieldsOf(list).map((f) => f.name);
+
+  it('offers Linear or Log for a side that shows a scale, unless the card refuses log', () => {
+    expect(names(schemas.scaleSchema(scales, true, true))).toContain('scale_type');
+    const field = schemas.fieldsOf(schemas.scaleSchema(scales, true, true)).find((f) => f.name === 'scale_type') as Field;
+    expect(field.selector?.select?.options.map((o) => o.value)).toEqual(['linear', 'log']);
+    expect(names(schemas.scaleSchema(scales, true, false))).not.toContain('scale_type');
+    expect(names(schemas.scaleSchema(scales, false, true))).not.toContain('scale_type');
+    expect(schemas.logScaleAllowed({})).toBe(true);
+    expect(schemas.logScaleAllowed({ stacked: true })).toBe(false);
+    expect(schemas.logScaleAllowed({ chart_type: 'area' })).toBe(false);
+    expect(schemas.logScaleAllowed({ chart_type: 'bar', stacked: false })).toBe(true);
+  });
+
+  it('has a label and a helper, and the search box points to it', () => {
+    expect(schemas.LABELS.scale_type).toBeTruthy();
+    expect(schemas.HELPERS.scale_type).toBeTruthy();
+    const hits = schemas.findSettings(schemas.LABELS.scale_type, schemas.BASE_FORM, false);
+    expect(hits.some((hit) => hit.field.name === 'scale_type' && hit.group?.id === 'scales' && hit.pointer)).toBe(true);
   });
 });

@@ -146,9 +146,17 @@ export class ChartExplorerCard extends LitElement {
   private _unitLabels: { text: string; x: number }[] = [];
   /** The spec the last gesture set, so further gestures do not add more ways back. */
   private _gestureSpec?: RangeSpec;
-  private _data?: LoadedData;
+  private _loaded?: LoadedData;
   /** Bumped whenever the data changes, so memoised series are rebuilt. */
   private _version = 0;
+  private get _data(): LoadedData | undefined {
+    return this._loaded;
+  }
+  /** Replacing the data bumps the version; in-place changes (append, trim) bump it themselves. */
+  private set _data(data: LoadedData | undefined) {
+    this._loaded = data;
+    this._version++;
+  }
   private _stateHeatMemo?: StateHeat;
   /** Lists read from attributes, kept until the attribute changes. */
   private readonly _attributeMemo = new Map<string, { raw: unknown; series: AttributeSeries }>();
@@ -372,7 +380,6 @@ export class ChartExplorerCard extends LitElement {
     // A load cut off here, the range's or a drag's, leaves the previous window's data under the new one; without it, connectedCallback loads again.
     if (this._loading || this._extLoad) {
       this._data = undefined;
-      this._version++;
     }
     this._setLoading(false);
     // Free the data a minute after the card leaves the page, unless it comes back.
@@ -381,7 +388,6 @@ export class ChartExplorerCard extends LitElement {
       this._zoomLevels = [];
       this._cache.clear();
       this._seriesMemo.clear();
-      this._version++;
     }, MINUTE);
   }
 
@@ -709,7 +715,6 @@ export class ChartExplorerCard extends LitElement {
         // Gestures do not change _requestId, and the old period's data must not replace the panned data.
         if (id !== this._requestId || spec !== this._spec || this._preview || this._data !== old) return;
         this._data = replaceTail(old, fresh, from);
-        this._version++;
         this._error = undefined;
         this.requestUpdate();
         this._requestDraw(true);
@@ -753,7 +758,6 @@ export class ChartExplorerCard extends LitElement {
         if (id !== this._requestId) return;
         ok = true;
         this._data = data;
-        this._version++;
         this._error = undefined;
         this._requestDraw(true);
       })
@@ -780,7 +784,6 @@ export class ChartExplorerCard extends LitElement {
 
   private _setData(data: LoadedData): void {
     this._data = data;
-    this._version++;
     this._error = undefined;
     this._setLoading(false);
     this.requestUpdate();
@@ -916,7 +919,6 @@ export class ChartExplorerCard extends LitElement {
       const restored = level.data && level.data !== this._data;
       if (level.data) {
         this._data = level.data;
-        this._version++;
       }
       this._applySpec(level.spec, false, 0);
       // Live data kept from before the zoom missed the states that came in since.

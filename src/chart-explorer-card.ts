@@ -2026,6 +2026,8 @@ export class ChartExplorerCard extends LitElement {
     for (const entry of entries) {
       if ((entry.target as HTMLElement).classList.contains('chart')) {
         this._chart?.resize();
+        // A height change moves the y-axis without a full draw, and the color_thresholds gradient is in pixels.
+        if (this._chart && this._drawn) this._applyThresholds(this._chart, this._drawn);
         const width = entry.contentRect.width;
         if (Math.abs(width - this._chartWidth) > this._chartWidth * 0.1) {
           this._chartWidth = width;

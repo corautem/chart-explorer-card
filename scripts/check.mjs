@@ -1537,6 +1537,20 @@ try {
     const dragged = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
     check('the colour edge is right after dragging to another window', sides(dragged), JSON.stringify(dragged));
 
+    // A taller card with the same width (a sections view row change) moves the axis with no full draw.
+    const setWrap = (flex) => page.evaluate((arg) => { document.querySelector(arg.sel).shadowRoot.querySelector('.chart-wrap').style.flex = arg.flex; }, { sel: card(), flex });
+    await setWrap('0 0 460px');
+    await page.waitForTimeout(800);
+    const taller = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
+    // Few points pass the probe's calm-stretch filter at this height, so the gradient's own edge is compared with the axis too.
+    const gradient = await page.evaluate((sel) => {
+      const g = document.querySelector(sel)._chart.getOption().series.find((s) => s.id === '0:sensor.demo_house_power').lineStyle.color;
+      return { y: g.y, y2: g.y2, edge: g.y + g.colorStops[1].offset * (g.y2 - g.y) };
+    }, card());
+    const noneWrong = taller.above.ok === taller.above.n && taller.below.ok === taller.below.n;
+    check('the colour edge follows the axis when only the chart height changes', Math.abs(taller.edge - dragged.edge) > 10 && Math.abs(gradient.edge - taller.edge) < 1.5 && noneWrong, JSON.stringify({ was: dragged.edge, gradient, taller }));
+    await setWrap('');
+
     // A kW row on a W scale: thresholds are in kW, the row's own unit.
     await setCard({ entities: [{ entity: house, color: '#0000ff' }, { entity: 'sensor.demo_solar_power', color: '#0000ff', color_thresholds: [{ value: 1, color: '#ff0000' }] }] });
     await page.waitForTimeout(1500);

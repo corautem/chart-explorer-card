@@ -99,11 +99,16 @@ describe('series helpers', () => {
       min.push(i - 1);
       max.push(i + 1);
     }
-    const thin = decimate({ t, v, min, max }, 0, 10_000, 100);
+    max[150] = 1000; // a peak at a point thinning drops
+    const thin = decimate({ t, v, min, max }, 0, 10_000, 100, true);
     expect(thin.t.length).toBeLessThan(t.length);
-    expect(thin.min).toEqual(thin.t.map((time) => time - 1));
-    expect(thin.max).toEqual(thin.t.map((time) => time + 1));
-    const short = decimate({ t: [0, 10, 20], v: [1, 2, 3], min: [0, 1, 2], max: [2, 3, 4] }, 0, 20, 500);
+    // Each kept point carries its column's lowest min and highest max.
+    const column = (time: number) => Math.floor(time / 100) * 100;
+    expect(thin.min).toEqual(thin.t.map((time) => column(time) - 1));
+    expect(thin.max).toEqual(thin.t.map((time) => (column(time) === 100 ? 1000 : column(time) + 100)));
+    // Without the band, nothing extra is built.
+    expect(Object.keys(decimate({ t, v, min, max }, 0, 10_000, 100))).toEqual(['t', 'v']);
+    const short = decimate({ t: [0, 10, 20], v: [1, 2, 3], min: [0, 1, 2], max: [2, 3, 4] }, 0, 20, 500, true);
     expect(short).toEqual({ t: [0, 10, 20], v: [1, 2, 3], min: [0, 1, 2], max: [2, 3, 4] });
     expect(Object.keys(decimate({ t: [0, 10], v: [1, 2] }, 0, 10, 500))).toEqual(['t', 'v']);
   });

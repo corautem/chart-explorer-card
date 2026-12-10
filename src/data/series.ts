@@ -101,15 +101,20 @@ export function concatSeries(a: Series, b: Series, withBand: boolean): Series {
  * Thins a series for drawing to at most four points per pixel column: the
  * first, lowest, highest and last point of each column, so peaks and dips
  * survive. Includes the last point before `start` so the line enters the
- * window from the left edge, and the first point after `end`.
+ * window from the left edge, and the first point after `end`. With
+ * `withRange`, each kept point also carries its column's lowest min and
+ * highest max, so the band keeps the extremes of the points dropped.
  */
 export function decimate(
   series: Series,
   start: number,
   end: number,
   columns: number,
+  withRange = false,
 ): Points {
-  const { t, v, min, max } = series;
+  const { t, v } = series;
+  const min = withRange ? series.min : undefined;
+  const max = withRange ? series.max : undefined;
   const from = Math.max(0, indexAtOrBefore(t, start));
   const to = Math.min(t.length, indexAtOrBefore(t, end) + 2);
   if (to - from <= columns * 4 || end <= start || columns < 1) {
@@ -133,7 +138,13 @@ export function decimate(
     const first = i;
     let low = -1;
     let high = -1;
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
     for (; i < to && t[i] < bucketEnd; i++) {
+      if (min && max) {
+        if (min[i] < lo) lo = min[i];
+        if (max[i] > hi) hi = max[i];
+      }
       const value = v[i];
       if (Number.isNaN(value)) continue;
       if (low < 0 || value < v[low]) low = i;
@@ -152,10 +163,8 @@ export function decimate(
       previous = k;
       outT.push(t[k]);
       outV.push(v[k]);
-      if (min && max) {
-        outMin?.push(min[k]);
-        outMax?.push(max[k]);
-      }
+      outMin?.push(lo === Number.POSITIVE_INFINITY ? Number.NaN : lo);
+      outMax?.push(hi === Number.NEGATIVE_INFINITY ? Number.NaN : hi);
     }
   }
   return outMin && outMax ? { t: outT, v: outV, min: outMin, max: outMax } : { t: outT, v: outV };

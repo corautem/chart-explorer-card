@@ -1476,7 +1476,7 @@ export class ChartExplorerCard extends LitElement {
           band = { low: other.v, high: list.v, opacity: row.fillOpacity ?? 0.18 };
         }
       } else if (this._data && !stacked) {
-        data = decimate(this._series(row), w.start, w.end, columns);
+        data = decimate(this._series(row), w.start, w.end, columns, row.showRange);
         if (row.curve !== 'step') data = holdValues(data, 2 * pixel, rawFrom(row, this._data));
         // Raw history and meters have no min and max, so they get no band.
         if (row.showRange && data.min && data.max) band = { low: data.min, high: data.max, opacity: row.fillOpacity ?? 0.18 };

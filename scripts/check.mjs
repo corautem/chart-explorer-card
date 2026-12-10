@@ -136,6 +136,11 @@ try {
 
     await quick(page, '24h');
     await page.waitForTimeout(900);
+    // Open a menu: no element may claim a menu role without the arrow-key handling it promises.
+    await page.locator(`${card()} .with-icon`).click();
+    check('open menu has no role menu or menuitem', (await page.locator(`${card()} [role="menu"], ${card()} [role="menuitem"]`).count()) === 0);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(100);
     const box = await page.locator(`${card()} .chart-wrap`).boundingBox();
     const before = await label(page);
     await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.4);

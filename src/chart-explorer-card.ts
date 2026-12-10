@@ -2327,7 +2327,6 @@ export class ChartExplorerCard extends LitElement {
           ${show.presets
             ? html`<button
                 class="with-icon ${activeMenuItem || activePreset ? 'active' : ''}"
-                aria-haspopup="menu"
                 aria-expanded=${this._menu === 'presets' ? 'true' : 'false'}
                 @click=${() => this._toggleMenu('presets')}
               >
@@ -2339,7 +2338,6 @@ export class ChartExplorerCard extends LitElement {
                 class="icon-button"
                 title=${t('download')}
                 aria-label=${t('download')}
-                aria-haspopup="menu"
                 ?disabled=${!this._data}
                 @click=${() => this._toggleMenu('export')}
               >
@@ -2369,7 +2367,7 @@ export class ChartExplorerCard extends LitElement {
 
   private _renderPresetMenu(config: CardConfig) {
     return html`
-      <div class="menu" role="menu">
+      <div class="menu">
         ${config.toolbar.quickRanges && config.quickRanges.length
           ? html`<div class="menu-top">
               <div class="section">${t('quick_ranges')}</div>
@@ -2392,7 +2390,7 @@ export class ChartExplorerCard extends LitElement {
           )}
         </div>
         <div class="menu-bottom">
-          <button role="menuitem" @click=${() => this._toggleMenu('custom')}>${t('custom')}</button>
+          <button @click=${() => this._toggleMenu('custom')}>${t('custom')}</button>
         </div>
       </div>
     `;
@@ -2400,9 +2398,9 @@ export class ChartExplorerCard extends LitElement {
 
   private _renderExportMenu() {
     return html`
-      <div class="menu" role="menu">
-        <button role="menuitem" @click=${this._exportCsv}>${t('download_csv')}</button>
-        <button role="menuitem" @click=${this._exportPng}>${t('download_png')}</button>
+      <div class="menu">
+        <button @click=${this._exportCsv}>${t('download_csv')}</button>
+        <button @click=${this._exportPng}>${t('download_png')}</button>
       </div>
     `;
   }

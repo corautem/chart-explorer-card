@@ -2232,7 +2232,7 @@ export class ChartExplorerCard extends LitElement {
           ${this._loading || this._gestureLoading
             ? html`<div class="loading-bar" role="progressbar" aria-label=${t('loading')}></div>`
             : nothing}
-          <div class="chart ${this._loading && this._data ? 'dim' : ''}"></div>
+          <div class="chart ${this._loading && this._data ? 'dim' : ''}" role="img" aria-label=${this._chartLabel(config)}></div>
           <div class="selection"></div>
           ${this._unitLabels.map(
             (unit) => html`<span
@@ -2277,6 +2277,15 @@ export class ChartExplorerCard extends LitElement {
       parts.push(`background:${toolbarColor}`, `--primary-text-color:${ink}`, `--cec-hover:${withAlpha(ink, 0.12)}`);
     }
     return parts.join(';');
+  }
+
+  /** Text alternative for the canvas: title, range and the names the values row shows. */
+  private _chartLabel(config: CardConfig): string {
+    const shown = this._preview ?? this._window;
+    const inclusive = !this._preview && this._spec ? labelEndIsInclusive(this._spec) : false;
+    const [from, to] = shown ? this._times.rangeParts(shown, inclusive, Date.now()) : ['', ''];
+    const names = config.entities.filter((row) => row.showInHeader).map((row) => this._view(row).name);
+    return [config.title, from && `${from} - ${to}`, names.join(', ')].filter(Boolean).join('. ');
   }
 
   private _renderToolbar(config: CardConfig) {

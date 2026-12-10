@@ -133,9 +133,13 @@ try {
     const lastWeek = await label(page);
     check('Last week runs Monday 00:00 to Sunday 23:59 (en-GB)', /^Mon .* 00:00 - Sun .* 23:59$/.test(lastWeek), lastWeek);
     await page.screenshot({ path: `${OUT}/last-week.png` });
+    const chartLabel = () => page.locator(`${card()} .chart`).first().getAttribute('aria-label');
+    const weekLabel = await chartLabel();
+    check('chart container is an image with a label naming the range', (await page.locator(`${card()} .chart[role="img"]`).count()) === 1 && !!weekLabel && weekLabel.includes(lastWeek), weekLabel ?? '');
 
     await quick(page, '24h');
     await page.waitForTimeout(900);
+    check('chart label changes after a range is picked', (await chartLabel()) !== weekLabel);
     // Open a menu: no element may claim a menu role without the arrow-key handling it promises.
     await page.locator(`${card()} .with-icon`).click();
     check('open menu has no role menu or menuitem', (await page.locator(`${card()} [role="menu"], ${card()} [role="menuitem"]`).count()) === 0);

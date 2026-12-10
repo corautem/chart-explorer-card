@@ -619,7 +619,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     ratio,
     multiply: multiplier(e.multiply, `${where} multiply`),
     timeShift: timeShift(e, where),
-    timeShiftCalendar: /[dw]\s*$/.test(String(e.time_shift)) || undefined,
+    timeShiftCalendar: /[dw]\s*$/.test(String(e.time_shift ?? '')) || undefined,
     showInChart: bool(e.show_in_chart, `${where} show_in_chart`, true),
     showRange: bool(e.show_range, `${where} show_range`, false),
     averageOver: averageOver(e.average_over, where),

@@ -484,6 +484,8 @@ describe('time shift of daily bars across a clock change', () => {
   it('reads whether the shift was written in days or weeks', () => {
     const flag = (shift: string) => normalizeConfig({ entities: [{ entity: 'sensor.demo_power', time_shift: shift }] }).entities[0].timeShiftCalendar === true;
     expect([flag('-7d'), flag('+1w'), flag('-24h'), flag('-30m')]).toEqual([true, true, false, false]);
+    // String(undefined) ends in d.
+    expect(normalizeConfig({ entities: [{ entity: 'sensor.demo_power' }] }).entities[0].timeShiftCalendar).toBeUndefined();
   });
 
   it('moves day buckets by calendar days, so each lands on local midnight', () => {

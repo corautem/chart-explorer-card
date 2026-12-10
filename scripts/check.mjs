@@ -1458,6 +1458,98 @@ try {
     check('no page errors with show_extrema', errors.length === 0, errors.join(' | '));
     await context.close();
   }
+
+  // ---- N3: color_thresholds ----
+  {
+    const { page, context, errors } = await open('?only=1&live=0&delay=50');
+    await page.waitForTimeout(1000);
+    const house = 'sensor.demo_house_power';
+    const setCard = (config) => page.evaluate((arg) => document.querySelector(arg.sel).setConfig({ type: 'custom:chart-explorer-card', default_range: '24h', ...arg.config }), { sel: card(), config });
+    // Reads the canvas where the line is drawn: for points of the series clear of the threshold's
+    // pixel row, does a pixel within two pixels of the point have the colour of its side?
+    const probe = (keyRe, threshold, hi, lo) => page.evaluate((arg) => {
+      const chart = document.querySelector(arg.sel)._chart;
+      const series = chart.getOption().series.find((s) => new RegExp(arg.keyRe).test(String(s.id)));
+      const ctx = chart.getDom().querySelector('canvas').getContext('2d');
+      const axis = series.yAxisIndex ?? 0;
+      const edge = chart.convertToPixel({ yAxisIndex: axis }, arg.threshold);
+      const seen = { above: [], below: [] };
+      const at = (point) => (point?.[1] == null ? NaN : chart.convertToPixel({ yAxisIndex: axis }, point[1]));
+      series.data.forEach((point, i) => {
+        if (point[1] === null) return;
+        const x = Math.round(chart.convertToPixel({ xAxisIndex: 0 }, point[0]));
+        const y = Math.round(at(point));
+        // Thin peaks are only partly covered by the stroke, so only points on a calm stretch are read.
+        if (!(Math.abs(at(series.data[i - 1]) - y) < 10 && Math.abs(at(series.data[i + 1]) - y) < 10)) return;
+        if (!chart.containPixel({ gridIndex: 0 }, [x, y]) || Math.abs(y - edge) < 6) return;
+        (y < edge ? seen.above : seen.below).push([x, y]);
+      });
+      const matches = (x, y, rgb) => {
+        for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+          const d = ctx.getImageData(x + dx, y + dy, 1, 1).data;
+          if (Math.hypot(d[0] - rgb[0], d[1] - rgb[1], d[2] - rgb[2]) < 60) return true;
+        }
+        return false;
+      };
+      const sample = (list, rgb) => {
+        const picked = list.filter((_, i) => i % Math.max(1, Math.floor(list.length / 12)) === 0);
+        return { n: picked.length, ok: picked.filter(([x, y]) => matches(x, y, rgb)).length };
+      };
+      return { edge, above: sample(seen.above, arg.hi), below: sample(seen.below, arg.lo), total: [seen.above.length, seen.below.length] };
+    }, { sel: card(), keyRe, threshold, hi, lo });
+    const RED = [255, 0, 0];
+    const BLUE = [0, 0, 255];
+    const sides = (r) => r.above.n >= 3 && r.below.n >= 3 && r.above.ok === r.above.n && r.below.ok === r.below.n;
+
+    await setCard({ entities: [{ entity: house, color: '#0000ff' }] });
+    await page.waitForTimeout(1500);
+    const middle = await page.evaluate((sel) => {
+      const values = document.querySelector(sel)._chart.getOption().series.find((s) => s.id === '0:sensor.demo_house_power').data.map((p) => p[1]).filter((v) => v !== null).sort((a, b) => a - b);
+      return Math.round(values[Math.floor(values.length / 2)]);
+    }, card());
+    await setCard({ entities: [{ entity: house, color: '#0000ff', color_thresholds: [{ value: middle, color: '#ff0000' }] }, { entity: 'sensor.demo_heat_pump_power', color: '#888888' }], fade_rescale: true });
+    await page.waitForTimeout(1500);
+    const before = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
+    check('color_thresholds draws the line above its value in the threshold colour and below it in the row colour', sides(before), JSON.stringify(before));
+
+    await page.mouse.move(0, 0);
+    await page.locator(`${card()} .item .name`).nth(1).click();
+    await page.waitForTimeout(800);
+    const faded = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
+    check('the colour edge follows the axis when fading the other row rescales it', Math.abs(faded.edge - before.edge) > 10 && sides(faded), JSON.stringify({ was: before.edge, now: faded.edge, faded }));
+
+    await page.evaluate((sel) => document.querySelector(sel)._setFocus('0:sensor.demo_house_power'), card());
+    await page.waitForTimeout(400);
+    const focused = await page.evaluate((sel) => {
+      const series = document.querySelector(sel)._chart.getOption().series.find((s) => s.id === '0:sensor.demo_house_power');
+      return { type: series.lineStyle.color?.type, base: series.itemStyle.color };
+    }, card());
+    const focusedPixels = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
+    check('line focus keeps the gradient', focused.type === 'linear' && sides(focusedPixels), JSON.stringify({ focused, focusedPixels }));
+    check('the series colour itself stays the row colour for the values row and tooltip', focused.base === '#0000ff', JSON.stringify(focused));
+
+    const box = await page.locator(`${card()} .chart-wrap`).boundingBox();
+    await page.mouse.move(box.x + box.width * 0.8, box.y + box.height / 2);
+    await page.mouse.down();
+    for (let step = 1; step <= 12; step++) await page.mouse.move(box.x + box.width * (0.8 - step * 0.04), box.y + box.height / 2);
+    await page.mouse.up();
+    await page.waitForTimeout(1500);
+    const dragged = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
+    check('the colour edge is right after dragging to another window', sides(dragged), JSON.stringify(dragged));
+
+    // A kW row on a W scale: thresholds are in kW, the row's own unit.
+    await setCard({ entities: [{ entity: house, color: '#0000ff' }, { entity: 'sensor.demo_solar_power', color: '#0000ff', color_thresholds: [{ value: 1, color: '#ff0000' }] }] });
+    await page.waitForTimeout(1500);
+    const solar = await probe('^1:sensor\\.demo_solar_power$', 1000, RED, BLUE);
+    check('a threshold on a kW row drawn on a W scale is read in kW', sides(solar), JSON.stringify(solar));
+
+    await setCard({ entities: [{ entity: house, color: '#0000ff', color_thresholds: [{ value: middle, color: '#ff0000' }], fill: true, show_extrema: true }], chart_type: 'line' });
+    await page.waitForTimeout(1500);
+    const marks = await page.evaluate((sel) => document.querySelector(sel)._chart.getOption().series.filter((s) => /:(min|max)(:\d+)?$/.test(String(s.id))).map((s) => s.itemStyle.color), card());
+    check('the show_extrema dots keep the row colour', marks.length === 2 && marks.every((c) => c === '#0000ff'), JSON.stringify(marks));
+    check('no page errors with color_thresholds', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
   {
     const ed = 'chart-explorer-card-editor';
     const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50', { width: 1400, height: 1400 });

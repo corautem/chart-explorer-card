@@ -72,6 +72,8 @@ export interface EntityConfigInput {
   average_over?: string;
   /** Marks the lowest and highest point in view with a dot and a label: lines only. */
   show_extrema?: boolean;
+  /** The line at or above each value takes its colour, up to the next one: lines only. */
+  color_thresholds?: ColorThresholdInput[];
   /** A meter, or meters added together, whose rise divides this meter's rise: a ratio such as a heat pump's COP. */
   divide_by?: string | string[];
   /** Further meters whose rise is added to this one's before dividing. */
@@ -104,6 +106,11 @@ export interface EntityConfigInput {
 }
 
 export type ScaleSide = 'left' | 'right' | 'none';
+
+export interface ColorThresholdInput {
+  value: number;
+  color: string;
+}
 
 /** A flat line at a fixed value, such as a target temperature. */
 export interface ReferenceLineInput {
@@ -245,6 +252,8 @@ export interface EntityConfig {
   averageOver?: number;
   /** Dots with labels at the lowest and highest point of the line in view. */
   showExtrema: boolean;
+  /** Sorted by value, in the row's own unit; undefined unless set. */
+  colorThresholds?: { value: number; color: string }[];
   /** For a value from an attribute: the key whose value the fill reaches up to, a shaded range. */
   fillTo?: string;
   /** For the second and later values of one entity: how far their default colour moves towards grey. */
@@ -377,9 +386,11 @@ const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
   'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over', 'show_extrema',
+  'color_thresholds',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
+const COLOR_THRESHOLD_KEYS = new Set(['value', 'color']);
 
 /** Option names the card does not read, as `name`, `entities[1].name` or `y_axes[0].name`; they are ignored. */
 export function unknownKeys(raw: unknown): string[] {
@@ -390,7 +401,13 @@ export function unknownKeys(raw: unknown): string[] {
   };
   scan(raw, CARD_KEYS, '');
   const c = raw as { entities?: unknown; y_axes?: unknown; reference_lines?: unknown } | null | undefined;
-  if (Array.isArray(c?.entities)) c.entities.forEach((e, i) => scan(e, ENTITY_KEYS, `entities[${i}].`));
+  if (Array.isArray(c?.entities)) {
+    c.entities.forEach((e, i) => {
+      scan(e, ENTITY_KEYS, `entities[${i}].`);
+      const steps = (e as { color_thresholds?: unknown } | null)?.color_thresholds;
+      if (Array.isArray(steps)) steps.forEach((step, k) => scan(step, COLOR_THRESHOLD_KEYS, `entities[${i}].color_thresholds[${k}].`));
+    });
+  }
   if (Array.isArray(c?.y_axes)) c.y_axes.forEach((a, i) => scan(a, Y_AXIS_KEYS, `y_axes[${i}].`));
   if (Array.isArray(c?.reference_lines)) c.reference_lines.forEach((l, i) => scan(l, REFERENCE_KEYS, `reference_lines[${i}].`));
   return out;
@@ -607,6 +624,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     showRange: bool(e.show_range, `${where} show_range`, false),
     averageOver: averageOver(e.average_over, where),
     showExtrema: bool(e.show_extrema, `${where} show_extrema`, false),
+    colorThresholds: colorThresholds(e.color_thresholds, where),
     name: e.name === undefined ? undefined : String(e.name),
     color: e.color === undefined ? undefined : String(e.color),
     unit: e.unit === undefined ? undefined : String(e.unit),
@@ -626,6 +644,21 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     stateColors: stateColors(e.state_colors, `${where} state_colors`),
     onStates: e.on_states === undefined ? undefined : stringList(e.on_states, `${where} on_states`),
   };
+}
+
+function colorThresholds(value: unknown, where: string): EntityConfig['colorThresholds'] {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) throw new Error(`${where} color_thresholds must be a list of { value: ..., color: ... } entries.`);
+  const steps = value.map((item: ColorThresholdInput, i) => {
+    const at = `${where} color_thresholds entry ${i + 1}`;
+    if (!item || typeof item !== 'object') throw new Error(`${at} must be { value: 20, color: red }.`);
+    const amount = optionalNumber(item.value, `${at} value`);
+    if (amount === undefined) throw new Error(`${at} value must be a number, such as 20.`);
+    const color = cssColor(item.color);
+    if (!color) throw new Error(`${at} color must be a CSS colour, such as red or #e53935.`);
+    return { value: amount, color };
+  });
+  return steps.length ? steps.sort((a, b) => a.value - b.value) : undefined;
 }
 
 const SHIFT_UNITS: Record<string, number> = { min: 60_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };

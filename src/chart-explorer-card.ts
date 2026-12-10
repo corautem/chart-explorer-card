@@ -32,6 +32,7 @@ import { init, type EChartsType } from './chart/echarts';
 import {
   buildOption,
   focusPatch,
+  thresholdPatch,
   placeBars,
   timeLabelHeight,
   stripNames,
@@ -966,6 +967,14 @@ export class ChartExplorerCard extends LitElement {
     };
   }
 
+  /** color_thresholds with their colours resolved the way the canvas needs them (var() is not read there); undefined when unset or a colour cannot be read. */
+  private _thresholds(row: EntityConfig, color: string, drawn: boolean, factor: number): PlotSeries['thresholds'] {
+    if (!row.colorThresholds || !drawn) return undefined;
+    const base = this._resolveColor(color);
+    if (!base) return undefined;
+    return { steps: row.colorThresholds.map((step) => ({ value: step.value, color: this._resolveColor(step.color) ?? base })), base, factor };
+  }
+
   private _series(row: EntityConfig): Series {
     if (this._attributeList(row)) return this._attribute(row);
     if (!this._data) return { t: [], v: [] };
@@ -1411,6 +1420,7 @@ export class ChartExplorerCard extends LitElement {
     chart.setOption(buildOption(input), { notMerge: true });
     this._drawn = input;
     if (input.timeline && input.hasMain) this._alignStrips(chart, input);
+    this._applyThresholds(chart, input);
     this._placeUnits(chart, config, input);
   }
 
@@ -1428,6 +1438,12 @@ export class ChartExplorerCard extends LitElement {
     if (used && used.left === inset.left && used.right === inset.right) return;
     this._inset = inset;
     chart.setOption({ grid: [{}, inset] });
+  }
+
+  /** color_thresholds: the gradient comes from where the axes put the values, known only after the layout, so it follows every full draw. */
+  private _applyThresholds(chart: EChartsType, input: PlotInput): void {
+    const patch = thresholdPatch(input, (axisIndex, value) => Number(chart.convertToPixel({ yAxisIndex: axisIndex }, value)), 0, chart.getHeight());
+    if (patch) chart.setOption(patch);
   }
 
   private _setOverlays(
@@ -1530,6 +1546,7 @@ export class ChartExplorerCard extends LitElement {
         faded: this._faded.has(row.key),
         shifted: Boolean(row.timeShift),
         axisIndex,
+        thresholds: this._thresholds(row, view.color, !stacked && row.lineStyle !== 'none', factorOf.get(row.key) ?? 1),
         data,
         band,
         // Ratios cannot be added up, so they never join a stack.

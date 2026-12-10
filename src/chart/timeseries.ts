@@ -29,6 +29,8 @@ export interface PlotSeries {
   band?: { low: number[]; high: number[]; opacity: number };
   /** show_extrema: writes a value with its unit; markers at the lowest and highest point in view. */
   extrema?: (value: number) => string;
+  /** color_thresholds: steps in the row's own unit, `factor` takes them to the scale's unit; colours are resolved. */
+  thresholds?: { steps: { value: number; color: string }[]; base: string; factor: number };
 }
 
 /** One entity's bars, already placed: each bar spans start to end in time and low to high in value. */
@@ -328,6 +330,54 @@ export function buildOption(plot: PlotInput): Record<string, unknown> {
     axisPointer: { triggerOn: 'mousemove|click', animation: false, link: [{ xAxisIndex: 'all' }] },
     series,
   };
+}
+
+/**
+ * A vertical gradient with hard edges for color_thresholds, in canvas pixels (`global`), so the
+ * edges sit where the axis puts the values on screen, not where the data's range would.
+ * `steps` are sorted by value; `toPixel` is the scale's own mapping. Undefined when the plot is not laid out.
+ */
+export function thresholdGradient(
+  steps: { value: number; color: string }[],
+  base: string,
+  toPixel: (value: number) => number,
+  top: number,
+  bottom: number,
+  factor = 1,
+): { type: 'linear'; x: number; y: number; x2: number; y2: number; global: true; colorStops: { offset: number; color: string }[] } | undefined {
+  if (!(bottom > top)) return undefined;
+  const colorStops: { offset: number; color: string }[] = [];
+  let from = 0;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    let y = toPixel(steps[i].value * factor);
+    // A log scale has no place for zero or below: that edge is the bottom, so the colour covers the whole line.
+    if (!Number.isFinite(y) && steps[i].value * factor <= 0) y = bottom;
+    if (!Number.isFinite(y)) return undefined;
+    const edge = Math.min(1, Math.max(0, (y - top) / (bottom - top)));
+    colorStops.push({ offset: from, color: steps[i].color }, { offset: edge, color: steps[i].color });
+    from = edge;
+  }
+  colorStops.push({ offset: from, color: base }, { offset: 1, color: base });
+  return { type: 'linear', x: 0, y: top, x2: 0, y2: bottom, global: true, colorStops };
+}
+
+/**
+ * The line colours for color_thresholds, merged by id after ECharts has laid the plot out. Run it
+ * after every setOption that can move a y range or a line, as the full draw does.
+ */
+export function thresholdPatch(
+  input: PlotInput,
+  toPixel: (axisIndex: number, value: number) => number,
+  top: number,
+  bottom: number,
+): { series: Record<string, unknown>[] } | undefined {
+  const series: Record<string, unknown>[] = [];
+  for (const s of input.series) {
+    const t = s.thresholds;
+    const color = t && thresholdGradient(t.steps, t.base, (value) => toPixel(s.axisIndex, value), top, bottom, t.factor);
+    if (color) series.push({ id: s.key, lineStyle: { color } });
+  }
+  return series.length ? { series } : undefined;
 }
 
 /**

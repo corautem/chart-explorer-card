@@ -4,7 +4,7 @@ import type { HassEntity, HomeAssistant } from '../src/ha-types';
 import { hasTextStates, kindSettled, rowKind, textStatesInHistory } from '../src/rows';
 import { isOnState, stateColor } from '../src/chart/states';
 import { mainState, periodStates, stateDurations, timelineSegments } from '../src/chart/timeline';
-import { placeBars, stripNames, timelineHeight } from '../src/chart/timeseries';
+import { placeBars, stripNames, thresholdGradient, thresholdPatch, timelineHeight, type PlotInput, type PlotSeries } from '../src/chart/timeseries';
 import { pickSide, scaleSides } from '../src/units';
 import type { ScaleSide } from '../src/config';
 import { heatColor } from '../src/chart/heatmap';
@@ -548,5 +548,63 @@ describe('readable colours', () => {
     expect(readableColor('#6250d6', '#212121', '#ffffff')).toBe('#6250d6');
     expect(readableColor('#3987e5', '#e1e1e1', '#1c1c1c')).toBe('#3987e5');
     expect(readableColor('not a colour', '#212121', '#ffffff')).toBe('not a colour');
+  });
+});
+
+describe('colour thresholds', () => {
+  const red = { value: 20, color: '#e53935' };
+  const orange = { value: 25, color: 'orange' };
+  // Pixel 200 is the bottom of the plot (value 0), pixel 0 the top (value 50).
+  const linear = (value: number) => 200 - value * 4;
+  const stops = (g: ReturnType<typeof thresholdGradient>) => g?.colorStops.map((s) => [s.offset, s.color]);
+
+  it('makes hard edges at each threshold, the highest colour on top and the row colour below the lowest', () => {
+    const g = thresholdGradient([red, orange], '#2a78d6', linear, 0, 200);
+    expect(g).toMatchObject({ type: 'linear', x: 0, y: 0, x2: 0, y2: 200, global: true });
+    expect(stops(g)).toEqual([
+      [0, 'orange'], [0.5, 'orange'],
+      [0.5, '#e53935'], [0.6, '#e53935'],
+      [0.6, '#2a78d6'], [1, '#2a78d6'],
+    ]);
+  });
+
+  it('clamps thresholds outside the plot to its edges', () => {
+    const g = thresholdGradient([{ value: -10, color: 'green' }, { value: 80, color: 'red' }], 'blue', linear, 0, 200);
+    expect(stops(g)).toEqual([[0, 'red'], [0, 'red'], [0, 'green'], [1, 'green'], [1, 'blue'], [1, 'blue']]);
+  });
+
+  it('puts a threshold at or below zero on a log scale at the bottom', () => {
+    // Log scale from 1 to 1000 over 200 px: the plot starts at 1 and has no zero.
+    const log = (value: number) => (value > 0 ? 200 - (Math.log10(value) / 3) * 200 : NaN);
+    const g = thresholdGradient([{ value: 0, color: 'green' }, { value: 10, color: 'red' }], 'blue', log, 0, 200);
+    const [first, second, third, fourth] = g!.colorStops;
+    expect([first.color, first.offset]).toEqual(['red', 0]);
+    expect(second.color).toBe('red');
+    expect(second.offset).toBeCloseTo(2 / 3, 6);
+    expect([third.color, fourth.color, fourth.offset]).toEqual(['green', 'green', 1]);
+    expect(g!.colorStops.at(-1)).toEqual({ offset: 1, color: 'blue' });
+  });
+
+  it('reads the thresholds in the row unit when the row is drawn in the scale unit', () => {
+    // A row in W on a kW scale is drawn at 0.001 of its values: 2000 W sits where 2 kW does.
+    const g = thresholdGradient([{ value: 2000, color: 'red' }], 'blue', linear, 0, 200, 0.001);
+    expect(stops(g)).toEqual([[0, 'red'], [(200 - 8) / 200, 'red'], [(200 - 8) / 200, 'blue'], [1, 'blue']]);
+  });
+
+  it('gives no gradient when the layout is not ready', () => {
+    expect(thresholdGradient([red], 'blue', () => NaN, 0, 200)).toBeUndefined();
+    expect(thresholdGradient([red], 'blue', linear, 100, 100)).toBeUndefined();
+  });
+
+  it('patches the colour of the rows that set thresholds only, by series id', () => {
+    const line = (key: string, extra: Partial<PlotSeries> = {}) => ({ key, axisIndex: key === 'b' ? 1 : 0, ...extra }) as PlotSeries;
+    const input = {
+      series: [line('a', { thresholds: { steps: [red], base: 'blue', factor: 1 } }), line('b'), line('c', { thresholds: { steps: [red], base: 'blue', factor: 1 } })],
+    } as PlotInput;
+    const seen: number[] = [];
+    const patch = thresholdPatch(input, (axis, value) => (seen.push(axis), linear(value)), 0, 200);
+    expect(patch?.series.map((s) => s.id)).toEqual(['a', 'c']);
+    expect((patch?.series[0].lineStyle as { color: { global: boolean } }).color.global).toBe(true);
+    expect(thresholdPatch({ series: [line('b')] } as PlotInput, linear as never, 0, 200)).toBeUndefined();
   });
 });

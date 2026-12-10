@@ -229,7 +229,30 @@ describe('unknownKeys', () => {
     expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right', scale: 'log' }], reference_lines: [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dashed', y_axis: 'left' }] })).toEqual([]);
     expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', show_range: true, average_over: '1h', show_extrema: true }] })).toEqual([]);
     expect(unknownKeys({ entities: [], reference_lines: [{ value: 21, colour: 'red' }] })).toEqual(['reference_lines[0].colour']);
+    expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', color_thresholds: [{ value: 20, color: 'red' }, { value: 25, colour: 'orange' }] }] })).toEqual(['entities[0].color_thresholds[1].colour']);
     expect(unknownKeys(null)).toEqual([]);
+  });
+});
+
+describe('color_thresholds', () => {
+  const row = (color_thresholds: unknown) => normalizeConfig({ entities: [{ entity: 'sensor.demo_temperature', color_thresholds }] } as never).entities[0];
+  it('is off unless set', () => {
+    expect(row(undefined).colorThresholds).toBeUndefined();
+    expect(row([]).colorThresholds).toBeUndefined();
+  });
+  it('reads value and colour and sorts by value', () => {
+    expect(row([{ value: 25, color: 'orange' }, { value: '20', color: ' #e53935 ' }]).colorThresholds).toEqual([
+      { value: 20, color: '#e53935' },
+      { value: 25, color: 'orange' },
+    ]);
+  });
+  it('names what is wrong with an entry', () => {
+    expect(() => row('red')).toThrow('Entity 1 color_thresholds must be a list');
+    expect(() => row([20])).toThrow('Entity 1 color_thresholds entry 1');
+    expect(() => row([{ value: 1, color: 'red' }, { color: 'red' }])).toThrow(/entry 2 value must be a number/);
+    expect(() => row([{ value: 'hot', color: 'red' }])).toThrow(/entry 1 value must be a number/);
+    expect(() => row([{ value: 1 }])).toThrow(/entry 1 color must be a CSS colour/);
+    expect(() => row([{ value: 1, color: 5 }])).toThrow(/entry 1 color must be a CSS colour/);
   });
 });
 

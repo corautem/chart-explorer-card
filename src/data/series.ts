@@ -75,47 +75,96 @@ export function appendPoint(series: Series, time: number, value: number, text?: 
 /** A time-weighted moving average, with what is needed to extend it by appended points. */
 export interface Averaged {
   span: number;
+  /** Raw points done; the next raw point whose value is still to leave the window; the first and last times and last value seen. */
   n: number;
+  k: number;
+  first: number;
+  last: number;
+  lastValue: number;
+  /** The drawn average: at each raw point and at each bend between them, where an old value leaves the window. */
   t: number[];
   v: number[];
-  /** Running integral of the value over valid (non-gap) time, and that valid time, at each point. */
+  /** Running integral of the value over valid (non-gap) time, and that valid time, at each raw point. */
   area: number[];
   valid: number[];
-  lastValue: number;
 }
 
 /**
- * The average of the series over the `span` before each point, each value
- * counted for the time it held and gaps (NaN) left out; a point with no valid
- * time in its window keeps its own value. Pass the previous result to do only
- * the points added since; a series that was trimmed or changed is done again.
+ * The average over the `span` before `time`, each value counted for the time
+ * it held and gaps (NaN) left out; NaN in a gap. After the last raw point done
+ * in `a`, that point's value holds. A time with no valid time before it keeps
+ * its own value.
+ */
+export function averageAt(series: Series, a: Averaged, time: number): number {
+  const { t, v } = series;
+  const upTo = (x: number): [number, number] => {
+    const j = Math.min(indexAtOrBefore(t, x), a.area.length - 1);
+    if (j < 0) return [0, 0];
+    return Number.isNaN(v[j]) ? [a.area[j], a.valid[j]] : [a.area[j] + v[j] * (x - t[j]), a.valid[j] + (x - t[j])];
+  };
+  const i = Math.min(indexAtOrBefore(t, time), a.area.length - 1);
+  if (i < 0 || Number.isNaN(v[i])) return Number.NaN;
+  const [area1, valid1] = upTo(time);
+  const [area0, valid0] = upTo(time - a.span);
+  const weight = valid1 - valid0;
+  return weight > 0 ? (area1 - area0) / weight : v[i];
+}
+
+/**
+ * The moving average of the series at each point and at each bend in between,
+ * so a straight line between the drawn points is exact. Pass the previous
+ * result to do only the points added since; a series that was trimmed or
+ * changed is done again.
  */
 export function extendAverage(series: Series, span: number, previous?: Averaged): Averaged {
   const { t, v } = series;
   let a = previous;
-  const n0 = a?.n ?? 0;
-  if (!a || a.span !== span || n0 > t.length || (n0 > 0 && (t[0] !== a.t[0] || t[n0 - 1] !== a.t[n0 - 1] || !same(v[n0 - 1], a.lastValue)))) {
-    a = { span, n: 0, t: [], v: [], area: [], valid: [], lastValue: Number.NaN };
+  if (!a || a.span !== span || a.n > t.length || (a.n > 0 && (t[0] !== a.first || t[a.n - 1] !== a.last || !same(v[a.n - 1], a.lastValue)))) {
+    a = { span, n: 0, k: 0, first: Number.NaN, last: Number.NaN, lastValue: Number.NaN, t: [], v: [], area: [], valid: [] };
   }
   const { area, valid } = a;
-  /** Integral and valid time from the start to `time`, which is at or before point `i`. */
-  const upTo = (time: number, j: number): [number, number] => {
-    if (j < 0) return [0, 0];
-    return Number.isNaN(v[j]) ? [area[j], valid[j]] : [area[j] + v[j] * (time - t[j]), valid[j] + (time - t[j])];
-  };
   for (let i = a.n; i < t.length; i++) {
-    const dt = i > 0 ? t[i] - t[i - 1] : 0;
     const held = i > 0 && !Number.isNaN(v[i - 1]);
+    for (; a.k < i && t[a.k] + span < t[i]; a.k++) {
+      const bend = t[a.k] + span;
+      if (held && bend > t[i - 1]) {
+        a.t.push(bend);
+        a.v.push(averageAt(series, a, bend));
+      }
+    }
+    const dt = i > 0 ? t[i] - t[i - 1] : 0;
     area.push(i > 0 ? area[i - 1] + (held ? v[i - 1] * dt : 0) : 0);
     valid.push(i > 0 ? valid[i - 1] + (held ? dt : 0) : 0);
-    const [areaFrom, validFrom] = upTo(t[i] - span, indexAtOrBefore(t, t[i] - span));
-    const weight = valid[i] - validFrom;
     a.t.push(t[i]);
-    a.v.push(Number.isNaN(v[i]) ? Number.NaN : weight > 0 ? (area[i] - areaFrom) / weight : v[i]);
+    a.v.push(averageAt(series, a, t[i]));
   }
   a.n = t.length;
+  a.first = t[0];
+  a.last = t[t.length - 1];
   a.lastValue = t.length ? v[t.length - 1] : Number.NaN;
   return a;
+}
+
+/**
+ * Continues a drawn moving average from its last point to `until`, the last
+ * value holding: a point at each bend, at most one per `step`, and one at `until`.
+ */
+export function averageTail(data: Points, series: Series, a: Averaged, until: number, step: number): void {
+  const n = data.t.length;
+  let last = data.t[n - 1];
+  if (!n || last >= until || Number.isNaN(data.v[n - 1])) return;
+  const add = (time: number) => {
+    data.t.push(time);
+    data.v.push(averageAt(series, a, time));
+    data.min?.push(data.min[n - 1]);
+    data.max?.push(data.max[n - 1]);
+    last = time;
+  };
+  const { t } = series;
+  for (let k = indexAtOrBefore(t, last - a.span) + 1; k < t.length && t[k] + a.span < until; k++) {
+    if (t[k] + a.span - last >= step) add(t[k] + a.span);
+  }
+  add(until);
 }
 
 /** Drops points before `time`, keeping the last one before it so the line starts at the edge. */

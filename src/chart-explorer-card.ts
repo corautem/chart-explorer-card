@@ -26,7 +26,7 @@ import { attributeKey } from './data/history';
 import { ratioPeriods, runningRatio, windowRatio, type RatioPart, type RatioPeriods } from './data/ratio';
 import { inCommonUnits, scaleId, scaleSides, unitFactor } from './units';
 import { chooseResolution } from './data/resolution';
-import { type Averaged, type Points, appendPoint, decimate, extendAverage, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
+import { type Averaged, type Points, appendPoint, averageAt, averageTail, decimate, extendAverage, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
 import type { BucketPeriod, LoadedData, Resolution, Series } from './data/types';
 import { init, type EChartsType } from './chart/echarts';
 import {
@@ -392,7 +392,7 @@ export class ChartExplorerCard extends LitElement {
       this._zoomLevels = [];
       this._cache.clear();
       this._seriesMemo.clear();
-    this._averageMemo.clear();
+      this._averageMemo.clear();
     }, MINUTE);
   }
 
@@ -979,17 +979,29 @@ export class ChartExplorerCard extends LitElement {
     return series;
   }
 
+  /** The moving average of a line row with `average_over`, kept until the data changes; undefined for other rows. */
+  private _averaged(row: EntityConfig): Averaged | undefined {
+    if (!row.averageOver || !this._data || row.ratio || this._attributeList(row) || this._kind(row) !== 'line') return undefined;
+    const memo = this._averageMemo.get(row.key);
+    if (memo?.version === this._version) return memo.average;
+    const series = this._series(row);
+    const average = extendAverage(series, row.averageOver, memo?.data === this._data ? memo.average : undefined);
+    // The band keeps the raw lowest and highest values, each held until the next raw point.
+    const held = (values: number[] | undefined) => (row.showRange && values ? average.t.map((time) => values[Math.max(0, indexAtOrBefore(series.t, time))]) : undefined);
+    const drawn: Series = { t: average.t, v: average.v, min: held(series.min), max: held(series.max) };
+    this._averageMemo.set(row.key, { version: this._version, data: this._data, average, series: drawn });
+    return average;
+  }
+
   /** What a line draws: the row's series, or its moving average when `average_over` is set. The CSV and the bars keep `_series`. */
   private _lineSeries(row: EntityConfig): Series {
-    const series = this._series(row);
-    if (!row.averageOver || !this._data || row.ratio || this._attributeList(row) || this._kind(row) !== 'line') return series;
-    const memo = this._averageMemo.get(row.key);
-    if (memo?.version === this._version) return memo.series;
-    const average = extendAverage(series, row.averageOver, memo?.data === this._data ? memo.average : undefined);
-    // The band keeps the raw lowest and highest values.
-    const drawn: Series = { t: average.t, v: average.v, min: series.min, max: series.max };
-    this._averageMemo.set(row.key, { version: this._version, data: this._data, average, series: drawn });
-    return drawn;
+    return this._averaged(row) ? this._averageMemo.get(row.key)!.series : this._series(row);
+  }
+
+  /** The value a line shows at `ms`: its moving average there, or the value held. */
+  private _lineValue(row: EntityConfig, ms: number): number {
+    const average = this._averaged(row);
+    return average ? averageAt(this._series(row), average, ms) : valueAt(this._series(row), ms);
   }
 
   /**
@@ -1251,7 +1263,7 @@ export class ChartExplorerCard extends LitElement {
         return { ...this._numberReading(view, total), title: t('total_shown') };
       }
     }
-    if (cursor !== undefined) return this._numberReading(view, future ? NaN : valueAt(this._lineSeries(row), cursor));
+    if (cursor !== undefined) return this._numberReading(view, future ? NaN : this._lineValue(row, cursor));
     // A shifted row shows what is drawn at the present: the value from its shift ago.
     if (row.timeShift && row.showInChart) return { ...this._numberReading(view, valueAt(this._series(row), Date.now())), title: this._title(row) };
     const state = this._hass?.states[row.entity];
@@ -1493,12 +1505,18 @@ export class ChartExplorerCard extends LitElement {
         }
       } else if (this._data && !stacked) {
         data = decimate(this._lineSeries(row), w.start, w.end, columns, row.showRange);
-        if (row.curve !== 'step') data = holdValues(data, 2 * pixel, rawFrom(row, this._data));
+        // A moving average is straight between its points, so only held values get the flat hold.
+        if (row.curve !== 'step' && !this._averaged(row)) data = holdValues(data, 2 * pixel, rawFrom(row, this._data));
         // Raw history and meters have no min and max, so they get no band.
         if (row.showRange && data.min && data.max) band = { low: data.min, high: data.max, opacity: row.fillOpacity ?? 0.18 };
       }
       // History reaches the present; a shifted row reaches the present moved by its shift.
-      if (!stacked && !this._attributeList(row) && !row.ratio) extendLastValue(data, Math.min(w.end, this._latest(row, now)));
+      if (!stacked && !this._attributeList(row) && !row.ratio) {
+        const until = Math.min(w.end, this._latest(row, now));
+        const average = this._averaged(row);
+        if (average) averageTail(data, this._series(row), average, until, pixel);
+        else extendLastValue(data, until);
+      }
       const axisIndex = axisOf.get(row.key) ?? 0;
       return {
         key: row.key,
@@ -1639,6 +1657,7 @@ export class ChartExplorerCard extends LitElement {
   ): PlotSeries[] {
     const pixel = (w.end - w.start) / columns;
     const sources = rows.map((row) => this._lineSeries(row));
+    const averages = rows.map((row) => this._averaged(row));
     const times = new Set<number>();
     for (const source of sources) for (const time of decimate(source, w.start, w.end, columns).t) times.add(time);
     if (until > w.start) times.add(until);
@@ -1651,7 +1670,8 @@ export class ChartExplorerCard extends LitElement {
     return series.map((line, k) => {
       const v = union.map((time) => {
         if (time > until && !rows[k].attribute) return NaN;
-        const value = valueAt(sources[k], time);
+        const average = averages[k];
+        const value = average ? averageAt(this._series(rows[k]), average, time) : valueAt(sources[k], time);
         return Number.isNaN(value) ? 0 : value;
       });
       return { ...line, data: { t: union, v } };
@@ -1915,7 +1935,7 @@ export class ChartExplorerCard extends LitElement {
         ? bucketAt(buckets, ms)
         : ms > this._latest(row)
           ? NaN
-          : valueAt(this._lineSeries(row), ms);
+          : this._lineValue(row, ms);
     if (!Number.isFinite(value)) return '-';
     const text = this._numbers.format(value, view.decimals);
     return view.unit && view.row.showUnit ? `${text} ${view.unit}` : text;

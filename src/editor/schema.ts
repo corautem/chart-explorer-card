@@ -288,6 +288,7 @@ const ENTITY_KEYS = [
   'entity',
   'multiply',
   'time_shift',
+  'average_over',
   'show_range',
   'show_extrema',
   'show_in_chart',
@@ -368,7 +369,7 @@ export function resetEntity(item: EntityItem, names: string[]): EntityItem {
 
 // What Reset all keeps: what the card shows, and Home Assistant's own keys.
 const KEEP_CARD = ['type', 'title', 'entities', 'grid_options', 'view_layout', 'layout_options', 'visibility', 'disabled'];
-const KEEP_ENTITY = ['entity', 'name', 'attribute', 'statistic', 'unit', 'multiply', 'divide_by', 'add', 'min_divisor', 'time_shift'];
+const KEEP_ENTITY = ['entity', 'name', 'attribute', 'statistic', 'unit', 'multiply', 'divide_by', 'add', 'min_divisor', 'time_shift', 'average_over'];
 const pick = (from: object, keys: string[]) => Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)));
 
 /** The card with every setting at its default; the entities keep what picks their data. */
@@ -450,6 +451,7 @@ export function entityFromForm(form: FormData, original: EntityItem, defaultColo
   if (form.show_in_header === false) out.show_in_header = false;
   if (form.show_in_chart === false) out.show_in_chart = false;
   if (typeof form.time_shift === 'string' && form.time_shift.trim()) out.time_shift = form.time_shift.trim();
+  if (typeof form.average_over === 'string' && form.average_over.trim()) out.average_over = form.average_over.trim();
   if (form.show_name === false) out.show_name = false;
   if (form.show_unit === false) out.show_unit = false;
   // Not shown in the editor, but kept when set in YAML.
@@ -542,6 +544,7 @@ export const LABELS: Record<string, string> = {
   fill_opacity: 'Fill opacity',
   multiply: 'Multiply by',
   time_shift: 'Shift in time',
+  average_over: 'Average over',
   show_range: 'Shade the range behind the line',
   show_extrema: 'Mark the lowest and highest point',
   show_in_chart: 'Draw in the chart',
@@ -942,6 +945,7 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 
 /** Explanations on the entity page where they differ from the card-wide ones. */
 export const ENTITY_HELPERS: Record<string, string> = {
+  average_over: 'A length such as 30min, 1h or 1d. Each point of the line becomes the average of that length before it, so noisy readings look smooth. Leave empty to draw the values as recorded.',
   show_range: 'Shades the span from the lowest to the highest value of each period behind the line. It shows on windows drawn from statistics, not on raw history.',
   show_extrema: 'Marks the lowest and the highest point of the line in view with a dot, the value and the time.',
   width: "Starts at the card's line width (Style tab, Lines and tooltip). A different width here applies to this entity only.",
@@ -1201,6 +1205,8 @@ export function entityParts(
   }
   // A ratio's meters are read over the window as it is, so it cannot be shifted.
   if (!ratio) data.push({ name: 'time_shift', selector: { text: {} } });
+  // Attribute lists and ratios ignore the average, and so do bars and strips.
+  if (kind === 'line' && !asList && !ratio) data.push({ name: 'average_over', selector: { text: {} } });
   // A meter can become a ratio; a list from an attribute cannot.
   if (!list.chosen && numeric) {
     data.push({ name: 'divide_by', selector: { entity: { multiple: true } } });
@@ -1329,6 +1335,7 @@ export function sectionSummary(section: EntitySection, d: FormData): string {
         ...(has.has('y_axis') ? [d.y_axis === 'auto' ? 'By unit' : say('y_axis')] : []),
         ...(has.has('statistic') ? [d.statistic === 'auto' ? 'same as the card' : say('statistic').toLowerCase()] : []),
         ...(has.has('time_shift') ? [d.time_shift ? `shifted ${String(d.time_shift)}` : 'no shift'] : []),
+        ...(has.has('average_over') && d.average_over ? [`averaged over ${String(d.average_over)}`] : []),
         ...((d.divide_by as unknown[] | undefined)?.length ? ['ratio'] : []),
       ].join(' · ');
   }

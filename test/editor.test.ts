@@ -253,6 +253,50 @@ describe('editor range and extremes switches', () => {
   });
 });
 
+describe('editor average field', () => {
+  const blue = '#2a78d6';
+  const names = (parts: ReturnType<typeof schemas.entityParts>) =>
+    schemas.fieldsOf(parts.sections.find((s) => s.id === 'e-data')?.schema ?? []).map((f) => f.name);
+
+  it('writes the length trimmed, and nothing while empty', () => {
+    const form = entityToForm('sensor.demo_power', blue);
+    expect(form.average_over ?? '').toBe('');
+    expect(entityFromForm({ ...form, average_over: ' 1h ' }, 'sensor.demo_power', blue)).toEqual({ entity: 'sensor.demo_power', average_over: '1h' });
+    expect(entityFromForm({ ...form, average_over: '  ' }, 'sensor.demo_power', blue)).toBe('sensor.demo_power');
+  });
+
+  it('round trips from YAML, and passes on a length the card refuses as typed', () => {
+    const item = { entity: 'sensor.demo_power', average_over: '30min' };
+    expect(entityFromForm(entityToForm(item, blue), item, blue)).toEqual(item);
+    const odd = { entity: 'sensor.demo_power', average_over: 'soon' };
+    expect(entityFromForm(entityToForm(odd, blue), odd, blue)).toEqual(odd);
+  });
+
+  it('sits after the shift for a line row, and is left out for a list, a ratio, bars and strips', () => {
+    expect(names(schemas.entityParts('line'))).toContain('average_over');
+    const fields = names(schemas.entityParts('line'));
+    expect(fields.indexOf('average_over')).toBe(fields.indexOf('time_shift') + 1);
+    expect(names(schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' }))).not.toContain('average_over');
+    expect(names(schemas.entityParts('line', 'line', [], undefined, true))).not.toContain('average_over');
+    for (const kind of ['bar', 'timeline', 'band']) expect(names(schemas.entityParts(kind))).not.toContain('average_over');
+  });
+
+  it('survives Reset all, as the shift does, and goes with its own reset', () => {
+    const item = { entity: 'sensor.demo_power', average_over: '1h', show_range: true };
+    expect(schemas.resetAll({ type: 'custom:chart-explorer-card', entities: [item] }).entities).toEqual([{ entity: 'sensor.demo_power', average_over: '1h' }]);
+    expect(schemas.resetEntity(item, ['average_over'])).toEqual({ entity: 'sensor.demo_power', show_range: true });
+  });
+
+  it('is found by the search box, and shown in the section summary when set', () => {
+    expect(schemas.LABELS.average_over).toBeTruthy();
+    expect(schemas.ENTITY_HELPERS.average_over).toBeTruthy();
+    const hits = schemas.findSettings(schemas.LABELS.average_over, schemas.BASE_FORM, false);
+    expect(hits.some((hit) => hit.field.name === 'average_over' && hit.entity?.section?.id === 'e-data')).toBe(true);
+    const section = schemas.entityParts('line').sections.find((s) => s.id === 'e-data')!;
+    expect(schemas.sectionSummary(section, { ...entityToForm({ entity: 'sensor.demo_power', average_over: '1h' }, blue) })).toContain('averaged over 1h');
+  });
+});
+
 describe('editor card line width', () => {
   const blue = '#2a78d6';
 
@@ -547,6 +591,7 @@ describe('editor resets', () => {
       y_axis: 'right',
       statistic: 'max',
       time_shift: '1d',
+      average_over: '1h',
       show_range: true,
       show_extrema: true,
       divide_by: 'sensor.b',
@@ -583,6 +628,7 @@ describe('editor resets', () => {
       add: ['sensor.c'],
       min_divisor: 1,
       time_shift: '1d',
+      average_over: '1h',
     };
     const looks = {
       color: '#123456',

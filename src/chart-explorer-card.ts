@@ -2366,8 +2366,7 @@ export class ChartExplorerCard extends LitElement {
     const active = this._isActive(item);
     return html`<button
       class=${active ? 'active' : ''}
-      role="menuitemradio"
-      aria-checked=${active ? 'true' : 'false'}
+      aria-pressed=${active ? 'true' : 'false'}
       @click=${() => this._applySpec(rangeItemSpec(item), true)}
     >
       ${active ? icon('check') : nothing}${buttonLabel(item)}
@@ -2388,8 +2387,7 @@ export class ChartExplorerCard extends LitElement {
             (item) => {
               const active = this._isActive(item);
               return html`<button
-                role="menuitemradio"
-                aria-checked=${active ? 'true' : 'false'}
+                aria-pressed=${active ? 'true' : 'false'}
                 class=${active ? 'active' : ''}
                 @click=${() => this._applySpec(rangeItemSpec(item), true)}
               >

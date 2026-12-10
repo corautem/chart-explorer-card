@@ -142,7 +142,7 @@ try {
     check('chart label changes after a range is picked', (await chartLabel()) !== weekLabel);
     // Open a menu: no element may claim a menu role without the arrow-key handling it promises.
     await page.locator(`${card()} .with-icon`).click();
-    check('open menu has no role menu or menuitem', (await page.locator(`${card()} [role="menu"], ${card()} [role="menuitem"]`).count()) === 0);
+    check('open menu has no role menu, menuitem or menuitemradio', (await page.locator(`${card()} [role="menu"], ${card()} [role="menuitem"], ${card()} [role="menuitemradio"]`).count()) === 0);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(100);
     const box = await page.locator(`${card()} .chart-wrap`).boundingBox();
@@ -345,14 +345,14 @@ try {
     await page.locator(`${card()} .with-icon`).click();
     const quick = page.locator(card()).getByRole('group', { name: 'Quick ranges' });
     const presets = page.locator(card()).getByRole('group', { name: 'Presets' });
-    const chosen = quick.getByRole('menuitemradio', { checked: true });
+    const chosen = quick.getByRole('button', { pressed: true });
     const seen = {
       quick: await quick.count(),
       presets: await presets.count(),
       chosen: await chosen.count(),
       sameAsMarked: (await chosen.count()) === 1 && (await chosen.textContent()).trim() === (await page.locator(`${card()} .menu .chips button.active`).textContent()).trim(),
     };
-    check('the Presets menu has a Quick ranges group and a Presets group, and the chosen quick range is checked',
+    check('the Presets menu has a Quick ranges group and a Presets group, and the chosen quick range is pressed',
       seen.quick === 1 && seen.presets === 1 && seen.chosen === 1 && seen.sameAsMarked, JSON.stringify(seen));
     await context.close();
   }

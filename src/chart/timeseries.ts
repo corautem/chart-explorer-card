@@ -749,8 +749,8 @@ function referenceSeries(r: PlotReference, input: PlotInput): Record<string, unk
     id: r.key,
     name: r.name,
     yAxisIndex: r.axisIndex,
-    data: [r.name ? { value: left, label } : left, [input.axisEnd, r.value]],
-    showSymbol: false,
+    // ECharts writes a line's labels on its symbols, so the named point gets one of size 0.
+    data: [r.name ? { value: left, label, symbol: 'circle', symbolSize: 0 } : left, [input.axisEnd, r.value]],
     symbol: 'none',
     silent: true,
     z: 1,

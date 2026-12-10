@@ -1391,6 +1391,17 @@ try {
       drawn.refs.length === 2 && drawn.ids.slice(-2).every((id) => String(id).startsWith('__ref')) && drawn.refs.every((r) => r.axis === 0), JSON.stringify(drawn));
     check('each reference line is two points at its value, and the scale reaches the highest', drawn.refs[0]?.values.join() === '21,21' && drawn.refs[1]?.values.join() === '3,3' && drawn.max >= 21, JSON.stringify(drawn));
     const rows = await page.evaluate((sel) => document.querySelector(sel)._config.entities.length, card());
+    // ECharts writes a line's labels on its symbols, so a name on a line without symbols is never drawn.
+    const label = await page.evaluate((sel) => {
+      const chart = document.querySelector(sel)._chart;
+      const texts = chart.getZr().storage.getDisplayList(true).filter((el) => el.style?.text === 'Target' && !el.ignore && !el.invisible);
+      const box = texts[0]?.getBoundingRect().clone();
+      if (box) box.applyTransform(texts[0].getComputedTransform());
+      const plot = chart.getModel().getComponent('grid', 0).coordinateSystem.getRect();
+      return { n: texts.length, line: chart.convertToPixel({ yAxisIndex: 0 }, 21), plotLeft: plot.x, box: box && { x: box.x, y: box.y, w: box.width, h: box.height } };
+    }, card());
+    const bottom = label.box ? label.box.y + label.box.h : NaN;
+    check("a reference line's name is drawn just above its left end", label.n === 1 && bottom <= label.line && label.line - bottom < 8 && Math.abs(label.box.x - label.plotLeft) < 4, JSON.stringify(label));
     check('reference lines are not in the values row', (await page.locator(`${card()} .item`).count()) === rows, String(rows));
     check('no page errors with reference lines', errors.length === 0, errors.join(' | '));
     await context.close();

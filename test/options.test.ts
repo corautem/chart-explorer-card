@@ -262,7 +262,7 @@ describe('min-to-max band', () => {
 
 describe('reference lines', () => {
   const reference = (key: string, value: number): PlotReference => ({ key, name: 'Target', color: '#e53935', lineStyle: 'dashed', value, axisIndex: 0 });
-  type Drawn = { id?: string; type?: string; yAxisIndex?: number; data?: unknown; silent?: boolean; showSymbol?: boolean };
+  type Drawn = { id?: string; type?: string; yAxisIndex?: number; data?: unknown; silent?: boolean; showSymbol?: boolean; symbol?: string };
   const seriesOf = (option: Record<string, unknown>) => option.series as Drawn[];
   const plain = input(NOW, [line('a'), line('b')]);
 
@@ -277,7 +277,10 @@ describe('reference lines', () => {
     expect(drawn.length).toBe(without.length + 2);
     expect(drawn.slice(0, without.length)).toEqual(without);
     const [first, second] = drawn.slice(without.length);
-    expect(first).toMatchObject({ type: 'line', id: '__ref:0', yAxisIndex: 0, silent: true, showSymbol: false });
+    expect(first).toMatchObject({ type: 'line', id: '__ref:0', yAxisIndex: 0, silent: true, symbol: 'none' });
+    // The name is a label, and ECharts draws a line's labels only on points that have a symbol.
+    expect((first.data as Record<string, unknown>[])[0]).toMatchObject({ symbol: 'circle', symbolSize: 0, label: { show: true, formatter: 'Target' } });
+    expect(first.showSymbol).not.toBe(false);
     const points = (s: Drawn) => (s.data as ({ value: number[] } | number[])[]).map((p) => (Array.isArray(p) ? p : p.value));
     expect(points(first)).toEqual([[plain.axisStart, 21], [plain.axisEnd, 21]]);
     expect(points(second)).toEqual([[plain.axisStart, 5], [plain.axisEnd, 5]]);

@@ -384,3 +384,77 @@ describe('logarithmic scale', () => {
     expect(draw(-5, 0)).toBeNull();
   });
 });
+
+describe('show_extrema markers', () => {
+  type Marker = {
+    id: string;
+    yAxisIndex: number;
+    data: { value: [number, number]; label: { formatter: string } }[];
+    itemStyle: { opacity: number };
+    labelLayout: (p: unknown) => { x: number; y: number; align: string; verticalAlign: string };
+  };
+  const marked = (t: number[], v: number[], extra: Partial<PlotSeries> = {}): PlotSeries => ({
+    ...line('a'),
+    data: { t, v },
+    extrema: (value) => `${value} W`,
+    ...extra,
+  });
+  const markers = (option: Record<string, unknown>) => (option.series as Marker[]).filter((s) => /:(min|max)$/.test(s.id));
+  const run = (series: PlotSeries[], extra: Partial<PlotInput> = {}) => buildOption({ ...input(NOW, series), size: { width: 400, height: 200 }, ...extra });
+  const T = [NOW - 5 * HOUR, NOW - 3 * HOUR, NOW - 2 * HOUR, NOW];
+
+  it('is off unless set: no markers and the same option as before', () => {
+    const plain = input(NOW, [line('a')]);
+    expect(markers(buildOption(plain))).toEqual([]);
+    expect(ids(buildOption(plain))).toEqual(['__now', 'a', 'a:live']);
+  });
+
+  it('draws a point at the highest and the lowest value, after every other series', () => {
+    const ref: PlotReference = { key: '__ref:0', color: '#e53935', lineStyle: 'dashed', value: 5, axisIndex: 0 };
+    const option = run([marked(T, [4, 9, 1, 6])], { references: [ref] });
+    expect(ids(option).slice(-3)).toEqual(['__ref:0', 'a:max', 'a:min']);
+    const [max, min] = markers(option);
+    expect(max.data[0].value).toEqual([T[1], 9]);
+    expect(min.data[0].value).toEqual([T[2], 1]);
+    expect(max.data[0].label.formatter).toContain('9 W');
+  });
+
+  it('counts only the points in the window, and leaves out gaps', () => {
+    const t = [NOW - 8 * HOUR, NOW - 4 * HOUR, NOW - 3 * HOUR, NOW];
+    const [max, min] = markers(run([marked(t, [100, 5, NaN, 7])]));
+    expect(max.data[0].value[1]).toBe(7);
+    expect(min.data[0].value[1]).toBe(5);
+  });
+
+  it('draws one marker for a flat line, and none for a line with no values', () => {
+    expect(markers(run([marked(T, [3, 3, 3, 3])])).map((s) => s.id)).toEqual(['a:max']);
+    expect(markers(run([marked(T, [NaN, NaN, NaN, NaN])]))).toEqual([]);
+  });
+
+  it('skips values a log scale cannot draw, and stacked areas', () => {
+    const log: PlotInput['axes'] = [{ position: 'left', show: true, log: true }];
+    const [max, min] = markers(run([marked(T, [-5, 4, 0, 9])], { axes: log }));
+    expect([max.data[0].value[1], min.data[0].value[1]]).toEqual([9, 4]);
+    expect(markers(run([marked(T, [4, 9, 1, 6], { stack: 's' })]))).toEqual([]);
+  });
+
+  it('keeps the labels inside the plot', () => {
+    const [max, min] = markers(run([marked(T, [4, 9, 1, 6])]));
+    const at = (x: number, y: number) => ({ rect: { x, y, width: 6, height: 6 }, labelRect: { width: 60, height: 28 } });
+    // Mid plot: the highest above its point, the lowest below.
+    expect(max.labelLayout(at(200, 100))).toMatchObject({ align: 'center', verticalAlign: 'bottom' });
+    expect(min.labelLayout(at(200, 100))).toMatchObject({ align: 'center', verticalAlign: 'top' });
+    // Near the top the label goes below, near the bottom above, near the edges it turns inwards.
+    expect(max.labelLayout(at(200, 12))).toMatchObject({ verticalAlign: 'top' });
+    expect(min.labelLayout(at(200, 190))).toMatchObject({ verticalAlign: 'bottom' });
+    expect(max.labelLayout(at(10, 100)).align).toBe('left');
+    expect(max.labelLayout(at(395, 100)).align).toBe('right');
+  });
+
+  it('fades and dims with its line', () => {
+    const a = marked(T, [4, 9, 1, 6]);
+    const dim = (focus: string) => (focusPatch({ ...input(NOW, [a]), focus }).series as { id: string; itemStyle?: { opacity: number } }[]).filter((s) => /:(min|max)$/.test(s.id));
+    expect(dim('other').map((s) => s.itemStyle?.opacity)).toEqual([FOCUS_DIM, FOCUS_DIM]);
+    expect(markers(buildOption({ ...input(NOW, [{ ...a, faded: true }]) })).map((s) => s.itemStyle.opacity)).toEqual([0.3, 0.3]);
+  });
+});

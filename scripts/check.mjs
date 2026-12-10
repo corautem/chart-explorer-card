@@ -1395,6 +1395,74 @@ try {
     check('no page errors with reference lines', errors.length === 0, errors.join(' | '));
     await context.close();
   }
+
+  // ---- N6: show_extrema markers ----
+  {
+    const { page, context, errors } = await open('?only=1&live=0&delay=50');
+    await page.waitForTimeout(1000);
+    await page.evaluate((sel) => document.querySelector(sel).setConfig({
+      type: 'custom:chart-explorer-card',
+      default_range: '24h',
+      entities: [{ entity: 'sensor.demo_house_power', show_extrema: true }, { entity: 'sensor.demo_solar_power' }],
+    }), card());
+    await page.waitForTimeout(1500);
+    const drawn = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      const series = el._chart.getOption().series;
+      const line = series.find((s) => /^\d+:sensor\.demo_house_power$/.test(String(s.id)));
+      const values = (line?.data ?? []).map((p) => p[1]).filter((v) => v !== null);
+      const marks = series.filter((s) => /:(min|max)(:\d+)?$/.test(String(s.id)));
+      return {
+        ids: series.map((s) => String(s.id)),
+        marks: marks.map((s) => ({ id: String(s.id).replace(/:\d+$/, ''), value: (s.data[0].value ?? s.data[0])[1], label: s.data[0].label?.formatter })),
+        low: Math.min(...values),
+        high: Math.max(...values),
+        items: el.shadowRoot.querySelectorAll('.item').length,
+      };
+    }, card());
+    check('show_extrema adds two marker series, after every other series, for the row that sets it only',
+      drawn.marks.length === 2 && drawn.ids.slice(-2).every((id) => /:(min|max)(:\d+)?$/.test(id)) && drawn.marks.every((m) => m.id.includes('house_power')), JSON.stringify(drawn));
+    check('the markers sit at the highest and lowest value the line draws',
+      drawn.marks.find((m) => m.id.endsWith(':max'))?.value === drawn.high && drawn.marks.find((m) => m.id.endsWith(':min'))?.value === drawn.low, JSON.stringify(drawn));
+    check('each label carries a value with its unit and a time', drawn.marks.length === 2 && drawn.marks.every((m) => /W\n.*\d/.test(m.label ?? '')), JSON.stringify(drawn.marks));
+    check('the markers are not in the values row', drawn.items === 2, String(drawn.items));
+    check('no page errors with show_extrema', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
+  // ---- N6: show_extrema markers ----
+  {
+    const { page, context, errors } = await open('?only=1&live=0&delay=50');
+    await page.waitForTimeout(1000);
+    await page.evaluate((sel) => document.querySelector(sel).setConfig({
+      type: 'custom:chart-explorer-card',
+      default_range: '24h',
+      entities: [{ entity: 'sensor.demo_house_power', show_extrema: true }, { entity: 'sensor.demo_solar_power' }],
+    }), card());
+    await page.waitForTimeout(1500);
+    const drawn = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      const series = el._chart.getOption().series;
+      const line = series.find((s) => s.id === 'sensor.demo_house_power' || String(s.id).startsWith('sensor.demo_house_power'));
+      const values = line.data.map((p) => p[1]).filter((v) => v !== null);
+      const marks = series.filter((s) => /:(min|max)$/.test(String(s.id)));
+      return {
+        ids: series.map((s) => String(s.id)),
+        marks: marks.map((s) => ({ id: String(s.id), value: (s.data[0].value ?? s.data[0])[1], label: s.data[0].label?.formatter })),
+        low: Math.min(...values),
+        high: Math.max(...values),
+        items: el.shadowRoot.querySelectorAll('.item').length,
+      };
+    }, card());
+    check('show_extrema adds two marker series, after every other series, for the row that sets it only',
+      drawn.marks.length === 2 && drawn.ids.slice(-2).every((id) => /:(min|max)$/.test(id)) && drawn.ids.filter((id) => id.includes('solar') && /:(min|max)$/.test(id)).length === 0, JSON.stringify(drawn));
+    check('the markers sit at the highest and lowest value the line draws',
+      drawn.marks.find((m) => m.id.endsWith(':max'))?.value === drawn.high && drawn.marks.find((m) => m.id.endsWith(':min'))?.value === drawn.low, JSON.stringify(drawn));
+    check('each label carries a value with its unit and a time', drawn.marks.every((m) => /W\n.+\d/.test(m.label ?? '')), JSON.stringify(drawn.marks));
+    check('the markers are not in the values row', drawn.items === 2, String(drawn.items));
+    check('no page errors with show_extrema', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
   {
     const ed = 'chart-explorer-card-editor';
     const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50', { width: 1400, height: 1400 });

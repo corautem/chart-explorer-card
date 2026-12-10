@@ -70,6 +70,8 @@ export interface EntityConfigInput {
   show_range?: boolean;
   /** Draws the line as the average over this length, such as 1h: time-weighted, lines only. */
   average_over?: string;
+  /** Marks the lowest and highest point in view with a dot and a label: lines only. */
+  show_extrema?: boolean;
   /** A meter, or meters added together, whose rise divides this meter's rise: a ratio such as a heat pump's COP. */
   divide_by?: string | string[];
   /** Further meters whose rise is added to this one's before dividing. */
@@ -241,6 +243,8 @@ export interface EntityConfig {
   showRange: boolean;
   /** Milliseconds: the line is drawn as the time-weighted average over this length. */
   averageOver?: number;
+  /** Dots with labels at the lowest and highest point of the line in view. */
+  showExtrema: boolean;
   /** For a value from an attribute: the key whose value the fill reaches up to, a shaded range. */
   fillTo?: string;
   /** For the second and later values of one entity: how far their default colour moves towards grey. */
@@ -372,7 +376,7 @@ const CARD_KEYS = new Set([
 const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
-  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over',
+  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over', 'show_extrema',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
@@ -602,6 +606,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     showInChart: bool(e.show_in_chart, `${where} show_in_chart`, true),
     showRange: bool(e.show_range, `${where} show_range`, false),
     averageOver: averageOver(e.average_over, where),
+    showExtrema: bool(e.show_extrema, `${where} show_extrema`, false),
     name: e.name === undefined ? undefined : String(e.name),
     color: e.color === undefined ? undefined : String(e.color),
     unit: e.unit === undefined ? undefined : String(e.unit),

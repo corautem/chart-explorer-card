@@ -1534,6 +1534,14 @@ export class ChartExplorerCard extends LitElement {
         band,
         // Ratios cannot be added up, so they never join a stack.
         stack: stacked && !row.ratio ? `stack-${axisIndex}` : undefined,
+        extrema:
+          row.showExtrema && !row.ratio && !this._attributeList(row) && !stacked
+            ? (value) => {
+                // Written in the unit the line is drawn in.
+                const unit = (factorOf.get(row.key) ?? 1) === 1 ? view.unit : axes[axisIndex]?.unit;
+                return `${this._numbers.format(value, view.decimals)}${unit ? ` ${unit}` : ''}`;
+              }
+            : undefined,
       };
     });
     if (stacked && this._data) {
@@ -1610,6 +1618,7 @@ export class ChartExplorerCard extends LitElement {
       axisEnd: axis.end,
       yPadding: config.yPadding,
       now,
+      size: { width: chart.getWidth(), height: chart.getHeight() },
       series,
       bars,
       bands,

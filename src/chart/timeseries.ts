@@ -27,6 +27,8 @@ export interface PlotSeries {
   stack?: string;
   /** A shaded range behind the line, between two values at the same timestamps as `data`. */
   band?: { low: number[]; high: number[]; opacity: number };
+  /** show_extrema: writes a value with its unit; markers at the lowest and highest point in view. */
+  extrema?: (value: number) => string;
 }
 
 /** One entity's bars, already placed: each bar spans start to end in time and low to high in value. */
@@ -101,6 +103,8 @@ export interface PlotInput {
   /** Space above the highest and below the lowest value, as fractions of the value range. */
   yPadding: { top: number; bottom: number };
   now: number;
+  /** The chart's size in pixels; the extrema labels use it to stay inside the plot. */
+  size?: { width: number; height: number };
   series: PlotSeries[];
   bars: PlotBar[];
   bands: PlotBand[];
@@ -289,6 +293,8 @@ export function buildOption(plot: PlotInput): Record<string, unknown> {
       if (tip) series.push(tip);
     }
     for (const reference of input.references ?? []) series.push(referenceSeries(reference, input));
+    const edge = { top, bottom: strips ? stripHeight + labelRoom + 6 : 4 };
+    for (const line of input.series) series.push(...extremaSeries(line, input, edge));
   }
 
   if (strips) {
@@ -349,6 +355,7 @@ export function focusPatch(input: PlotInput): { series: Record<string, unknown>[
         ...(s.stack || s.fill ? { areaStyle: { opacity: s.stack ? opacity * 0.5 : opacity } } : {}),
       });
       if (liveTip(s, input)) series.push({ id: drawnId(`${s.key}:live`, input), itemStyle: { opacity: strength(input, s.key, false) } });
+      if (s.extrema) for (const end of ['max', 'min']) series.push({ id: drawnId(`${s.key}:${end}`, input), itemStyle: { opacity }, label: { opacity } });
     }
   }
   strips?.rows.forEach((row, r) => series.push(renderOnly(timelineSeries(row, r, strips, 0, 0, input))));
@@ -786,6 +793,69 @@ function nowLine(now: number, xAxisIndex: number, axisIndex: number, theme: Them
 /** Whether the window holds the present; a rolling window's end moves once a minute, so the minute counts. */
 function isLive(input: PlotInput): boolean {
   return containsNow(input.window, input.now - 60_000);
+}
+
+/**
+ * Dots with a label at the highest and lowest point of a line in view, drawn from the points the
+ * line itself draws (thinned, converted, log gaps out). A flat line gets one.
+ */
+function extremaSeries(s: PlotSeries, input: PlotInput, edge: { top: number; bottom: number }): Record<string, unknown>[] {
+  if (!s.extrema || s.stack !== undefined) return [];
+  const { t, v } = s.data;
+  let lo = -1;
+  let hi = -1;
+  for (let i = 0; i < t.length; i++) {
+    if (!(t[i] >= input.window.start && t[i] <= input.window.end) || Number.isNaN(v[i])) continue;
+    if (lo < 0 || v[i] < v[lo]) lo = i;
+    if (hi < 0 || v[i] > v[hi]) hi = i;
+  }
+  if (hi < 0) return [];
+  const opacity = strength(input, s.key, s.faded);
+  const { size } = input;
+  const mark = (end: 'max' | 'min', i: number) => {
+    const above = end === 'max';
+    return {
+      type: 'line',
+      id: drawnId(`${s.key}:${end}`, input),
+      yAxisIndex: s.axisIndex,
+      data: [{ value: [t[i], v[i]], label: { formatter: `${s.extrema!(v[i])}\n${input.cursorTime(t[i])}` } }],
+      symbol: 'circle',
+      symbolSize: 7,
+      showSymbol: true,
+      silent: true,
+      animation: false,
+      z: 4,
+      lineStyle: { width: 0 },
+      itemStyle: { color: s.color, borderColor: input.theme.background, borderWidth: 1.5, opacity },
+      label: {
+        show: true,
+        position: above ? 'top' : 'bottom',
+        distance: 4,
+        color: input.theme.text,
+        opacity,
+        fontSize: NAME_SIZE,
+        fontFamily: input.theme.fontFamily,
+        lineHeight: NAME_SIZE + 3,
+      },
+      // Turned to the other side of its point, or inwards, where the label would leave the plot.
+      labelLayout: (p: { rect: { x: number; y: number; width: number; height: number }; labelRect: { width: number; height: number } }) => {
+        const x = p.rect.x + p.rect.width / 2;
+        const room = (size?.width ?? Infinity) - x;
+        const roomAbove = p.rect.y - edge.top;
+        const roomBelow = (size?.height ?? Infinity) - edge.bottom - (p.rect.y + p.rect.height);
+        const fits = (upwards: boolean) => (upwards ? roomAbove : roomBelow) >= p.labelRect.height + 4;
+        const up = fits(above) ? above : fits(!above) ? !above : above;
+        return {
+          x,
+          y: up ? p.rect.y - 4 : p.rect.y + p.rect.height + 4,
+          align: x < p.labelRect.width / 2 ? 'left' : room < p.labelRect.width / 2 ? 'right' : 'center',
+          verticalAlign: up ? 'bottom' : 'top',
+        };
+      },
+      emphasis: { disabled: true },
+    };
+  };
+  return hi === lo || v[hi] === v[lo] ? [mark('max', hi)] : [mark('max', hi), mark('min', lo)];
 }
 
 /** A dot on the last point of each line that reaches the present, ringed in the card colour. */

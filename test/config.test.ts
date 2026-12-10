@@ -227,7 +227,7 @@ describe('unknownKeys', () => {
   });
   it('is empty for a config that only uses options in docs/options.md', () => {
     expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right', scale: 'log' }], reference_lines: [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dashed', y_axis: 'left' }] })).toEqual([]);
-    expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', show_range: true, average_over: '1h' }] })).toEqual([]);
+    expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', show_range: true, average_over: '1h', show_extrema: true }] })).toEqual([]);
     expect(unknownKeys({ entities: [], reference_lines: [{ value: 21, colour: 'red' }] })).toEqual(['reference_lines[0].colour']);
     expect(unknownKeys(null)).toEqual([]);
   });
@@ -248,6 +248,15 @@ describe('y_axes scale', () => {
     expect(() => axes(log, { stacked: true })).toThrow(/log/);
     expect(() => axes(log, { chart_type: 'area' })).toThrow(/log/);
     expect(axes([{ id: 'left' }], { stacked: true }).stacked).toBe(true);
+  });
+});
+
+describe('show_extrema', () => {
+  const row = (e: object) => normalizeConfig({ entities: [{ entity: 'sensor.demo_power', ...e }] } as never).entities[0];
+  it('is off unless set', () => {
+    expect(row({}).showExtrema).toBe(false);
+    expect(row({ show_extrema: true }).showExtrema).toBe(true);
+    expect(() => row({ show_extrema: 'yes' })).toThrow('show_extrema');
   });
 });
 

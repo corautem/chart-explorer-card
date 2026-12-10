@@ -282,12 +282,14 @@ export function fromForm(form: FormData, original: CardConfigInput, entities: En
 
 // ---- Entities ----
 
-const ENTITY_DEFAULTS = { curve: 'smooth', fill: false, show_in_header: true, show_unit: true, show_name: true, show_in_chart: true };
+const ENTITY_DEFAULTS = { curve: 'smooth', fill: false, show_in_header: true, show_unit: true, show_name: true, show_in_chart: true, show_range: false, show_extrema: false };
 // state_colors is not listed: the state colour form edits it, and the main form keeps it as it is.
 const ENTITY_KEYS = [
   'entity',
   'multiply',
   'time_shift',
+  'show_range',
+  'show_extrema',
   'show_in_chart',
   'divide_by',
   'add',
@@ -434,6 +436,8 @@ export function entityFromForm(form: FormData, original: EntityItem, defaultColo
   if (form.curve && form.curve !== ENTITY_DEFAULTS.curve) out.curve = form.curve;
   if (form.line_style && form.line_style !== 'auto') out.line_style = form.line_style;
   if (form.fill === true) out.fill = true;
+  if (form.show_range === true) out.show_range = true;
+  if (form.show_extrema === true) out.show_extrema = true;
   if (form.fill === true && typeof form.fill_opacity === 'number' && Number.isFinite(form.fill_opacity)) {
     out.fill_opacity = Math.min(100, Math.max(0, form.fill_opacity)) / 100;
   }
@@ -538,6 +542,8 @@ export const LABELS: Record<string, string> = {
   fill_opacity: 'Fill opacity',
   multiply: 'Multiply by',
   time_shift: 'Shift in time',
+  show_range: 'Shade the range behind the line',
+  show_extrema: 'Mark the lowest and highest point',
   show_in_chart: 'Draw in the chart',
   divide_by: 'Divide by',
   add: 'Add to this meter',
@@ -936,6 +942,8 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 
 /** Explanations on the entity page where they differ from the card-wide ones. */
 export const ENTITY_HELPERS: Record<string, string> = {
+  show_range: 'Shades the span from the lowest to the highest value of each period behind the line. It shows on windows drawn from statistics, not on raw history.',
+  show_extrema: 'Marks the lowest and the highest point of the line in view with a dot, the value and the time.',
   width: "Starts at the card's line width (Style tab, Lines and tooltip). A different width here applies to this entity only.",
   statistic:
     'Same as the card follows the Data tab. Highest keeps short peaks visible on long windows; lowest shows the dips. Meter reading works for energy and water meters only, lowest and highest for measurements only.',
@@ -1151,6 +1159,8 @@ export function entityParts(
             width,
             { name: 'fill', selector: { boolean: {} } },
             { name: 'fill_opacity', selector: number(0, 100, 5, '%') },
+            // A ratio is drawn from its own buckets, which have no range or extremes to mark.
+            ...(ratio ? [] : [{ name: 'show_range', selector: { boolean: {} } }, { name: 'show_extrema', selector: { boolean: {} } }]),
           ],
     });
   }

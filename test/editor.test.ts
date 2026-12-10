@@ -209,6 +209,50 @@ describe('editor entity data', () => {
   });
 });
 
+describe('editor range and extremes switches', () => {
+  const blue = '#2a78d6';
+  const names = (parts: ReturnType<typeof schemas.entityParts>, id: string) =>
+    schemas.fieldsOf(parts.sections.find((s) => s.id === id)?.schema ?? []).map((f) => f.name);
+
+  it('shows both off for a plain entity and writes them only when on', () => {
+    const form = entityToForm('sensor.demo_power', blue);
+    expect(form).toMatchObject({ show_range: false, show_extrema: false });
+    expect(entityFromForm(form, 'sensor.demo_power', blue)).toBe('sensor.demo_power');
+    expect(entityFromForm({ ...form, show_range: true }, 'sensor.demo_power', blue)).toEqual({ entity: 'sensor.demo_power', show_range: true });
+    expect(entityFromForm({ ...form, show_extrema: true }, 'sensor.demo_power', blue)).toEqual({ entity: 'sensor.demo_power', show_extrema: true });
+  });
+
+  it('round trips both from YAML, and drops one switched off', () => {
+    const item = { entity: 'sensor.demo_power', show_range: true, show_extrema: true };
+    expect(entityFromForm(entityToForm(item, blue), item, blue)).toEqual(item);
+    expect(entityFromForm({ ...entityToForm(item, blue), show_range: false }, item, blue)).toEqual({ entity: 'sensor.demo_power', show_extrema: true });
+  });
+
+  it('puts them in the Line section of line rows, but not of a list, a ratio, bars or strips', () => {
+    expect(names(schemas.entityParts('line'), 'e-line')).toEqual(expect.arrayContaining(['show_range', 'show_extrema']));
+    const list = schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' });
+    expect(names(list, 'e-line')).toEqual(['curve', 'width']);
+    expect(names(schemas.entityParts('line', 'line', [], undefined, true), 'e-line')).not.toContain('show_range');
+    for (const kind of ['bar', 'timeline', 'band']) expect(names(schemas.entityParts(kind), 'e-line')).toEqual([]);
+  });
+
+  it('are removed by Reset all and by resetting the field', () => {
+    const item = { entity: 'sensor.demo_power', show_range: true, show_extrema: true };
+    expect(schemas.resetAll({ type: 'custom:chart-explorer-card', entities: [item] }).entities).toEqual(['sensor.demo_power']);
+    expect(schemas.entitySets(item, 'show_extrema')).toBe(true);
+    expect(schemas.resetEntity(item, ['show_range'])).toEqual({ entity: 'sensor.demo_power', show_extrema: true });
+  });
+
+  it('are found by the search box, with their labels and helper texts', () => {
+    for (const name of ['show_range', 'show_extrema']) {
+      expect(schemas.LABELS[name]).toBeTruthy();
+      expect(schemas.ENTITY_HELPERS[name]).toBeTruthy();
+      const hits = schemas.findSettings(schemas.LABELS[name], schemas.BASE_FORM, false);
+      expect(hits.some((hit) => hit.field.name === name && hit.entity?.section?.id === 'e-line'), name).toBe(true);
+    }
+  });
+});
+
 describe('editor card line width', () => {
   const blue = '#2a78d6';
 
@@ -503,6 +547,8 @@ describe('editor resets', () => {
       y_axis: 'right',
       statistic: 'max',
       time_shift: '1d',
+      show_range: true,
+      show_extrema: true,
       divide_by: 'sensor.b',
       add: 'sensor.c',
       min_divisor: 1,

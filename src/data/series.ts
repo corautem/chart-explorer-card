@@ -83,6 +83,9 @@ export function trimBefore(series: Series, time: number): void {
   series.max?.splice(0, i);
 }
 
+/** Drawn points; min and max come along when the series has them (averaged statistics). */
+export type Points = { t: number[]; v: number[]; min?: number[]; max?: number[] };
+
 export function concatSeries(a: Series, b: Series, withBand: boolean): Series {
   if (!b.t.length) return a;
   if (!a.t.length) return b;
@@ -105,16 +108,23 @@ export function decimate(
   start: number,
   end: number,
   columns: number,
-): { t: number[]; v: number[] } {
-  const { t, v } = series;
+): Points {
+  const { t, v, min, max } = series;
   const from = Math.max(0, indexAtOrBefore(t, start));
   const to = Math.min(t.length, indexAtOrBefore(t, end) + 2);
   if (to - from <= columns * 4 || end <= start || columns < 1) {
-    return { t: t.slice(from, to), v: v.slice(from, to) };
+    const out: Points = { t: t.slice(from, to), v: v.slice(from, to) };
+    if (min && max) {
+      out.min = min.slice(from, to);
+      out.max = max.slice(from, to);
+    }
+    return out;
   }
 
   const outT: number[] = [];
   const outV: number[] = [];
+  const outMin: number[] | undefined = min && max ? [] : undefined;
+  const outMax: number[] | undefined = min && max ? [] : undefined;
   const width = (end - start) / columns;
   const picks: number[] = [];
   let i = from;
@@ -142,9 +152,13 @@ export function decimate(
       previous = k;
       outT.push(t[k]);
       outV.push(v[k]);
+      if (min && max) {
+        outMin?.push(min[k]);
+        outMax?.push(max[k]);
+      }
     }
   }
-  return { t: outT, v: outV };
+  return outMin && outMax ? { t: outT, v: outV, min: outMin, max: outMax } : { t: outT, v: outV };
 }
 
 /**
@@ -156,13 +170,16 @@ export function decimate(
  * still draws as a curve. Applies to points from `from` on.
  */
 export function holdValues(
-  data: { t: number[]; v: number[] },
+  data: Points,
   minGap: number,
   from = Number.NEGATIVE_INFINITY,
-): { t: number[]; v: number[] } {
+): Points {
   const threshold = Math.max(minGap, 4 * medianGap(data.t));
   const t: number[] = [];
   const v: number[] = [];
+  const { min, max } = data;
+  const outMin: number[] | undefined = min && max ? [] : undefined;
+  const outMax: number[] | undefined = min && max ? [] : undefined;
   for (let i = 0; i < data.t.length; i++) {
     if (i > 0 && data.t[i] >= from) {
       const gap = data.t[i] - data.t[i - 1];
@@ -170,12 +187,20 @@ export function holdValues(
       if (gap > threshold && !Number.isNaN(previous)) {
         t.push(data.t[i] - minGap / 2);
         v.push(previous);
+        if (min && max) {
+          outMin?.push(min[i - 1]);
+          outMax?.push(max[i - 1]);
+        }
       }
     }
     t.push(data.t[i]);
     v.push(data.v[i]);
+    if (min && max) {
+      outMin?.push(min[i]);
+      outMax?.push(max[i]);
+    }
   }
-  return { t, v };
+  return outMin && outMax ? { t, v, min: outMin, max: outMax } : { t, v };
 }
 
 function medianGap(t: number[]): number {

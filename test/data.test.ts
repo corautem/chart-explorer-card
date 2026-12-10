@@ -88,6 +88,32 @@ describe('series helpers', () => {
     expect(decimate(s, 0, 20, 500)).toEqual({ t: [0, 10, 20], v: [1, 2, 3] });
   });
 
+  it('keeps min and max aligned with t when thinning', () => {
+    const t: number[] = [];
+    const v: number[] = [];
+    const min: number[] = [];
+    const max: number[] = [];
+    for (let i = 0; i < 10_000; i++) {
+      t.push(i);
+      v.push(i);
+      min.push(i - 1);
+      max.push(i + 1);
+    }
+    const thin = decimate({ t, v, min, max }, 0, 10_000, 100);
+    expect(thin.t.length).toBeLessThan(t.length);
+    expect(thin.min).toEqual(thin.t.map((time) => time - 1));
+    expect(thin.max).toEqual(thin.t.map((time) => time + 1));
+    const short = decimate({ t: [0, 10, 20], v: [1, 2, 3], min: [0, 1, 2], max: [2, 3, 4] }, 0, 20, 500);
+    expect(short).toEqual({ t: [0, 10, 20], v: [1, 2, 3], min: [0, 1, 2], max: [2, 3, 4] });
+    expect(Object.keys(decimate({ t: [0, 10], v: [1, 2] }, 0, 10, 500))).toEqual(['t', 'v']);
+  });
+
+  it('keeps min and max when holding a value, and adds none for a series without them', () => {
+    const held = holdValues({ t: [0, 1, 2, 100, 101], v: [5, 5.1, 5, 50, 51], min: [4, 4, 4, 40, 41], max: [6, 6, 6, 60, 61] }, 10);
+    expect(held).toEqual({ t: [0, 1, 2, 95, 100, 101], v: [5, 5.1, 5, 5, 50, 51], min: [4, 4, 4, 4, 40, 41], max: [6, 6, 6, 6, 60, 61] });
+    expect(Object.keys(holdValues({ t: [0, 100], v: [5, 50] }, 10))).toEqual(['t', 'v']);
+  });
+
   it('holds a value flat until a late change', () => {
     const held = holdValues({ t: [0, 1, 2, 100, 101], v: [5, 5.1, 5, 50, 51] }, 10);
     expect(held).toEqual({ t: [0, 1, 2, 95, 100, 101], v: [5, 5.1, 5, 5, 50, 51] });

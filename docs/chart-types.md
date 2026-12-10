@@ -144,6 +144,20 @@ entities:
 
 Hovering a cell shows that hour's value. For an entity with states it shows the state that held longest in that hour, followed by the minutes in each state, such as `Heating 40 min · Standby 20 min`. A state that lasts a few minutes, such as a short defrost, colours an hour only when nothing else lasted longer in it.
 
+## Range behind a line
+
+`show_range: true` on an entity shades the span between the lowest and highest value of each period behind its average line. Home Assistant keeps these per period in its statistics, so the band shows on windows drawn from statistics (5-minute, hourly or daily periods) and stops where raw history takes over. Meters and stacked areas have no band.
+
+```yaml
+type: custom:chart-explorer-card
+title: Garden temperature, last 30 days
+default_range: 30d
+entities:
+  - entity: sensor.demo_garden_temperature
+    show_range: true
+    fill_opacity: 0.25
+```
+
 ## Forecasts and other lists from attributes
 
 ![Measured solar power with the forecast as a dashed line and a shaded range from the low to the high estimate](images/forecast.png)

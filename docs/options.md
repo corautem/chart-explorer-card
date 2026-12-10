@@ -118,6 +118,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `show_unit` | `true` | `false` leaves the unit off the value above the chart and in the tooltip. |
 | `show_name` | `true` | `false` shows this entity's value or state without its name, and a timeline strip without the name above it. When every strip has it off, the space above the strips is not reserved. |
 | `faded` | `false` | Start with the line faded (YAML only). |
+| `show_range` | `false` | `true` shades the lowest to highest value of each period behind the line, in the line's colour, at `fill_opacity` (0.18 if unset). Drawn from statistics only, so a window that uses raw history, a meter and a stacked area chart show no band. See [Range behind a line](chart-types.md#range-behind-a-line). |
 | `statistic` | the card's choice | This entity's value per period on long windows: `mean` (average), `min` (lowest), `max` (highest), or `state` (meter reading, for energy and water meters). |
 
 The default colours are eight hues in an order chosen so that neighbouring lines stay distinguishable with colour-vision deficiency, with separate shades for light and dark themes. From the ninth entity on, the colours repeat with dashed lines.

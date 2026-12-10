@@ -26,7 +26,7 @@ import { attributeKey } from './data/history';
 import { ratioPeriods, runningRatio, windowRatio, type RatioPart, type RatioPeriods } from './data/ratio';
 import { inCommonUnits, scaleId, scaleSides, unitFactor } from './units';
 import { chooseResolution } from './data/resolution';
-import { appendPoint, decimate, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
+import { type Points, appendPoint, decimate, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
 import type { BucketPeriod, LoadedData, Resolution, Series } from './data/types';
 import { init, type EChartsType } from './chart/echarts';
 import {
@@ -1459,7 +1459,7 @@ export class ChartExplorerCard extends LitElement {
 
     let series: PlotSeries[] = lineRows.map((row) => {
       const view = this._view(row);
-      let data: { t: number[]; v: number[] } = { t: [], v: [] };
+      let data: Points = { t: [], v: [] };
       let band: PlotSeries['band'];
       if (row.ratio) {
         // The ratio so far, drawn at the end of each period (or at the present, for the one in progress).
@@ -1478,6 +1478,8 @@ export class ChartExplorerCard extends LitElement {
       } else if (this._data && !stacked) {
         data = decimate(this._series(row), w.start, w.end, columns);
         if (row.curve !== 'step') data = holdValues(data, 2 * pixel, rawFrom(row, this._data));
+        // Raw history and meters have no min and max, so they get no band.
+        if (row.showRange && data.min && data.max) band = { low: data.min, high: data.max, opacity: row.fillOpacity ?? 0.18 };
       }
       // History reaches the present; a shifted row reaches the present moved by its shift.
       if (!stacked && !this._attributeList(row) && !row.ratio) extendLastValue(data, Math.min(w.end, this._latest(row, now)));
@@ -2597,11 +2599,13 @@ function scaled(values: number[], factor: number | undefined): number[] {
 }
 
 /** Continues the last value to `until`: a Home Assistant state holds until it changes. */
-function extendLastValue(data: { t: number[]; v: number[] }, until: number): void {
+function extendLastValue(data: Points, until: number): void {
   const n = data.t.length;
   if (!n || data.t[n - 1] >= until || Number.isNaN(data.v[n - 1])) return;
   data.t.push(until);
   data.v.push(data.v[n - 1]);
+  data.min?.push(data.min[n - 1]);
+  data.max?.push(data.max[n - 1]);
 }
 
 function errorText(err: unknown): string {

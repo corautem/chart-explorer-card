@@ -227,8 +227,19 @@ describe('unknownKeys', () => {
   });
   it('is empty for a config that only uses options in docs/options.md', () => {
     expect(unknownKeys({ type: 'custom:chart-explorer-card', view_layout: {}, line_width: 2, unused_presets: ['45m'], entities: [{ entity: 'sensor.demo_power', time_shift: '1d' }], y_axes: [{ id: 'left', min: 0, side: 'right' }], reference_lines: [{ value: 21, name: 'Target', color: '#e53935', line_style: 'dashed', y_axis: 'left' }] })).toEqual([]);
+    expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', show_range: true }] })).toEqual([]);
     expect(unknownKeys({ entities: [], reference_lines: [{ value: 21, colour: 'red' }] })).toEqual(['reference_lines[0].colour']);
     expect(unknownKeys(null)).toEqual([]);
+  });
+});
+
+describe('show_range', () => {
+  const row = (extra: object) => normalizeConfig({ type: 'custom:chart-explorer-card', entities: [{ entity: 'sensor.demo_temperature', ...extra }] }).entities[0];
+
+  it('is off unless set', () => {
+    expect(row({}).showRange).toBe(false);
+    expect(row({ show_range: true }).showRange).toBe(true);
+    expect(() => row({ show_range: 'yes' })).toThrow('show_range');
   });
 });
 

@@ -250,6 +250,16 @@ describe('fade rescale and zero', () => {
   });
 });
 
+describe('min-to-max band', () => {
+  const ranged: PlotSeries = { ...line('a'), band: { low: [0, 1, 2], high: [2, 3, 4], opacity: 0.18 } };
+  const rangeIds = (option: Record<string, unknown>) => ids(option).filter((id) => id.endsWith(':range'));
+
+  it('adds one range series for a series with a band, and none without', () => {
+    expect(rangeIds(buildOption(input(NOW, [ranged, line('b')])))).toEqual(['a:range']);
+    expect(rangeIds(buildOption(input(NOW, [line('a'), line('b')])))).toEqual([]);
+  });
+});
+
 describe('reference lines', () => {
   const reference = (key: string, value: number): PlotReference => ({ key, name: 'Target', color: '#e53935', lineStyle: 'dashed', value, axisIndex: 0 });
   type Drawn = { id?: string; type?: string; yAxisIndex?: number; data?: unknown; silent?: boolean; showSymbol?: boolean };

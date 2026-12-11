@@ -687,7 +687,7 @@ export class ChartExplorerCard extends LitElement {
 
   /** What `average_over` needs loaded before the window: the lines and attributes of those rows, and the longest span. */
   private _early(rows: EntityConfig[]): { early: Set<string>; span: number } {
-    const averaged = rows.filter((row) => row.averageOver && row.showInChart);
+    const averaged = rows.filter((row) => row.showInChart && this._averages(row));
     return {
       early: new Set(averaged.map((row) => (row.attribute ? attributeKey(row.entity, row.attribute.name) : row.entity))),
       span: Math.max(0, ...averaged.map((row) => row.averageOver as number)),
@@ -1007,9 +1007,14 @@ export class ChartExplorerCard extends LitElement {
     return series;
   }
 
+  /** Whether a row draws a moving average: a line row with `average_over`, not a ratio or an attribute list. */
+  private _averages(row: EntityConfig): row is EntityConfig & { averageOver: number } {
+    return Boolean(row.averageOver) && !row.ratio && !this._attributeList(row) && this._kind(row) === 'line';
+  }
+
   /** The moving average of a line row with `average_over`, kept until the data changes; undefined for other rows. */
   private _averaged(row: EntityConfig): Averaged | undefined {
-    if (!row.averageOver || !this._data || row.ratio || this._attributeList(row) || this._kind(row) !== 'line') return undefined;
+    if (!this._data || !this._averages(row)) return undefined;
     const memo = this._averageMemo.get(row.key);
     if (memo?.version === this._version) return memo.average;
     const series = this._series(row);

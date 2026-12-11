@@ -41,7 +41,7 @@ body:
     id: version
     attributes:
       label: Card version
-      description: Shown in the browser console as CHART-EXPLORER-CARD followed by the version, and in HACS.
+      description: Shown at the bottom of the visual editor's Data tab, in the browser console as CHART-EXPLORER-CARD followed by the version, and in HACS.
       placeholder: "0.9.3"
     validations:
       required: true

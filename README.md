@@ -283,7 +283,7 @@ entities:
 
 ## Troubleshooting
 
-- **The card or the editor still shows an older version.** Reload the browser. If you installed by hand, raise the `?v=` number in the resource URL.
+- **The card or the editor still shows an older version.** The bottom of the editor's Data tab shows the version the browser runs. Reload the browser. If you installed by hand, raise the `?v=` number in the resource URL.
 - **An entity with states draws as a line.** Set `type: timeline` on it. The card decides from the entity's attributes and history, and a sensor that reports numbers is drawn as a line.
 - **Older history looks smoother than recent history.** For entities with long-term statistics, windows longer than 24 hours are drawn from 5-minute, hourly, daily or weekly averages instead of every recorded change. See [Data and export](docs/data-and-export.md).
 - **A timeline or a heatmap of states stops after some days.** States come from raw history, which the recorder keeps for 10 days unless `purge_keep_days` is changed.

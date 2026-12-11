@@ -115,6 +115,12 @@ describe('time shift, values only and attribute history', () => {
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', time_shift: '-1h', divide_by: 'sensor.b' }] })).toThrow(/divide_by/);
   });
 
+  it('takes min in a time shift, as average_over does, and keeps it off the calendar', () => {
+    const [row] = normalizeConfig({ entities: [{ entity: 'sensor.a', time_shift: '-30min' }] }).entities;
+    expect(row.timeShift).toBe(-1_800_000);
+    expect(row.timeShiftCalendar).toBeUndefined();
+  });
+
   it('keeps entities in the chart unless show_in_chart is false', () => {
     const rows = normalizeConfig({ entities: ['sensor.a', { entity: 'sensor.b', show_in_chart: false }] }).entities;
     expect(rows.map((row) => row.showInChart)).toEqual([true, false]);

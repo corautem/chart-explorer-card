@@ -19,7 +19,7 @@ import {
 } from './time/range';
 import { addUnits, followsCalendar, slides, startOfUnit } from './time/range';
 import { resolveWeekStart } from './time/week';
-import { MetaCache, WindowCache, cacheKey, canReuse, entityKey, loadWindow, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor, type LoadInput } from './data/loader';
+import { MetaCache, WindowCache, cacheKey, canReuse, entityKey, loadWithLead, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor, type LoadInput } from './data/loader';
 import { bucketAt, bucketPeriodFor, bucketValues, periodEdges, windowValue } from './data/buckets';
 import { attributeSeries, drawsHistory, listValueAt, sliceSeries, suggestedListUnit, type AttributeSeries } from './data/attribute';
 import { attributeKey } from './data/history';
@@ -58,8 +58,8 @@ import { chartPng } from './export/png';
 import { buttonLabel, menuLabel, presetName, t, type StringKey } from './localize';
 import { icon } from './ui/icons';
 import { cardStyles } from './ui/styles';
+import { version as VERSION } from '../package.json';
 
-const VERSION = '0.9.2';
 // The chart's inner edge and ECharts' gap between numbers and the plot, in pixels.
 const GRID_EDGE = 4;
 const LABEL_MARGIN = 8;
@@ -653,27 +653,45 @@ export class ChartExplorerCard extends LitElement {
   /**
    * Loads a window: the rows as they are, and for each time shift its rows
    * over the window moved by the shift (8 hours earlier for -8h), moved back
-   * onto the window shown.
+   * onto the window shown. Rows with `average_over` also load their span
+   * before the window, unless `lead` is false.
    */
-  private async _fetch(hass: HomeAssistant, w: TimeWindow, now: number, resolution?: Resolution, bucketPeriod?: BucketPeriod): Promise<LoadedData> {
+  private async _fetch(
+    hass: HomeAssistant,
+    w: TimeWindow,
+    now: number,
+    resolution?: Resolution,
+    bucketPeriod?: BucketPeriod,
+    lead = true,
+  ): Promise<LoadedData> {
     const config = this._config as CardConfig;
     const groups = new Map<number, EntityConfig[]>();
     for (const row of config.entities) {
       if (!row.timeShift || !row.showInChart) continue;
       groups.set(row.timeShift, [...(groups.get(row.timeShift) ?? []), row]);
     }
-    const input = (window: TimeWindow, rows?: EntityConfig[]): LoadInput => {
+    const load = (window: TimeWindow, rows: EntityConfig[]): Promise<LoadedData> => {
       const base = this._loadInput(hass, window, now, resolution, rows);
-      return bucketPeriod ? { ...base, bucketPeriod } : base;
+      const { early, span } = this._early(lead ? rows : []);
+      return loadWithLead(bucketPeriod ? { ...base, bucketPeriod } : base, early, span);
     };
     const shifted = [...groups].map(async ([shift, rows]) => {
-      const data = await loadWindow(input({ start: w.start + shift, end: w.end + shift }, rows));
+      const data = await load({ start: w.start + shift, end: w.end + shift }, rows);
       // shortcut: a 24h row and a 1d row on one entity share a group, and both move by days; split the group if that matters.
       return { shift, data, calendar: rows.some((row) => row.timeShiftCalendar) };
     });
-    const [data, ...others] = await Promise.all([loadWindow(input(w)), ...shifted]);
+    const [data, ...others] = await Promise.all([load(w, config.entities.filter((row) => !row.timeShift)), ...shifted]);
     for (const { shift, data: other, calendar } of others) mergeShifted(data, other, shift, calendar);
     return data;
+  }
+
+  /** What `average_over` needs loaded before the window: the lines and attributes of those rows, and the longest span. */
+  private _early(rows: EntityConfig[]): { early: Set<string>; span: number } {
+    const averaged = rows.filter((row) => row.averageOver && row.showInChart);
+    return {
+      early: new Set(averaged.map((row) => (row.attribute ? attributeKey(row.entity, row.attribute.name) : row.entity))),
+      span: Math.max(0, ...averaged.map((row) => row.averageOver as number)),
+    };
   }
 
 
@@ -717,7 +735,8 @@ export class ChartExplorerCard extends LitElement {
     const spec = this._spec;
     const from = refreshFrom(old);
     this._refreshing = true;
-    this._fetch(hass, { start: from, end: old.window.end }, Date.now(), old.resolution, old.buckets?.period)
+    // No early span: replaceTail keeps what is loaded before `from` and expects the fresh data to start there.
+    this._fetch(hass, { start: from, end: old.window.end }, Date.now(), old.resolution, old.buckets?.period, false)
       .then((fresh) => {
         // Gestures do not change _requestId, and the old period's data must not replace the panned data.
         if (id !== this._requestId || spec !== this._spec || this._preview || this._data !== old) return;
@@ -2126,8 +2145,10 @@ export class ChartExplorerCard extends LitElement {
     if (slides(spec)) {
       this._window = resolveWindow(spec, now, this._weekStart);
       if (this._data && !this._loading) {
-        for (const entity of this._data.entities.values()) trimBefore(entity.raw, this._window.start);
-        for (const series of this._data.attributes?.values() ?? []) trimBefore(series, this._window.start);
+        // A moving average needs its span before the window's left edge, so that much stays.
+        const keep = this._window.start - this._early(this._config.entities).span;
+        for (const entity of this._data.entities.values()) trimBefore(entity.raw, keep);
+        for (const series of this._data.attributes?.values() ?? []) trimBefore(series, keep);
         this._version++;
       }
       this._refreshPeriods(now);
@@ -2436,6 +2457,7 @@ export class ChartExplorerCard extends LitElement {
                 title=${t('download')}
                 aria-label=${t('download')}
                 ?disabled=${!this._data}
+                aria-expanded=${this._menu === 'export' ? 'true' : 'false'}
                 @click=${() => this._toggleMenu('export')}
               >
                 ${icon('download')}

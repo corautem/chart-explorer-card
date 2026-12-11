@@ -9,6 +9,7 @@ import { automaticValueKey, drawsHistory, hasKnownTimeKey, itemKeys, listAttribu
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
 import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
+import { version } from '../../package.json';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
@@ -543,9 +544,11 @@ class ChartExplorerCardEditor extends LitElement {
 
   private _renderTab() {
     if (this._tab === 'chart' && this._editing !== undefined) return this._renderEntityEditor(this._editing);
-    return GROUPS.filter((group) => group.tab === this._tab).map(
+    const groups = GROUPS.filter((group) => group.tab === this._tab).map(
       (group) => html`${group.id === 'title' ? this._renderEntityList() : nothing}${this._renderGroup(group)}`,
     );
+    // After an update the browser can keep running the old file until it reloads; this says which one it runs.
+    return this._tab === 'data' ? html`${groups}<p class="version">Chart Explorer Card ${version}</p>` : groups;
   }
 
   private _renderGroup(group: Group) {
@@ -655,6 +658,8 @@ class ChartExplorerCardEditor extends LitElement {
     const ids = this._scales().map((scale) => scale.id);
     const sides = scaleSides(ids, (id) => entries.find((e) => e.id === id)?.side);
     const options = this._scaleOptions();
+    // Said once, under the first side that would offer the choice.
+    const noteSide = this._help && !logScaleAllowed(this._form) ? (['right', 'left'] as const).find((side) => ids[sides.indexOf(side)] !== undefined) : undefined;
     return (['right', 'left'] as const).map((side, index) => {
       const holder: string | undefined = ids[sides.indexOf(side)];
       const entry: Partial<YAxisInput> = (holder && entries.find((e) => e.id === holder)) || {};
@@ -683,7 +688,8 @@ class ChartExplorerCardEditor extends LitElement {
         const reset = () => (key === 'unit' ? this._setSide(side, byDefault) : holder && this._setScale(holder, key === 'type' ? 'scale' : key, undefined));
         return this._gutter(form, resetName(`${title} ${this._label(field)}`, t('reset_automatic')), reset);
       };
-      return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined, logScaleAllowed(this._form)), cell)}`;
+      const note = side === noteSide ? html`<p class="note">${t('log_hidden_note')}</p>` : nothing;
+      return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined, logScaleAllowed(this._form)), cell)}${note}`;
     });
   }
 
@@ -1833,7 +1839,8 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .note,
     .list-help,
-    .caption {
+    .caption,
+    .version {
       color: var(--secondary-text-color);
       font-size: 12px;
       line-height: 16px;

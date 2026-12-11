@@ -75,6 +75,7 @@ const STRINGS = {
   next_entity: 'Next entity',
   values_only: 'Values row only',
   chart_only: 'Chart only',
+  log_hidden_note: 'No Log choice while bars are stacked or the chart is an area chart: stacked values add up, and a log scale cannot show the sum.',
   data_note: 'Raw history keeps every change, 10 days unless the recorder is set otherwise; statistics keep averages for longer. The card fills older parts from statistics.',
   list_help_quick: 'Each ends now. Tap one to show or hide it.',
   list_help_menu: 'Listed in the Presets menu, above Custom…; tap one to show or hide it. Next lengths run into the future.',

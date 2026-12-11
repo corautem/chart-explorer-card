@@ -232,7 +232,7 @@ describe('editor range and extremes switches', () => {
   it('puts them in the Line section of line rows, but not of a list, a ratio, bars or strips', () => {
     expect(names(schemas.entityParts('line'), 'e-line')).toEqual(expect.arrayContaining(['show_range', 'show_extrema']));
     const list = schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' });
-    expect(names(list, 'e-line')).toEqual(['curve', 'width', 'color_thresholds']);
+    expect(names(list, 'e-line')).toEqual(['curve', 'width']);
     expect(names(schemas.entityParts('line', 'line', [], undefined, true), 'e-line')).not.toContain('show_range');
     for (const kind of ['bar', 'timeline', 'band']) expect(names(schemas.entityParts(kind), 'e-line')).toEqual([]);
   });
@@ -332,10 +332,10 @@ describe('editor colour thresholds', () => {
     expect(schemas.setThresholds({ ...item, name: 'T' }, [])).toEqual({ entity: 'sensor.demo_temperature', name: 'T' });
   });
 
-  it('are in the Line section of every line row, but not of bars or strips', () => {
+  it('are in the Line section of a line row, but not of a list or a ratio, which ignore them, or of bars or strips', () => {
     expect(lineFields(schemas.entityParts('line'))).toContain('color_thresholds');
-    expect(lineFields(schemas.entityParts('line', 'line', [], undefined, true))).toContain('color_thresholds');
-    expect(lineFields(schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' }))).toContain('color_thresholds');
+    expect(lineFields(schemas.entityParts('line', 'line', [], undefined, true))).not.toContain('color_thresholds');
+    expect(lineFields(schemas.entityParts('line', 'line', [], { attributes: ['forecast'], keys: ['when'], chosen: 'forecast' }))).not.toContain('color_thresholds');
     for (const kind of ['bar', 'timeline', 'band']) expect(lineFields(schemas.entityParts(kind))).not.toContain('color_thresholds');
   });
 

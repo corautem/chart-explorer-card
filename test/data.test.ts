@@ -3,7 +3,7 @@ import type { DataSettings, EntityConfig } from '../src/config';
 import { normalizeConfig } from '../src/config';
 import type { HomeAssistant } from '../src/ha-types';
 import { parseHistory } from '../src/data/history';
-import { MetaCache, WindowCache, canReuse, loadWindow, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
+import { MetaCache, WindowCache, canReuse, loadWindow, loadWithLead, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
 import { chooseResolution } from '../src/data/resolution';
 import type { EntityData, LoadedData, Series } from '../src/data/types';
 import { appendPoint, decimate, holdValues, trimBefore, valueAt } from '../src/data/series';
@@ -511,5 +511,71 @@ describe('time shift of daily bars across a clock change', () => {
     const moved = main.buckets?.entities.get('sensor.demo_power@-604800000')?.buckets as { t: number[]; end: number[] };
     expect(moved.t).toEqual(t.map((time) => time + 7 * DAY));
     expect(moved.end).toEqual(t.map((time) => time + 7 * DAY + 15 * 60_000));
+  });
+});
+
+describe("loading a moving average's span before the window", () => {
+  type Msg = Record<string, unknown>;
+  const history = (log: Msg[]) =>
+    log.filter((m) => m.type === 'history/history_during_period').map((m) => [m.entity_ids, Date.parse(String(m.start_time))]);
+  const input = (log: Msg[], window: { start: number; end: number }, entityIds: string[], textIds: string[] = []) => ({
+    hass: fakeHass(log),
+    entityIds,
+    textIds,
+    window,
+    now: NOW,
+    settings,
+    meta: new MetaCache(),
+  });
+
+  it('loads the averaged line from its span earlier, the rest from the window start', async () => {
+    const log: Msg[] = [];
+    const window = { start: NOW - 6 * HOUR, end: NOW };
+    const data = await loadWithLead(input(log, window, ['sensor.temp'], ['sensor.text']), new Set(['sensor.temp']), 2 * HOUR);
+    expect(history(log)).toHaveLength(2);
+    expect(history(log)).toContainEqual([['sensor.temp'], window.start - 2 * HOUR]);
+    expect(history(log)).toContainEqual([['sensor.text'], window.start]);
+    expect(data.window).toEqual(window);
+    expect(seriesFor(row('sensor.temp'), data).t[0]).toBe(window.start - 2 * HOUR);
+    expect(seriesFor(row('sensor.text', 1), data).s).toEqual(['on']);
+  });
+
+  it("keeps the window's resolution when the longer span would get another", async () => {
+    const log: Msg[] = [];
+    // 20 hours is raw history; 32 would be 5-minute statistics.
+    const window = { start: NOW - 20 * HOUR, end: NOW };
+    const data = await loadWithLead(input(log, window, ['sensor.temp']), new Set(['sensor.temp']), 12 * HOUR);
+    expect(data.resolution).toBe('raw');
+    expect(log.some((m) => m.type === 'recorder/statistics_during_period')).toBe(false);
+    expect(history(log)).toEqual([[['sensor.temp'], window.start - 12 * HOUR]]);
+  });
+
+  it('keeps the state text of an entity also drawn as a strip, in one request', async () => {
+    const log: Msg[] = [];
+    const window = { start: NOW - 6 * HOUR, end: NOW };
+    const data = await loadWithLead(input(log, window, ['sensor.text'], ['sensor.text']), new Set(['sensor.text']), HOUR);
+    expect(history(log)).toEqual([[['sensor.text'], window.start - HOUR]]);
+    expect(data.entities.get('sensor.text')?.raw.s).toEqual(['on']);
+  });
+
+  it('loads attribute histories early too', async () => {
+    const log: Msg[] = [];
+    const window = { start: NOW - 6 * HOUR, end: NOW };
+    const data = await loadWithLead(
+      { ...input(log, window, []), attributeHistory: [{ id: 'sensor.temp', name: 'target' }] },
+      new Set(['sensor.temp|target']),
+      HOUR,
+    );
+    expect(history(log)).toEqual([[['sensor.temp'], window.start - HOUR]]);
+    expect(data.attributes?.has('sensor.temp|target')).toBe(true);
+  });
+
+  it('makes no extra request without an averaged row or a span', async () => {
+    const window = { start: NOW - 6 * HOUR, end: NOW };
+    for (const [early, lead] of [[new Set<string>(), HOUR], [new Set(['sensor.temp']), 0]] as const) {
+      const log: Msg[] = [];
+      await loadWithLead(input(log, window, ['sensor.temp']), early, lead);
+      expect(history(log)).toEqual([[['sensor.temp'], window.start]]);
+    }
   });
 });

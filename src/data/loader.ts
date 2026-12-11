@@ -2,7 +2,7 @@ import type { DataSettings, EntityConfig, StatisticKind } from '../config';
 import type { HomeAssistant } from '../ha-types';
 import { DAY, HOUR, MINUTE } from '../time/duration';
 import { addUnits, type TimeWindow } from '../time/range';
-import { fetchAttributeHistory, fetchHistory, type AttributeRequest } from './history';
+import { attributeKey, fetchAttributeHistory, fetchHistory, type AttributeRequest } from './history';
 import { PERIOD_MS, chooseResolution } from './resolution';
 import { concatSeries, emptySeries, indexAtOrAfter, indexAtOrBefore } from './series';
 import {
@@ -228,6 +228,44 @@ export async function loadWindow(input: LoadInput): Promise<LoadedData> {
     data.error = hass.states[id] ? 'no_history' : 'not_found';
   }
   return { window, resolution, loadedAt: now, entities, buckets, attributes };
+}
+
+/**
+ * Loads `input` with the lines named in `early` (entity IDs, and `id|name`
+ * for attribute histories) starting `lead` before the window, so a moving
+ * average over `lead` is whole at the window's left edge. Both parts use the
+ * window's own resolution, and the data keeps the window as loaded.
+ */
+export async function loadWithLead(input: LoadInput, early: Set<string>, lead: number): Promise<LoadedData> {
+  const isEarly = (request: AttributeRequest) => early.has(attributeKey(request.id, request.name));
+  const ids = input.entityIds.filter((id) => early.has(id));
+  const attributes = (input.attributeHistory ?? []).filter(isEarly);
+  if (!(lead > 0) || (!ids.length && !attributes.length)) return loadWindow(input);
+  const { window, settings, meta, now } = input;
+  const resolution = input.resolution ?? chooseResolution(window, settings, meta.rawSince(now), now);
+  const text = input.textIds ?? [];
+  const [data, before] = await Promise.all([
+    loadWindow({
+      ...input,
+      resolution,
+      entityIds: input.entityIds.filter((id) => !ids.includes(id)),
+      textIds: text.filter((id) => !ids.includes(id)),
+      attributeHistory: (input.attributeHistory ?? []).filter((request) => !isEarly(request)),
+    }),
+    loadWindow({
+      ...input,
+      resolution,
+      window: { start: window.start - lead, end: window.end },
+      entityIds: ids,
+      // An entity that is also drawn as a strip keeps its state text.
+      textIds: text.filter((id) => ids.includes(id)),
+      bucketIds: [],
+      attributeHistory: attributes,
+    }),
+  ]);
+  for (const [id, entity] of before.entities) data.entities.set(id, entity);
+  for (const [key, series] of before.attributes ?? []) (data.attributes ??= new Map()).set(key, series);
+  return data;
 }
 
 /** The key a row's data is kept under: its entity, and the time shift when it has one. */

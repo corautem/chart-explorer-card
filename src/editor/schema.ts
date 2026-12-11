@@ -637,7 +637,7 @@ export const HELPERS: Record<string, string> = {
   fill_opacity: 'Leave empty for a fill that fades downwards; a percentage gives an even fill at that opacity.',
   attribute_name: 'The recorded history, or a list kept in one of the entity\'s attributes, such as a solar forecast or electricity prices. A list is drawn as it is now, including times still to come.',
   time_shift:
-    'Moves the entity in time: -8h draws, at each moment, the value from 8 hours earlier, so a forecast made 8 hours ago lines up with the actual values. Leave empty for none.',
+    'Moves the entity in time: -8h draws, at each moment, the value from 8 hours earlier, so a forecast made 8 hours ago lines up with the actual values. Minutes are m or min. Leave empty for none.',
   show_in_chart:
     'Off keeps the entity in the values row only, with its current value: no line and no scale of its own.',
   multiply:
@@ -1212,8 +1212,8 @@ export function entityParts(
             ...(ratio ? [] : [{ name: 'show_range', selector: { boolean: {} } }, { name: 'show_extrema', selector: { boolean: {} } }]),
           ],
     });
-    // The editor draws the list of thresholds itself; the entry stands for it in resets and search.
-    sections[0].schema.push({ name: 'color_thresholds', selector: { color_thresholds: {} } });
+    // The editor draws the list of thresholds itself; the entry stands for it in resets and search. Lists and ratios ignore it.
+    if (!asList && !ratio) sections[0].schema.push({ name: 'color_thresholds', selector: { color_thresholds: {} } });
   }
   sections.push({
     id: 'e-show',

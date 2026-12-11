@@ -666,7 +666,7 @@ const SHIFT_UNITS: Record<string, number> = { min: 60_000, m: 60_000, h: 3_600_0
 function timeShift(e: EntityConfigInput, where: string): number | undefined {
   const value = e.time_shift;
   if (value === undefined || value === null || value === '') return undefined;
-  const match = /^\s*([+-])?\s*(\d+(?:\.\d+)?)\s*(m|h|d|w)\s*$/.exec(String(value));
+  const match = /^\s*([+-])?\s*(\d+(?:\.\d+)?)\s*(min|m|h|d|w)\s*$/.exec(String(value));
   if (!match) throw new Error(`${where} time_shift must be a length with a sign, such as -8h or +30m.`);
   if (e.divide_by) throw new Error(`${where}: time_shift does not work with divide_by.`);
   const ms = Number(match[2]) * SHIFT_UNITS[match[3]] * (match[1] === '-' ? -1 : 1);

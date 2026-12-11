@@ -4,3 +4,7 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      # Build and test tools come as one PR; lit and echarts ship inside the card, so they keep their own PRs.
+      dev-tools:
+        dependency-type: development

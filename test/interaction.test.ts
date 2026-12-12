@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { shiftWindow, zoomWindow } from '../src/chart/interaction';
+import {
+  classifyMove,
+  isDoubleTap,
+  msPerPixel,
+  pinchDistance,
+  pinchFactor,
+  selectionWindow,
+  shiftWindow,
+  timeAt,
+  wheelFactor,
+  zoomWindow,
+} from '../src/chart/interaction';
 
 const HOUR = 3_600_000;
 const MIN = 60_000;
@@ -61,5 +72,111 @@ describe('zoomWindow', () => {
     const z = zoomWindow({ start: 1000, end: 1000 }, 1, 1000);
     expect(z.end - z.start).toBe(MIN);
     expect(z.start).toBe(1000 - MIN / 2);
+  });
+});
+
+const plot = { left: 100, right: 500, axis: { start: 0, end: 4 * HOUR } };
+
+describe('timeAt and msPerPixel', () => {
+  it('maps pixels linearly onto the axis', () => {
+    expect(timeAt(plot, 100)).toBe(0);
+    expect(timeAt(plot, 300)).toBe(2 * HOUR);
+    expect(timeAt(plot, 500)).toBe(4 * HOUR);
+    expect(timeAt(plot, 50)).toBe(-0.5 * HOUR);
+  });
+
+  it('gives the length one pixel stands for', () => {
+    expect(msPerPixel(plot)).toBe(HOUR / 100);
+  });
+
+  it('moves the window by n pixels times ms per pixel when dragged', () => {
+    const moved = shiftWindow(day, -25 * msPerPixel(plot));
+    expect(moved.start - day.start).toBe(-25 * (HOUR / 100));
+  });
+});
+
+describe('pinch', () => {
+  it('measures the distance and never returns less than 1', () => {
+    expect(pinchDistance({ x: 0, y: 0 }, { x: 3, y: 4 })).toBe(5);
+    expect(pinchDistance({ x: 5, y: 5 }, { x: 5, y: 5 })).toBe(1);
+  });
+
+  it('doubles the length about the anchor when fingers go from 200 to 100 px', () => {
+    const factor = pinchFactor(pinchDistance({ x: 0, y: 0 }, { x: 200, y: 0 }), pinchDistance({ x: 0, y: 0 }, { x: 100, y: 0 }));
+    expect(factor).toBe(2);
+    const anchor = 16 * HOUR;
+    const z = zoomWindow(day, factor, anchor);
+    expect(z.end - z.start).toBe(2 * (day.end - day.start));
+    expect((anchor - z.start) / (z.end - z.start)).toBeCloseTo((anchor - day.start) / (day.end - day.start), 6);
+  });
+});
+
+describe('wheelFactor', () => {
+  it('is 1 at rest and one notch in and out returns to the start', () => {
+    expect(wheelFactor(0)).toBe(1);
+    const anchor = 20 * HOUR;
+    const out = zoomWindow(day, wheelFactor(100), anchor);
+    const back = zoomWindow(out, wheelFactor(-100), anchor);
+    expect(back.start).toBeCloseTo(day.start, -1);
+    expect(back.end).toBeCloseTo(day.end, -1);
+  });
+
+  it('zooms out for positive deltaY and in for negative', () => {
+    expect(wheelFactor(100)).toBeGreaterThan(1);
+    expect(wheelFactor(-100)).toBeLessThan(1);
+  });
+});
+
+describe('selectionWindow', () => {
+  it('ignores a selection under one minute', () => {
+    expect(selectionWindow(1000, 1000 + MIN - 1)).toBeUndefined();
+  });
+
+  it('keeps one of exactly one minute and rounds the ends', () => {
+    expect(selectionWindow(1000.4, 1000.4 + MIN)).toEqual({ start: 1000, end: MIN + 1000 });
+  });
+
+  it('ignores a selection with an unknown end', () => {
+    expect(selectionWindow(undefined, 5 * MIN)).toBeUndefined();
+    expect(selectionWindow(0, undefined)).toBeUndefined();
+  });
+});
+
+describe('classifyMove', () => {
+  it('reads 5 px sideways as a tap and 6 px as a drag', () => {
+    expect(classifyMove(5, 0, false)).toBe('tap');
+    expect(classifyMove(-5, 0, true)).toBe('tap');
+    expect(classifyMove(6, 0, false)).toBe('drag');
+    expect(classifyMove(-6, 0, true)).toBe('drag');
+  });
+
+  it('lets a mostly vertical touch move scroll the page', () => {
+    expect(classifyMove(10, 11, true)).toBe('swipe');
+    expect(classifyMove(10, 10, true)).toBe('drag');
+  });
+
+  it('drags with a mouse however vertical the move', () => {
+    expect(classifyMove(10, 50, false)).toBe('drag');
+  });
+});
+
+describe('isDoubleTap', () => {
+  const last = { time: 1000, x: 50, y: 50 };
+
+  it('accepts a close second tap inside 350 ms', () => {
+    expect(isDoubleTap(last, 1349, 60, 50)).toBe(true);
+  });
+
+  it('rejects a second tap 350 ms later or more', () => {
+    expect(isDoubleTap(last, 1350, 50, 50)).toBe(false);
+  });
+
+  it('rejects a second tap 30 px away or more', () => {
+    expect(isDoubleTap(last, 1100, 80, 50)).toBe(false);
+    expect(isDoubleTap(last, 1100, 79, 50)).toBe(true);
+  });
+
+  it('rejects a first tap', () => {
+    expect(isDoubleTap(undefined, 1000, 0, 0)).toBe(false);
   });
 });

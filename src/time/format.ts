@@ -132,6 +132,11 @@ export function csvTime(ms: number): string {
   );
 }
 
+/** ISO 8601 in UTC to the second, such as `2026-10-25T00:30:00Z`, for the CSV `time_utc` column. */
+export function csvUtcTime(ms: number): string {
+  return new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /** `YYYY-MM-DD`, or `YYYY-MM-DD_HHmm` with `withTime`, for file names. */
 export function fileStamp(ms: number, withTime: boolean): string {
   const d = new Date(ms);

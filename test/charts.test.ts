@@ -281,7 +281,19 @@ describe('periods', () => {
     expect(buckets.change[0]).toBe(10);
   });
 
-  it('places statistics rows by their start and leaves empty periods empty', () => {
+  it('places month rows built in another zone in the month that holds most of them', () => {
+    const edges = periodEdges(new Date(2026, 0, 1).getTime(), new Date(2026, 2, 1).getTime() - 1, 'month', 1);
+    expect(edges).toHaveLength(3);
+    for (const offset of [-5 * HOUR, 5 * HOUR]) {
+      const accs = accumulators(2);
+      const starts = edges.map((edge) => edge + offset);
+      addRow(accs, edges, { start: starts[0], end: starts[1], change: 31 }, 31 * DAY);
+      addRow(accs, edges, { start: starts[1], end: starts[2], change: 28 }, 31 * DAY);
+      expect(finish(accs, edges).change).toEqual([31, 28]);
+    }
+  });
+
+  it('places statistics rows in their period and leaves empty periods empty', () => {
     const edges = [0, DAY, 2 * DAY];
     const accs = accumulators(2);
     addRow(accs, edges, { start: 0, end: DAY, mean: 4, min: 1, max: 9, change: 3 }, DAY);
@@ -591,6 +603,78 @@ describe('colour thresholds', () => {
     expect(stops(g)).toEqual([[0, 'red'], [(200 - 8) / 200, 'red'], [(200 - 8) / 200, 'blue'], [1, 'blue']]);
   });
 
+  describe('with blend', () => {
+    // Orange at pixel 100, red at 120, the plot's bottom at 200.
+    const two = (blend: number) => thresholdGradient([red, orange], '#2a78d6', linear, 0, 200, 1, blend);
+
+    it('at 0 gives the stops of the hard edges, in the same order', () => {
+      expect(two(0)).toEqual(thresholdGradient([red, orange], '#2a78d6', linear, 0, 200));
+      expect(thresholdGradient([red, orange], '#2a78d6', linear, 0, 200, 1, Number.NaN)).toEqual(two(0));
+    });
+
+    it('at 50 keeps each full colour at its value and fades over half the band below it', () => {
+      const g = two(50)!;
+      expect(g).toMatchObject({ y: 0, y2: 200 });
+      expect(stops(g)).toEqual([
+        [0, 'orange'], [0.5, 'orange'],
+        // Orange at 100 px to red at 120 px: the fade ends at 110 px.
+        [0.55, '#e53935'], [0.6, '#e53935'],
+        // The lowest band runs to the plot's bottom: red at 120 px, the row colour from 160 px.
+        [0.8, '#2a78d6'], [1, '#2a78d6'],
+      ]);
+    });
+
+    it('at 100 fades from each threshold to the next and the lowest to the plot bottom', () => {
+      expect(stops(two(100))).toEqual([
+        [0, 'orange'], [0.5, 'orange'],
+        [0.6, '#e53935'], [0.6, '#e53935'],
+        [1, '#2a78d6'], [1, '#2a78d6'],
+      ]);
+      expect(stops(two(250))).toEqual(stops(two(100)));
+      expect(stops(two(-5))).toEqual(stops(two(0)));
+    });
+
+    it('works with one threshold', () => {
+      const one = (blend: number) => stops(thresholdGradient([red], 'blue', linear, 0, 200, 1, blend));
+      expect(one(0)).toEqual([[0, '#e53935'], [0.6, '#e53935'], [0.6, 'blue'], [1, 'blue']]);
+      expect(one(50)).toEqual([[0, '#e53935'], [0.6, '#e53935'], [0.8, 'blue'], [1, 'blue']]);
+      expect(one(100)).toEqual([[0, '#e53935'], [0.6, '#e53935'], [1, 'blue'], [1, 'blue']]);
+    });
+
+    it('measures the fade in pixels on a log scale', () => {
+      const log = (value: number) => (value > 0 ? 200 - (Math.log10(value) / 3) * 200 : NaN);
+      // Red at 10 (pixel 133.3), green at 100 (pixel 66.7), plot bottom at 1.
+      const g = thresholdGradient([{ value: 10, color: 'red' }, { value: 100, color: 'green' }], 'blue', log, 0, 200, 1, 50)!;
+      const [a, b, c, d, e] = g.colorStops;
+      expect([a.color, a.offset, b.color, c.color, d.color, e.color]).toEqual(['green', 0, 'green', 'red', 'red', 'blue']);
+      expect(b.offset).toBeCloseTo(1 / 3, 6);
+      // Half of the 66.7 px between 100 and 10.
+      expect(c.offset).toBeCloseTo((200 / 3 + 100 / 3) / 200, 6);
+      expect(d.offset).toBeCloseTo(2 / 3, 6);
+      // Half of the 66.7 px between 10 and the bottom.
+      expect(e.offset).toBeCloseTo((400 / 3 + 100 / 3) / 200, 6);
+    });
+
+    it('keeps a threshold at or below zero on a log scale at the bottom, with nothing to fade', () => {
+      const log = (value: number) => (value > 0 ? 200 - (Math.log10(value) / 3) * 200 : NaN);
+      const g = thresholdGradient([{ value: 0, color: 'green' }], 'blue', log, 0, 200, 1, 100)!;
+      expect(stops(g)).toEqual([[0, 'green'], [1, 'green'], [1, 'blue'], [1, 'blue']]);
+    });
+
+    it('reaches past the plot for a threshold outside it, so the fade in view keeps its true colour', () => {
+      // Green at pixel 240 (below the plot), red at pixel -120 (above it): the fade from red to green spans 360 px.
+      const g = thresholdGradient([{ value: -10, color: 'green' }, { value: 80, color: 'red' }], 'blue', linear, 0, 200, 1, 50)!;
+      expect(g).toMatchObject({ y: -120, y2: 240 });
+      expect(stops(g)).toEqual([[0, 'red'], [0, 'red'], [0.5, 'green'], [1, 'green'], [1, 'blue'], [1, 'blue']]);
+      // The plot's top (pixel 0) sits a third of the way down the gradient, two thirds of the way through the fade.
+      expect((0 - g.y) / (g.y2 - g.y)).toBeCloseTo(1 / 3, 6);
+    });
+
+    it('keeps the plot as the range when every fade lies inside it', () => {
+      expect(two(50)).toMatchObject({ y: 0, y2: 200 });
+    });
+  });
+
   it('gives no gradient when the layout is not ready', () => {
     expect(thresholdGradient([red], 'blue', () => NaN, 0, 200)).toBeUndefined();
     expect(thresholdGradient([red], 'blue', linear, 100, 100)).toBeUndefined();
@@ -606,5 +690,11 @@ describe('colour thresholds', () => {
     expect(patch?.series.map((s) => s.id)).toEqual(['a', 'c']);
     expect((patch?.series[0].lineStyle as { color: { global: boolean } }).color.global).toBe(true);
     expect(thresholdPatch({ series: [line('b')] } as PlotInput, linear as never, 0, 200)).toBeUndefined();
+  });
+
+  it('passes the row blend on to the gradient', () => {
+    const input = { series: [{ key: 'a', axisIndex: 0, thresholds: { steps: [red], base: 'blue', factor: 1, blend: 100 } }] } as unknown as PlotInput;
+    const colour = (thresholdPatch(input, (_axis, value) => linear(value), 0, 200)?.series[0].lineStyle as { color: ReturnType<typeof thresholdGradient> }).color;
+    expect(stops(colour)).toEqual([[0, '#e53935'], [0.6, '#e53935'], [1, 'blue'], [1, 'blue']]);
   });
 });

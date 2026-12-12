@@ -37,7 +37,7 @@ A span starts at some time and runs for a length, so one window can hold the rec
 | `today+48h` | today and tomorrow, from midnight | Today for 2 days |
 | `today+72h` | today and the next two days | Today for 3 days |
 
-Spans work in `default_range`, `quick_ranges` and `presets`; in the editor, type one into the box under either list. A span that starts some time ago slides with the clock, and one that starts with `today` moves on at midnight. A span from midnight that lasts whole days ends at midnight, also across a clock change. History is drawn up to now, lists from attributes (forecasts) over the whole window, and the now line where it falls. The arrows step by the window's length; Now returns to the span.
+Spans work in `default_range`, `quick_ranges` and `presets`; in the editor, type one into the box under either list. A span that starts some time ago slides with the clock, and one that starts with `today` moves on at midnight. A span from midnight that lasts whole days ends at midnight, also across a clock change. History is drawn up to now, lists from attributes (forecasts) over the whole window, and the now line where it falls. The arrows step by the window's length; for a span from midnight that lasts whole days they step by calendar days, so each window still starts at midnight. Now returns to the span.
 
 ## Values above the chart
 
@@ -50,7 +50,7 @@ Each entity shows its value in its line's colour, made darker or lighter where t
 
   ![A dark card with three temperature lines, a box beside the cursor listing each value at that moment, and the current values under the chart](images/tooltip.png)
 
-- In a bar chart a meter shows the total of the bars on screen; while you hover, the bar under the cursor. In a pie, each value shows its share. Over a heatmap, the value is that of the hour under the cursor.
+- In a bar chart a meter shows the total of the bars on screen; while you hover, the bar under the cursor. In a pie, each value shows its share. Over a heatmap, the value is that of the hour under the cursor. On the day the clocks go back, the repeated hour is one cell coloured by the average of its two hours; for a meter the value gives the total of both hours and says "2 hours". On the day the clocks go forward, the skipped hour has no cell and no reading.
 - `show_names: false` (or `show_name: false` on one entity) shows the values without names; hovering a value then shows whose it is. Without its name, an entity cannot be faded by tapping.
 - `show_in_chart: false` keeps an entity in the values row only, with its current value, also while you hover: nothing is drawn or loaded for it, and its unit adds no scale. It suits totals in kWh beside power lines in kW.
 
@@ -74,6 +74,8 @@ The card follows the settings in your Home Assistant profile:
 
 Times are shown in the device's own time zone, so someone in New York sees New York times wherever Home Assistant runs. The card writes month names, so the profile's separate date format setting does not apply, and it does not use the profile's option to show the server's time zone.
 
+When Home Assistant runs in another time zone than the device, day and week bars are built in the card from hourly statistics, so each day starts at the device's midnight. Home Assistant's hourly statistics start on the hour in UTC, so in a zone whose offset from UTC is not a whole number of hours, such as India's, these day bars start up to half an hour before the device's midnight. Month, quarter and year bars still use Home Assistant's monthly statistics, which it builds in its own zone, so each month starts at midnight in Home Assistant's zone and holds the hours between those midnights.
+
 | Profile | Toolbar | Time axis | Numbers |
 |---|---|---|---|
 | English (US) | Tue, Oct 27 8:05 PM | Tue 27, 6:00 AM | 1,234.5 |
@@ -85,3 +87,19 @@ The CSV always writes times as `YYYY-MM-DD HH:mm:ss` on a 24-hour clock, so spre
 ## Loading
 
 A thin bar runs along the top of the chart while data loads, and the old lines stay visible but dimmed. After 3 seconds the chart also says "Loading…". If loading fails, a message with a Retry button appears.
+
+## Debug report
+
+When a chart loads the wrong data or none at all, a debug report shows what the card asked Home Assistant for and what came back. Open the card's editor, go to the Data tab and press **Copy debug report** beside the version line. The report appears in a text box first, so you can read it, then **Copy** puts it on the clipboard for a bug report.
+
+The report holds:
+
+- the card's version, the Home Assistant version, and the browser's name, major version and operating system family;
+- the device's time zone and Home Assistant's time zone;
+- the card configuration, with entity IDs, names, titles and other free text replaced; option values such as chart types, colours, time ranges and units stay as they are;
+- for each load since the page opened: the `data_source`, the resolution, the window's length in hours, how many requests went to Home Assistant and of which kind, the time taken, and for each entity the number of rows, its unit, device class and state class;
+- errors, with names and IDs replaced in the same way and every number shown as `#`, since a number in an error can be a reading or a network address.
+
+It leaves out the entities' readings, and every entity ID, name, title, attribute name and state name, any web address, the full browser identification string and the device model. Entity IDs become their domain and a number, such as `sensor.e1`, and the same entity keeps the same number throughout the report. Other text becomes `text1`, `text2` and so on.
+
+The card keeps the last 300 events in the browser's memory only. Nothing is sent anywhere, and reloading the page clears them.

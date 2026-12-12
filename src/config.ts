@@ -74,6 +74,8 @@ export interface EntityConfigInput {
   show_extrema?: boolean;
   /** The line at or above each value takes its colour, up to the next one: lines only. */
   color_thresholds?: ColorThresholdInput[];
+  /** 0 to 100: the share of the band below each threshold over which its colour fades into the colour below; 0 keeps hard edges. */
+  color_thresholds_blend?: number;
   /** A meter, or meters added together, whose rise divides this meter's rise: a ratio such as a heat pump's COP. */
   divide_by?: string | string[];
   /** Further meters whose rise is added to this one's before dividing. */
@@ -254,6 +256,8 @@ export interface EntityConfig {
   showExtrema: boolean;
   /** Sorted by value, in the row's own unit; undefined unless set. */
   colorThresholds?: { value: number; color: string }[];
+  /** Percent, 0 to 100; absent for 0 (hard edges). */
+  colorThresholdsBlend?: number;
   /** For a value from an attribute: the key whose value the fill reaches up to, a shaded range. */
   fillTo?: string;
   /** For the second and later values of one entity: how far their default colour moves towards grey. */
@@ -386,7 +390,7 @@ const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
   'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over', 'show_extrema',
-  'color_thresholds',
+  'color_thresholds', 'color_thresholds_blend',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
@@ -625,6 +629,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     averageOver: averageOver(e.average_over, where),
     showExtrema: bool(e.show_extrema, `${where} show_extrema`, false),
     colorThresholds: colorThresholds(e.color_thresholds, where),
+    colorThresholdsBlend: thresholdBlend(e.color_thresholds_blend, `${where} color_thresholds_blend`),
     name: e.name === undefined ? undefined : String(e.name),
     color: e.color === undefined ? undefined : String(e.color),
     unit: e.unit === undefined ? undefined : String(e.unit),
@@ -659,6 +664,13 @@ function colorThresholds(value: unknown, where: string): EntityConfig['colorThre
     return { value: amount, color };
   });
   return steps.length ? steps.sort((a, b) => a.value - b.value) : undefined;
+}
+
+function thresholdBlend(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 100) throw new Error(`${name} must be a number from 0 to 100, such as 50.`);
+  return amount === 0 ? undefined : amount;
 }
 
 const SHIFT_UNITS: Record<string, number> = { min: 60_000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };

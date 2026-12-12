@@ -293,6 +293,7 @@ const ENTITY_KEYS = [
   'show_range',
   'show_extrema',
   'color_thresholds',
+  'color_thresholds_blend',
   'show_in_chart',
   'divide_by',
   'add',
@@ -360,6 +361,8 @@ export function resetEntity(item: EntityItem, names: string[]): EntityItem {
       delete e[name];
       // add and min_divisor apply only to a ratio.
       if (name === 'divide_by') for (const key of ['add', 'min_divisor']) delete e[key];
+      // The blend applies only with thresholds.
+      if (name === 'color_thresholds') delete e.color_thresholds_blend;
     } else if (typeof e.attribute === 'object') {
       const source: Record<string, unknown> = { ...(e.attribute as AttributeSourceInput) };
       for (const key of inside) delete source[key];
@@ -443,6 +446,9 @@ export function entityFromForm(form: FormData, original: EntityItem, defaultColo
   if (form.show_extrema === true) out.show_extrema = true;
   const steps = tidyThresholds(form.color_thresholds);
   if (steps.length) out.color_thresholds = steps;
+  if (steps.length && typeof form.color_thresholds_blend === 'number' && form.color_thresholds_blend > 0) {
+    out.color_thresholds_blend = Math.min(100, form.color_thresholds_blend);
+  }
   if (form.fill === true && typeof form.fill_opacity === 'number' && Number.isFinite(form.fill_opacity)) {
     out.fill_opacity = Math.min(100, Math.max(0, form.fill_opacity)) / 100;
   }
@@ -551,6 +557,7 @@ export const LABELS: Record<string, string> = {
   time_shift: 'Shift in time',
   average_over: 'Average over',
   color_thresholds: 'Colour thresholds',
+  color_thresholds_blend: 'Blend between colours',
   threshold_value: 'At or above',
   threshold_color: 'Colour',
   show_range: 'Shade the range behind the line',
@@ -878,6 +885,18 @@ export function setThresholds(item: EntityItem, steps: ColorThresholdInput[]): E
   return { ...(typeof item === 'string' ? { entity: item } : item), color_thresholds: steps };
 }
 
+/** The blend slider's field, shown under the threshold list. */
+export const thresholdBlendSchema = (): unknown[] => [{ name: 'color_thresholds_blend', selector: number(0, 100, 5, '%', 'slider') }];
+
+/** The entity with its blend set; 0 removes the key. */
+export function setThresholdBlend(item: EntityItem, blend: number): EntityItem {
+  if (typeof item === 'string') return item;
+  const e: Record<string, unknown> = { ...item };
+  if (blend > 0) e.color_thresholds_blend = Math.min(100, blend);
+  else delete e.color_thresholds_blend;
+  return e as unknown as EntityConfigInput;
+}
+
 /** One colour threshold's fields. */
 export const thresholdSchema = (): unknown[] => [
   grid({ name: 'value', selector: { number: { mode: 'box', step: 'any' } } }, { name: 'color', selector: { color_rgb: {} } }),
@@ -991,6 +1010,8 @@ export const ENTITY_HELPERS: Record<string, string> = {
   average_over: 'A length such as 30min, 1h or 1d. Each point of the line becomes the average of that length before it, so noisy readings look smooth. Leave empty to draw the values as recorded.',
   color_thresholds:
     "Colours the part of the line at or above each value, up to the next one; the part below the lowest value keeps the entity's colour. Values are in the entity's own unit.",
+  color_thresholds_blend:
+    "How much of the band below each value fades into the colour below it. 0 keeps hard edges; 100 fades continuously from each value to the next lower one. The colour is full at the value itself. The fade below the lowest value runs down to the bottom of the chart area.",
   show_range: 'Shades the span from the lowest to the highest value of each period behind the line. It shows on windows drawn from statistics, not on raw history.',
   show_extrema: 'Marks the lowest and the highest point of the line in view with a dot, the value and the time.',
   width: "Starts at the card's line width (Style tab, Lines and tooltip). A different width here applies to this entity only.",
@@ -1628,6 +1649,10 @@ export function findSettings(query: string, form: FormData, narrow: boolean, bar
   for (const section of ENTITY_PARTS.sections) {
     for (const field of fieldsOf(section.schema)) if (onEntity(field)) hits.push({ field, entity: { section } });
   }
+  // The blend slider is drawn by the thresholds part, not listed in a section.
+  const blend = fieldsOf(thresholdBlendSchema())[0];
+  const thresholds = ENTITY_PARTS.sections.find((section) => fieldsOf(section.schema).some((field) => field.name === 'color_thresholds'));
+  if (thresholds && onEntity(blend)) hits.push({ field: blend, entity: { section: thresholds } });
   return hits.slice(0, 12);
 }
 

@@ -316,6 +316,40 @@ describe('editor colour thresholds', () => {
     expect(entityFromForm({ ...form, color_thresholds: [] }, item, blue)).toBe('sensor.demo_temperature');
   });
 
+  it('keeps the blend through a form round trip, and drops it without thresholds', () => {
+    const blended = { ...item, color_thresholds_blend: 40 };
+    const form = entityToForm(blended, blue);
+    expect(form.color_thresholds_blend).toBe(40);
+    expect(entityFromForm(form, blended, blue)).toEqual(blended);
+    expect(entityFromForm({ ...form, color_thresholds_blend: 0 }, blended, blue)).toEqual(item);
+    expect(entityFromForm({ ...form, color_thresholds_blend: 150 }, blended, blue)).toEqual({ ...item, color_thresholds_blend: 100 });
+    expect(entityFromForm({ ...form, color_thresholds: [] }, blended, blue)).toBe('sensor.demo_temperature');
+    expect(entityFromForm(entityToForm(item, blue), item, blue)).toEqual(item);
+  });
+
+  it('sets, clears and resets the blend', () => {
+    expect(schemas.setThresholdBlend(item, 60)).toEqual({ ...item, color_thresholds_blend: 60 });
+    expect(schemas.setThresholdBlend(item, 150)).toEqual({ ...item, color_thresholds_blend: 100 });
+    expect(schemas.setThresholdBlend({ ...item, color_thresholds_blend: 60 }, 0)).toEqual(item);
+    expect(schemas.setThresholdBlend('sensor.demo_temperature', 60)).toBe('sensor.demo_temperature');
+    const blended = { ...item, color_thresholds_blend: 60 };
+    expect(schemas.entitySets(blended, 'color_thresholds_blend')).toBe(true);
+    expect(schemas.entitySets(item, 'color_thresholds_blend')).toBe(false);
+    expect(schemas.resetEntity(blended, ['color_thresholds_blend'])).toEqual(item);
+    // Removing the thresholds removes the blend with them.
+    expect(schemas.resetEntity(blended, ['color_thresholds'])).toBe('sensor.demo_temperature');
+    expect(schemas.setThresholds(blended, [])).toBe('sensor.demo_temperature');
+    expect(schemas.setThresholds(blended, [{ value: 1, color: 'red' }])).toEqual({ entity: 'sensor.demo_temperature', color_thresholds: [{ value: 1, color: 'red' }], color_thresholds_blend: 60 });
+  });
+
+  it('has a slider from 0 to 100 with a label and a helper', () => {
+    const field = schemas.thresholdBlendSchema()[0] as { name: string; selector: { number: Record<string, unknown> } };
+    expect(field.name).toBe('color_thresholds_blend');
+    expect(field.selector.number).toMatchObject({ min: 0, max: 100, mode: 'slider' });
+    expect(schemas.LABELS.color_thresholds_blend).toBeTruthy();
+    expect(schemas.ENTITY_HELPERS.color_thresholds_blend).toBeTruthy();
+  });
+
   it('shows a colour in the picker and writes back the written colour until another is picked', () => {
     expect(schemas.thresholdToForm({ value: 20, color: '#e53935' })).toEqual({ value: 20, color: [229, 57, 53] });
     const shown = schemas.thresholdToForm({ value: 20, color: 'orange' });
@@ -351,6 +385,8 @@ describe('editor colour thresholds', () => {
     expect(schemas.ENTITY_HELPERS.color_thresholds).toBeTruthy();
     const hits = schemas.findSettings(schemas.LABELS.color_thresholds, schemas.BASE_FORM, false);
     expect(hits.some((hit) => hit.field.name === 'color_thresholds' && hit.entity?.section?.id === 'e-line')).toBe(true);
+    const blendHits = schemas.findSettings('blend', schemas.BASE_FORM, false);
+    expect(blendHits.some((hit) => hit.field.name === 'color_thresholds_blend' && hit.entity?.section?.id === 'e-line')).toBe(true);
     const section = schemas.entityParts('line').sections.find((s) => s.id === 'e-line')!;
     expect(schemas.sectionSummary(section, entityToForm(item, blue))).toContain('2 colour thresholds');
   });

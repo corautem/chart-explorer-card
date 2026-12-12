@@ -43,6 +43,8 @@ export interface HomeAssistant {
   states: Record<string, HassEntity | undefined>;
   entities?: Record<string, { display_precision?: number } | undefined>;
   locale: FrontendLocale;
+  /** Home Assistant's own settings; `time_zone` is the zone it builds day, week and month statistics in. */
+  config?: { version?: string; time_zone?: string };
   language?: string;
   themes?: { darkMode?: boolean };
   /** False while the websocket is down; Home Assistant sets it back to true after reconnecting. */

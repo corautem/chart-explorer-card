@@ -89,13 +89,18 @@ function addExtremes(acc: Accumulator, low: number, high: number): void {
   if (Number.isFinite(high) && !(acc.max >= high)) acc.max = high;
 }
 
-/** Adds one statistics row to the period its start falls in; `until` caps the time it stands for. */
+/**
+ * Adds one statistics row to the period that holds its middle: a month row
+ * Home Assistant built in another zone starts hours before or after the
+ * device's month does. `until` caps the time the row stands for.
+ */
 export function addRow(accs: Accumulator[], edges: number[], row: StatisticsRow, length: number, until = Infinity): void {
   const start = rowTime(row.start);
-  const i = periodIndex(edges, start);
+  const rowEnd = Number.isFinite(rowTime(row.end)) ? rowTime(row.end) : start + length;
+  const i = periodIndex(edges, (start + rowEnd) / 2);
   if (i < 0) return;
   const acc = accs[i];
-  const end = Math.min(Number.isFinite(rowTime(row.end)) ? rowTime(row.end) : start + length, until);
+  const end = Math.min(rowEnd, until);
   const mean = num(row.mean);
   if (Number.isFinite(mean) && end > start) {
     acc.weighted += mean * (end - start);
@@ -191,6 +196,8 @@ const TAIL = 3 * HOUR;
  * statistics use them; Home Assistant compiles them once an hour, so the hour
  * in progress comes from raw history. Entities without statistics use raw
  * history throughout. Periods follow the device's time zone and week start.
+ * Home Assistant builds day rows in its own zone, so with `hourlyDays` (the
+ * zones differ) day and week periods are added up from hourly rows instead.
  */
 export async function loadBuckets(
   hass: HomeAssistant,
@@ -200,6 +207,7 @@ export async function loadBuckets(
   period: BucketPeriod,
   meta: MetaCache,
   weekStart = 1,
+  hourlyDays = false,
 ): Promise<BucketData> {
   const ids = [...new Set(entityIds)];
   const until = Math.min(window.end, now);
@@ -214,7 +222,9 @@ export async function loadBuckets(
   const rawIds = ids.filter((id) => !meta.get(id));
   // Within the last few hours some data has not been compiled into statistics yet.
   const live = until > now - 2 * HOUR;
-  const fetchPeriod = FETCH_PERIOD[period];
+  const byHour = hourlyDays && (period === 'day' || period === 'week');
+  const fetchPeriod = byHour ? 'hour' : FETCH_PERIOD[period];
+  const fetchLength = byHour ? HOUR : FETCH_LENGTH[period];
   // Hourly and 5-minute rows show where compiled statistics end themselves; longer rows need an hourly probe.
   const direct = fetchPeriod === 'hour' || fetchPeriod === '5minute';
   const [stats, probe, tail, raw] = await Promise.all([
@@ -232,9 +242,9 @@ export async function loadBuckets(
     const rows = stats[id] ?? [];
     // Where compiled statistics end: the end of the newest hourly (or 5-minute) row.
     const recent = direct ? rows : (probe?.[id] ?? []);
-    const newest = recent.length ? rowTime(recent[recent.length - 1].start) + (direct ? FETCH_LENGTH[period] : HOUR) : until - TAIL;
+    const newest = recent.length ? rowTime(recent[recent.length - 1].start) + (direct ? fetchLength : HOUR) : until - TAIL;
     const covered = live ? Math.min(until, newest) : until;
-    for (const row of rows) addRow(accs, edges, row, FETCH_LENGTH[period], covered);
+    for (const row of rows) addRow(accs, edges, row, fetchLength, covered);
     const latest = tail.get(id);
     if (live && latest && covered < until) addRaw(accs, edges, latest, covered, until, increasing(id));
     const info = meta.get(id);

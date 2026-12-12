@@ -500,7 +500,7 @@ describe('time shift of daily bars across a clock change', () => {
     expect(merged(-48 * 3_600_000).t).toEqual(days.map((t) => t + 2 * DAY));
   });
 
-  it('moves 15-minute buckets by fixed time, like hourly ones', () => {
+  it('moves 15-minute buckets by calendar days too, keeping their clock time', () => {
     // Noon a week before the spring change in New York, Berlin and the autumn change in Sydney.
     const noons = [new Date(2026, 2, 1, 12), new Date(2026, 2, 22, 12), new Date(2026, 2, 29, 12)].map((d) => d.getTime());
     const t = noons.flatMap((noon) => [0, 1, 2, 3].map((k) => noon + k * 15 * 60_000));
@@ -509,8 +509,9 @@ describe('time shift of daily bars across a clock change', () => {
     const main: LoadedData = { ...loaded(), buckets: undefined };
     mergeShifted(main, quarterHours, -7 * DAY, true);
     const moved = main.buckets?.entities.get('sensor.demo_power@-604800000')?.buckets as { t: number[]; end: number[] };
-    expect(moved.t).toEqual(t.map((time) => time + 7 * DAY));
-    expect(moved.end).toEqual(t.map((time) => time + 7 * DAY + 15 * 60_000));
+    const week = (time: number) => new Date(time).setDate(new Date(time).getDate() + 7);
+    expect(moved.t).toEqual(t.map(week));
+    expect(moved.end).toEqual(t.map((time) => week(time + 15 * 60_000)));
   });
 });
 

@@ -1,7 +1,7 @@
 import '../src/chart-explorer-card';
 import type { CardConfigInput } from '../src/config';
 import type { HomeAssistant } from '../src/ha-types';
-import { addLoadEntities, createHass, tickHass } from './fake-hass';
+import { addLoadEntities, addLoadListEntity, addLoadStateEntities, createHass, tickHass } from './fake-hass';
 
 // Query parameters: theme=dark, width=390, delay=ms, fail=1, only=N, live=seconds, lang=en-US
 const params = new URLSearchParams(location.search);
@@ -211,16 +211,41 @@ CONFIGS.push(
   },
 );
 
-if (params.get('perf')) {
-  // Load check: eight sensors, a week of raw history (161,280 points).
+const perf = params.get('perf');
+if (perf) {
+  // Load check, one configuration for each perf=<name>. The first, perf=1, is eight sensors and a week of raw history (161,280 points).
+  const sensors = (count: number, row: (n: number) => Record<string, unknown> = () => ({})) =>
+    addLoadEntities(count).map((entity, i) => ({ entity, ...row(i + 1) }));
+  const base = (n: number) => (n <= 4 ? 20 + n : 500 * n);
+  const cases: Record<string, Partial<CardConfigInput>> = {
+    '1': { default_range: '7d', data_source: 'history', entities: sensors(8) },
+    average: { default_range: '7d', data_source: 'history', entities: sensors(8, () => ({ average_over: '1h' })) },
+    range: { default_range: '30d', data_source: 'statistics', entities: sensors(8, () => ({ show_range: true })) },
+    thresholds: {
+      default_range: '7d',
+      data_source: 'history',
+      entities: sensors(8, (n) => ({
+        color_thresholds: [
+          { value: base(n) + 3, color: '#fb8c00' },
+          { value: base(n) + 6, color: '#e53935' },
+        ],
+      })),
+    },
+    heatmap: { default_range: '30d', chart_type: 'heatmap', entities: sensors(1) },
+    statistics: { default_range: '30d', data_source: 'statistics', entities: sensors(8) },
+    timeline: { default_range: '7d', data_source: 'history', entities: addLoadStateEntities(3) },
+    entities20: { default_range: '7d', data_source: 'history', entities: sensors(20) },
+    attributes: {
+      default_range: '7d',
+      entities: [{ entity: addLoadListEntity(), attribute: { name: 'slots', values: [{ key: 'a' }, { key: 'b' }, { key: 'c' }] } }],
+    },
+  };
   CONFIGS.splice(0, CONFIGS.length, {
     type: 'custom:chart-explorer-card',
     title: 'Load check',
-    default_range: '7d',
-    data_source: 'history',
     lightweight: params.get('lightweight') !== '0',
-    entities: addLoadEntities(),
-  });
+    ...(cases[perf] ?? cases['1']),
+  } as CardConfigInput);
 }
 
 const hassOptions = {

@@ -18,7 +18,7 @@ When statistics are drawn up to the present, the time after the newest bucket co
 
 New states arrive through the connection the dashboard already has; the card does not poll. Windows that include the present update as states change, at most every 10 seconds in lightweight mode.
 
-**Bars, pies and heatmaps** use one value per period from the long-term statistics: how much a meter rose (Home Assistant's `change`), or the average. Hours, days, weeks and months follow your device's time zone and week start. Home Assistant compiles statistics once an hour, so the hour in progress comes from raw history, and the current bar keeps growing; the card reloads it every 5 minutes in lightweight mode, every minute otherwise, and waits while it is scrolled out of view or in a background tab. Entities without statistics are averaged from raw history.
+**Bars, pies and heatmaps** use one value per period from the long-term statistics: how much a meter rose (Home Assistant's `change`), or the average. Hours, days, weeks and months follow your device's time zone and week start; month, quarter and year bars follow Home Assistant's zone when it differs from the device's (see [Dates, times and numbers](usage.md#dates-times-and-numbers)). Home Assistant compiles statistics once an hour, so the hour in progress comes from raw history, and the current bar keeps growing; the card reloads it every 5 minutes in lightweight mode, every minute otherwise, and waits while it is scrolled out of view or in a background tab. Entities without statistics are averaged from raw history.
 
 **States** come from raw history only, so timelines and heatmaps of states reach back as far as the recorder keeps it.
 
@@ -27,11 +27,12 @@ New states arrive through the connection the dashboard already has; the card doe
 **CSV** holds the current window (zoomed if you zoomed), the entities that are not faded, and every loaded point in the window, before any thinning for drawing.
 
 - The first column is `time` in your device's local time, as `YYYY-MM-DD HH:mm:ss`; then one column per entity headed `Name (unit)`.
+- The last column is `time_utc`, the same moment in UTC as ISO 8601, such as `2026-10-25T00:30:00Z`. It tells apart the two rows of the hour that repeats when the clocks go back, where `time` shows the same local time twice.
 - The first row is at the window start and holds the values the lines enter the window with.
 - After that, each row is a moment when at least one entity changed. Other cells in the row stay blank (`csv_fill: previous` repeats the last value instead).
 - Entities with states get their state as text, such as `standby`.
-- Bars and heatmaps give one row per period (15 minutes, hour, day, week, month, quarter or year), with the time the period starts: a quarter that begins on 1 April is `2026-04-01 00:00:00`, a year `2026-01-01 00:00:00`. The tooltip shows the time under the cursor, as for every bar. A heatmap of states gives the state that held longest in each hour, then one column per state with its minutes in that hour.
-- A pie gives one row per slice with `name`, `value`, `unit` and `percent`; for an entity with states, the hours spent in each state.
+- Bars and heatmaps give one row per period (15 minutes, hour, day, week, month, quarter or year), with the time the period starts: a quarter that begins on 1 April is `2026-04-01 00:00:00`, a year `2026-01-01 00:00:00`. The tooltip shows the time under the cursor, as for every bar. A heatmap of states gives the state that held longest in each hour, then one column per state with its minutes in that hour. The hour repeated when the clocks go back is one row with up to 120 minutes.
+- A pie gives one row per slice with `name`, `value`, `unit` and `percent`, and no time columns; for an entity with states, the hours spent in each state.
 - The file is UTF-8 with a byte order mark, so Excel reads `°C` correctly. For European Excel, use `csv_separator: ";"` and `csv_decimal: ","`.
 
 **PNG** is the chart at double resolution with the title, the range and the coloured entity names above it, and the colour key or the list of states for a heatmap.

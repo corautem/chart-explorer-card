@@ -42,6 +42,61 @@ export function zoomWindow(window: TimeWindow, factor: number, anchor: number): 
   return { start: Math.round(start), end: Math.round(start + next) };
 }
 
+/** Left and right edge of the plot in pixels, and the axis they stand for. */
+export interface Plot {
+  left: number;
+  right: number;
+  axis: TimeWindow;
+}
+
+/** The time under pixel `x`. */
+export function timeAt(plot: Plot, x: number): number {
+  const ratio = (x - plot.left) / (plot.right - plot.left);
+  return plot.axis.start + ratio * (plot.axis.end - plot.axis.start);
+}
+
+/** The distance between two pointers, at least 1 px so a pinch never divides by zero. */
+export function pinchDistance(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+}
+
+/** The zoom factor of a pinch: below 1 when the fingers move apart. */
+export function pinchFactor(startDistance: number, distance: number): number {
+  return startDistance / distance;
+}
+
+/** Milliseconds one pixel of the plot stands for. */
+export function msPerPixel(plot: Plot): number {
+  return (plot.axis.end - plot.axis.start) / (plot.right - plot.left);
+}
+
+/** The window picked by a drag between two times, or nothing when it is under one minute. */
+export function selectionWindow(a: number | undefined, b: number | undefined): TimeWindow | undefined {
+  if (a === undefined || b === undefined || !(b - a >= MIN_LENGTH)) return undefined;
+  return { start: Math.round(a), end: Math.round(b) };
+}
+
+/** The zoom factor of a Ctrl + wheel event (positive `deltaY` zooms out). */
+export function wheelFactor(deltaY: number): number {
+  return Math.exp(deltaY * 0.0025);
+}
+
+/**
+ * What a pointer move means before the drag has started: still a tap (under
+ * MIN_DRAG_PX sideways), a touch swipe that is mostly vertical and scrolls the
+ * page, or a drag.
+ */
+export function classifyMove(dx: number, dy: number, touch: boolean): 'tap' | 'swipe' | 'drag' {
+  if (Math.abs(dx) < MIN_DRAG_PX) return 'tap';
+  if (touch && Math.abs(dy) > Math.abs(dx)) return 'swipe';
+  return 'drag';
+}
+
+/** Whether a tap follows `last` closely enough in time and place to be a double tap. */
+export function isDoubleTap(last: { time: number; x: number; y: number } | undefined, time: number, x: number, y: number): boolean {
+  return !!last && time - last.time < DOUBLE_TAP_MS && Math.hypot(x - last.x, y - last.y) < DOUBLE_TAP_PX;
+}
+
 type Gesture =
   | { kind: 'pan' | 'select'; pointerId: number; startX: number; startY: number; start: TimeWindow; moved: boolean; current?: TimeWindow }
   | { kind: 'pinch'; distance: number; anchor: number; start: TimeWindow; current?: TimeWindow }
@@ -89,8 +144,7 @@ export class InteractionController {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
-  /** Left and right edge of the plot in pixels, and the axis they stand for. */
-  private plot(): { left: number; right: number; axis: TimeWindow } | undefined {
+  private plot(): Plot | undefined {
     const chart = this.host.chart();
     const axis = this.host.axis();
     if (!chart || !axis) return undefined;
@@ -102,8 +156,7 @@ export class InteractionController {
   private timeAt(x: number): number | undefined {
     const plot = this.plot();
     if (!plot) return undefined;
-    const ratio = (x - plot.left) / (plot.right - plot.left);
-    return plot.axis.start + ratio * (plot.axis.end - plot.axis.start);
+    return timeAt(plot, x);
   }
 
   private onDown = (event: PointerEvent): void => {
@@ -122,7 +175,7 @@ export class InteractionController {
       if (anchor === undefined) return;
       this.hideSelection();
       const start = this.gesture && 'current' in this.gesture && this.gesture.current ? this.gesture.current : window;
-      this.gesture = { kind: 'pinch', distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), anchor, start };
+      this.gesture = { kind: 'pinch', distance: pinchDistance(a, b), anchor, start };
       for (const id of this.pointers.keys()) this.capture(id);
       return;
     }
@@ -144,8 +197,8 @@ export class InteractionController {
     if (gesture.kind === 'pinch') {
       if (this.pointers.size < 2) return;
       const [a, b] = [...this.pointers.values()];
-      const distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-      gesture.current = zoomWindow(gesture.start, gesture.distance / distance, gesture.anchor);
+      const distance = pinchDistance(a, b);
+      gesture.current = zoomWindow(gesture.start, pinchFactor(gesture.distance, distance), gesture.anchor);
       this.host.preview(gesture.current);
       event.preventDefault();
       return;
@@ -154,8 +207,9 @@ export class InteractionController {
     if (event.pointerId !== gesture.pointerId) return;
     const dx = x - gesture.startX;
     if (!gesture.moved) {
-      if (Math.abs(dx) < MIN_DRAG_PX) return;
-      if (event.pointerType === 'touch' && Math.abs(y - gesture.startY) > Math.abs(dx)) {
+      const move = classifyMove(dx, y - gesture.startY, event.pointerType === 'touch');
+      if (move === 'tap') return;
+      if (move === 'swipe') {
         // A vertical swipe scrolls the page.
         this.pointers.delete(event.pointerId);
         this.gesture = undefined;
@@ -168,8 +222,7 @@ export class InteractionController {
     const plot = this.plot();
     if (!plot) return;
     if (gesture.kind === 'pan') {
-      const msPerPx = (plot.axis.end - plot.axis.start) / (plot.right - plot.left);
-      gesture.current = shiftWindow(gesture.start, -dx * msPerPx);
+      gesture.current = shiftWindow(gesture.start, -dx * msPerPixel(plot));
       this.host.preview(gesture.current);
     } else {
       const clamped = Math.min(plot.right, Math.max(plot.left, x));
@@ -206,12 +259,11 @@ export class InteractionController {
       this.hideSelection();
       const a = this.timeAt(Math.min(gesture.startX, x));
       const b = this.timeAt(Math.max(gesture.startX, x));
-      if (a !== undefined && b !== undefined && b - a >= MIN_LENGTH) {
-        this.host.commit({ start: Math.round(a), end: Math.round(b) });
-      }
+      const picked = selectionWindow(a, b);
+      if (picked) this.host.commit(picked);
     } else if (!gesture.moved && event.pointerType === 'touch') {
       const last = this.lastTap;
-      if (last && event.timeStamp - last.time < DOUBLE_TAP_MS && Math.hypot(x - last.x, y - last.y) < DOUBLE_TAP_PX) {
+      if (isDoubleTap(last, event.timeStamp, x, y)) {
         this.lastTap = undefined;
         this.lastTouchBack = event.timeStamp;
         this.host.back();
@@ -243,7 +295,7 @@ export class InteractionController {
     const base = this.wheelWindow ?? this.host.window();
     if (anchor === undefined || !base) return;
     event.preventDefault();
-    const window = zoomWindow(base, Math.exp(event.deltaY * 0.0025), anchor);
+    const window = zoomWindow(base, wheelFactor(event.deltaY), anchor);
     this.wheelWindow = window;
     this.host.preview(window);
     clearTimeout(this.wheelTimer);

@@ -10,6 +10,7 @@ import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
 import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
 import { version } from '../../package.json';
+import { buildDebugReport } from '../debug';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
@@ -26,8 +27,10 @@ import {
   referenceFromForm,
   referenceSchema,
   referenceToForm,
+  setThresholdBlend,
   setThresholds,
   thresholdFromForm,
+  thresholdBlendSchema,
   thresholdSchema,
   thresholdToForm,
   logScaleAllowed,
@@ -225,6 +228,9 @@ class ChartExplorerCardEditor extends LitElement {
   private readonly _seenStates = new Map<string, string[]>();
   private readonly _addedStates = new Map<string, string[]>();
   private readonly _fetching = new Set<string>();
+  /** The debug report as shown, built once on the first press so the copy matches what was read. */
+  private _debugReport?: string;
+  private _debugStatus = '';
 
   public setConfig(config: CardConfigInput): void {
     // A config from outside (the YAML editor) ends Undo; the echo of our own save compares equal.
@@ -509,7 +515,7 @@ class ChartExplorerCardEditor extends LitElement {
         })}
       </div>
       <div class="live" role="status">${searching ? this._foundText() : this._undo ? t('reset_all_done') : ''}</div>
-      <div class="panel" id="panel" role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
+      <div class="panel" id="panel" @focusin=${this._onFocusIn} role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
         ${searching ? this._renderSearch() : this._renderTab()}
       </div>
       ${this._renderResetAll(resettable && this._tab === 'data' && !searching)}
@@ -548,7 +554,88 @@ class ChartExplorerCardEditor extends LitElement {
       (group) => html`${group.id === 'title' ? this._renderEntityList() : nothing}${this._renderGroup(group)}`,
     );
     // After an update the browser can keep running the old file until it reloads; this says which one it runs.
-    return this._tab === 'data' ? html`${groups}<p class="version">Chart Explorer Card ${version}</p>` : groups;
+    return this._tab === 'data' ? html`${groups}${this._renderDebug()}` : groups;
+  }
+
+  /** The version line, and the debug report: the first press shows it, Copy then copies exactly the text shown. */
+  private _renderDebug() {
+    const report = this._debugReport;
+    return html`<div class="version-row">
+        <p class="version">Chart Explorer Card ${version}</p>
+        ${report === undefined ? html`<button class="debug-report" @click=${() => this._showDebug()}>Copy debug report</button>` : nothing}
+      </div>
+      ${report === undefined
+        ? nothing
+        : html`<div class="debug">
+            <textarea class="debug-text" readonly rows="12" spellcheck="false" aria-label="Debug report" .value=${report}></textarea>
+            <p class="note">Entity IDs, names, titles and other free text are replaced; option values such as colours, ranges and units stay. Read the report before you share it.</p>
+            <div class="debug-actions">
+              <button class="debug-copy" @click=${() => void this._copyDebug()}>Copy</button>
+              <button class="debug-close" @click=${() => this._closeDebug()}>Close</button>
+            </div>
+            <p class="note debug-status" role="status">${this._debugStatus}</p>
+          </div>`}`;
+  }
+
+  private _showDebug(): void {
+    this._debugReport = buildDebugReport({
+      version,
+      hass: this.hass,
+      config: this._config,
+      userAgent: navigator.userAgent,
+      deviceZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    this._debugStatus = '';
+    this._focusAfter = '.debug-copy';
+    this.requestUpdate();
+  }
+
+  /** The clipboard first; where the browser blocks it (Home Assistant over plain http), the selected text and the copy command. */
+  private async _copyDebug(): Promise<void> {
+    const text = this._debugReport ?? '';
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      const area = this.renderRoot.querySelector<HTMLTextAreaElement>('.debug-text');
+      area?.focus();
+      area?.select();
+      try {
+        copied = Boolean(area) && document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+    }
+    this._debugStatus = copied ? 'Debug report copied.' : 'This browser blocks copying here. The text is selected: press Ctrl+C, or Cmd+C on a Mac.';
+    this.requestUpdate();
+  }
+
+  private _closeDebug(): void {
+    this._debugReport = undefined;
+    this._debugStatus = '';
+    this._focusAfter = '.debug-report';
+    this.requestUpdate();
+  }
+
+  /**
+   * A field that gains focus under a stuck group heading is scrolled into view.
+   * The inputs sit in ha-form's shadow roots, out of reach of CSS scroll-margin;
+   * the check waits a frame, as the browser scrolls to the focused input after this event.
+   */
+  private readonly _onFocusIn = (event: FocusEvent) => {
+    const target = event.target as HTMLElement;
+    const top = target.closest('.group')?.querySelector('.group-top');
+    if (!top || top.contains(target)) return;
+    requestAnimationFrame(() => {
+      if (target.getBoundingClientRect().top < top.getBoundingClientRect().bottom) target.scrollIntoView({ block: 'center' });
+    });
+  };
+
+  /** A heading is stuck when its group's top has scrolled above it, past the top of the scrolling area. */
+  private _stuck(group: Element | null): boolean {
+    const top = group?.querySelector('.group-top');
+    return Boolean(group && top && group.getBoundingClientRect().top < top.getBoundingClientRect().top - 2);
   }
 
   private _renderGroup(group: Group) {
@@ -688,7 +775,7 @@ class ChartExplorerCardEditor extends LitElement {
         const reset = () => (key === 'unit' ? this._setSide(side, byDefault) : holder && this._setScale(holder, key === 'type' ? 'scale' : key, undefined));
         return this._gutter(form, resetName(`${title} ${this._label(field)}`, t('reset_automatic')), reset);
       };
-      const note = side === noteSide ? html`<p class="note">${t('log_hidden_note')}</p>` : nothing;
+      const note = side === noteSide ? html`<p class="note field-note">${t('log_hidden_note')}</p>` : nothing;
       return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined, logScaleAllowed(this._form)), cell)}${note}`;
     });
   }
@@ -737,7 +824,10 @@ class ChartExplorerCardEditor extends LitElement {
           id="head-${id}"
           aria-expanded=${open ? 'true' : 'false'}
           aria-controls="body-${id}"
-          @click=${() => {
+          @click=${(event: Event) => {
+            // While stuck, a click brings back the start of the group and leaves it open.
+            const group = (event.currentTarget as HTMLElement).closest('.group');
+            if (open && this._stuck(group)) return group?.scrollIntoView({ block: 'start' });
             if (open) this._open.delete(id);
             else this._open.add(id);
             this.requestUpdate();
@@ -1329,8 +1419,30 @@ class ChartExplorerCardEditor extends LitElement {
       <div class="add-state">
         <button class="add-threshold" @click=${() => set([...steps, { value: 0, color: '#e53935' }])}>Add a colour threshold</button>
       </div>`;
-    if (!entitySets(item, 'color_thresholds')) return this._gutter(rows);
-    return this._gutter(rows, resetName(LABELS.color_thresholds, t('reset_none')), () => this._resetEntity(index, ['color_thresholds'], '.add-threshold'));
+    const list = entitySets(item, 'color_thresholds')
+      ? this._gutter(rows, resetName(LABELS.color_thresholds, t('reset_none')), () => this._resetEntity(index, ['color_thresholds'], '.add-threshold'))
+      : this._gutter(rows);
+    if (!steps.length) return list;
+    // The blend means something only with thresholds; it sits under the list with its own reset.
+    const blend = html`<ha-form
+      data-key="color_thresholds_blend"
+      .hass=${this.hass}
+      .data=${{ color_thresholds_blend: typeof item === 'string' ? 0 : (item.color_thresholds_blend ?? 0) }}
+      .schema=${thresholdBlendSchema()}
+      .computeLabel=${(field: { name: string }) => LABELS[field.name] ?? field.name}
+      .computeHelper=${(field: { name: string }) => (this._help ? ENTITY_HELPERS[field.name] : undefined)}
+      @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
+        event.stopPropagation();
+        const value = Number(event.detail.value.color_thresholds_blend);
+        const entities = [...this._entities];
+        entities[index] = setThresholdBlend(item, Number.isFinite(value) ? value : 0);
+        this._commit(entities);
+      }}
+    ></ha-form>`;
+    const reset = entitySets(item, 'color_thresholds_blend')
+      ? this._gutter(blend, resetName(LABELS.color_thresholds_blend, '0 %'), () => this._resetEntity(index, ['color_thresholds_blend'], formAt('color_thresholds_blend')))
+      : this._gutter(blend);
+    return html`${list}${reset}`;
   }
 
   /** Puts an entity's fields back to their defaults and focuses what `focus` selects. */
@@ -1650,6 +1762,7 @@ class ChartExplorerCardEditor extends LitElement {
     button:focus-visible,
     .handle:focus-visible,
     select:focus-visible,
+    textarea:focus-visible,
     input:focus-visible {
       outline: 2px solid var(--primary-text-color);
       outline-offset: 2px;
@@ -1675,6 +1788,8 @@ class ChartExplorerCardEditor extends LitElement {
     .help-toggle,
     .reset-all,
     .reset-confirm button,
+    .debug button,
+    .debug-report,
     .order-toggle {
       flex: none;
       height: 40px;
@@ -1708,6 +1823,33 @@ class ChartExplorerCardEditor extends LitElement {
     .reset-all,
     .reset-confirm {
       margin-top: var(--ha-space-4, 16px);
+    }
+    .version-row,
+    .debug-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--ha-space-2, 8px);
+    }
+    .version-row .version {
+      flex: 1;
+    }
+    .debug-report,
+    .debug button {
+      height: 32px;
+    }
+    .debug-text {
+      box-sizing: border-box;
+      width: 100%;
+      margin-top: var(--ha-space-2, 8px);
+      padding: 8px;
+      font-family: var(--ha-font-family-code, monospace);
+      font-size: 12px;
+      color: var(--primary-text-color);
+      background: var(--cec-track);
+      border: 1px solid var(--divider-color);
+      border-radius: 8px;
+      resize: vertical;
     }
     .reset-confirm {
       display: flex;
@@ -1853,10 +1995,19 @@ class ChartExplorerCardEditor extends LitElement {
       border-radius: var(--ha-border-radius-lg, 12px);
       margin-bottom: var(--ha-space-2, 8px);
     }
+    /* Headings stay at the top of the dialog while their group scrolls under them, on the dialog's own background. */
     .group-top {
+      position: sticky;
+      top: 0;
+      z-index: 3;
       display: grid;
       grid-template-columns: 24px minmax(0, 1fr);
       padding-inline-start: 8px;
+      background: var(--ha-dialog-surface-background, var(--mdc-theme-surface, var(--card-background-color, #fff)));
+      border-radius: calc(var(--ha-border-radius-lg, 12px) - 1px);
+    }
+    .group.open .group-top {
+      border-radius: calc(var(--ha-border-radius-lg, 12px) - 1px) calc(var(--ha-border-radius-lg, 12px) - 1px) 0 0;
     }
     .group-top .gutter {
       padding-top: 16px;
@@ -1910,6 +2061,10 @@ class ChartExplorerCardEditor extends LitElement {
     }
     .group-body {
       padding: 12px;
+    }
+    /* A note under fields lines up with the fields, after their reset gutter. */
+    .field-note {
+      margin-inline-start: calc(24px + var(--ha-space-1, 4px));
     }
 
     /* Fields, each with a gutter on its starting side for its reset button */

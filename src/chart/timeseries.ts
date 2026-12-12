@@ -29,8 +29,8 @@ export interface PlotSeries {
   band?: { low: number[]; high: number[]; opacity: number };
   /** show_extrema: writes a value with its unit; markers at the lowest and highest point in view. */
   extrema?: (value: number) => string;
-  /** color_thresholds: steps in the row's own unit, `factor` takes them to the scale's unit; colours are resolved. */
-  thresholds?: { steps: { value: number; color: string }[]; base: string; factor: number };
+  /** color_thresholds: steps in the row's own unit, `factor` takes them to the scale's unit; colours are resolved; `blend` is color_thresholds_blend. */
+  thresholds?: { steps: { value: number; color: string }[]; base: string; factor: number; blend?: number };
 }
 
 /** One entity's bars, already placed: each bar spans start to end in time and low to high in value. */
@@ -333,9 +333,14 @@ export function buildOption(plot: PlotInput): Record<string, unknown> {
 }
 
 /**
- * A vertical gradient with hard edges for color_thresholds, in canvas pixels (`global`), so the
- * edges sit where the axis puts the values on screen, not where the data's range would.
- * `steps` are sorted by value; `toPixel` is the scale's own mapping. Undefined when the plot is not laid out.
+ * A vertical gradient for color_thresholds, in canvas pixels (`global`), so the colours change where
+ * the axis puts the values on screen, not where the data's range would. `steps` are sorted by value;
+ * `toPixel` is the scale's own mapping. Undefined when the plot is not laid out.
+ *
+ * A threshold has its full colour at its value. `blend` (0 to 100, per cent) is the share of the band
+ * below it, down to the next threshold, over which that colour fades into the colour below; 0 is a hard
+ * edge. The lowest threshold's band runs down to `bottom`, the plot's bottom edge. When a fade starts or ends
+ * outside the plot, the gradient reaches past the plot, so the part in view keeps its true colour.
  */
 export function thresholdGradient(
   steps: { value: number; color: string }[],
@@ -344,21 +349,40 @@ export function thresholdGradient(
   top: number,
   bottom: number,
   factor = 1,
+  blend = 0,
 ): { type: 'linear'; x: number; y: number; x2: number; y2: number; global: true; colorStops: { offset: number; color: string }[] } | undefined {
   if (!(bottom > top)) return undefined;
-  const colorStops: { offset: number; color: string }[] = [];
-  let from = 0;
+  const share = Math.min(100, Math.max(0, Number.isFinite(blend) ? blend : 0)) / 100;
+  // Pixel heights from the highest threshold down; they never go back up.
+  const ys: number[] = [];
   for (let i = steps.length - 1; i >= 0; i--) {
     let y = toPixel(steps[i].value * factor);
     // A log scale has no place for zero or below: that edge is the bottom, so the colour covers the whole line.
     if (!Number.isFinite(y) && steps[i].value * factor <= 0) y = bottom;
     if (!Number.isFinite(y)) return undefined;
-    const edge = Math.min(1, Math.max(0, (y - top) / (bottom - top)));
-    colorStops.push({ offset: from, color: steps[i].color }, { offset: edge, color: steps[i].color });
-    from = edge;
+    ys.push(ys.length ? Math.max(y, ys[ys.length - 1]) : y);
+  }
+  // Hard edges outside the plot are clamped to it; a fade keeps its real size.
+  let low = top;
+  let high = bottom;
+  if (share > 0) {
+    for (const y of ys) {
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+    }
+  }
+  const offset = (y: number) => Math.min(1, Math.max(0, (y - low) / (high - low)));
+  const colorStops: { offset: number; color: string }[] = [];
+  let from = 0;
+  for (let k = 0; k < ys.length; k++) {
+    const color = steps[steps.length - 1 - k].color;
+    colorStops.push({ offset: from, color }, { offset: offset(ys[k]), color });
+    // The colour below starts once the fade ends, a share of the way down to the next threshold or the plot's bottom.
+    const end = k + 1 < ys.length ? ys[k + 1] : Math.max(bottom, ys[k]);
+    from = offset(ys[k] + share * (end - ys[k]));
   }
   colorStops.push({ offset: from, color: base }, { offset: 1, color: base });
-  return { type: 'linear', x: 0, y: top, x2: 0, y2: bottom, global: true, colorStops };
+  return { type: 'linear', x: 0, y: low, x2: 0, y2: high, global: true, colorStops };
 }
 
 /**
@@ -374,7 +398,7 @@ export function thresholdPatch(
   const series: Record<string, unknown>[] = [];
   for (const s of input.series) {
     const t = s.thresholds;
-    const color = t && thresholdGradient(t.steps, t.base, (value) => toPixel(s.axisIndex, value), top, bottom, t.factor);
+    const color = t && thresholdGradient(t.steps, t.base, (value) => toPixel(s.axisIndex, value), top, bottom, t.factor, t.blend);
     if (color) series.push({ id: s.key, lineStyle: { color } });
   }
   return series.length ? { series } : undefined;

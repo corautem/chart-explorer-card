@@ -1,5 +1,5 @@
 import type { CsvSettings } from '../config';
-import { csvTime } from '../time/format';
+import { csvTime, csvUtcTime } from '../time/format';
 import { indexAtOrAfter, indexAtOrBefore } from '../data/series';
 
 export interface CsvColumn {
@@ -12,7 +12,8 @@ export interface CsvColumn {
 
 /**
  * One row per timestamp of any column inside [start, end), with a local-time
- * `time` column first. The first row, at `start`, holds the values the lines
+ * `time` column first and the same moment in UTC (`time_utc`) last, which
+ * tells apart the two rows of the hour repeated when clocks go back. The first row, at `start`, holds the values the lines
  * enter the window with. A cell stays blank when its column has no point at
  * that time, unless `fill` is "previous". UTF-8 with BOM and CRLF, for Excel.
  */
@@ -20,7 +21,7 @@ export function buildCsv(columns: CsvColumn[], start: number, end: number, setti
   const sep = settings.separator;
   const cell = (c: CsvColumn, i: number) => (c.s ? textCell(c.s[i] ?? '') : formatValue(c.v[i], settings.decimal));
   const lines: string[] = [
-    ['time', ...columns.map((c) => textCell(c.header))].map((text) => quote(text, sep)).join(sep),
+    ['time', ...columns.map((c) => textCell(c.header)), 'time_utc'].map((text) => quote(text, sep)).join(sep),
   ];
   const next = columns.map((c) => indexAtOrAfter(c.t, start));
   // Values carried in from before the window, as of `start`.
@@ -30,7 +31,7 @@ export function buildCsv(columns: CsvColumn[], start: number, end: number, setti
   });
   const startsInside = columns.some((c, k) => c.t[next[k]] === start);
   if (!startsInside && previous.some((text) => text !== '')) {
-    lines.push([csvTime(start), ...previous].map((text) => quote(text, sep)).join(sep));
+    lines.push([csvTime(start), ...previous, csvUtcTime(start)].map((text) => quote(text, sep)).join(sep));
   }
 
   for (;;) {
@@ -55,6 +56,7 @@ export function buildCsv(columns: CsvColumn[], start: number, end: number, setti
         cells.push(settings.fill === 'previous' ? previous[c] : '');
       }
     }
+    cells.push(csvUtcTime(time));
     lines.push(cells.map((text) => quote(text, sep)).join(sep));
   }
   return `\uFEFF${lines.join('\r\n')}\r\n`;

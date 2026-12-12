@@ -1,7 +1,8 @@
 import type { DataSettings, EntityConfig, StatisticKind } from '../config';
 import type { HomeAssistant } from '../ha-types';
-import { DAY, HOUR, MINUTE } from '../time/duration';
-import { addUnits, type TimeWindow } from '../time/range';
+import { HOUR, MINUTE } from '../time/duration';
+import type { TimeWindow } from '../time/range';
+import { shownTimes } from '../time/shift';
 import { attributeKey, fetchAttributeHistory, fetchHistory, type AttributeRequest } from './history';
 import { PERIOD_MS, chooseResolution } from './resolution';
 import { concatSeries, emptySeries, indexAtOrAfter, indexAtOrBefore } from './series';
@@ -9,11 +10,13 @@ import {
   fetchStatistics,
   fetchStatisticsMeta,
   isMeanType,
+  rowTime,
   toColumns,
   type StatisticsMeta,
 } from './statistics';
 import { loadBuckets } from './buckets';
 import type { BucketPeriod, Buckets, EntityData, LoadedData, Resolution, Series, StatColumns } from './types';
+import { debugLoaded, debugStart } from '../debug';
 
 /**
  * What the card knows about the recorder: which entities have long-term
@@ -106,12 +109,15 @@ export interface LoadInput {
   weekStart?: number;
   /** Numeric attributes drawn from their recorded history (raw history only, up to raw_max_hours). */
   attributeHistory?: AttributeRequest[];
+  /** Home Assistant's time zone differs from the device's: day and week periods come from hourly rows. */
+  hourlyDays?: boolean;
 }
 
 /** Data that starts later than the window does: older history is gone, or never existed. */
 const startsLate = (t: number[], start: number) => !t.length || t[0] > start + MINUTE;
 
 export async function loadWindow(input: LoadInput): Promise<LoadedData> {
+  input = debugStart(input);
   const { hass, window, now, settings, meta } = input;
   const textIds = new Set(input.textIds ?? []);
   const ids = [...new Set([...input.entityIds, ...textIds])];
@@ -130,7 +136,7 @@ export async function loadWindow(input: LoadInput): Promise<LoadedData> {
     : undefined;
   const bucketsLoading =
     input.bucketIds?.length && input.bucketPeriod
-      ? loadBuckets(hass, input.bucketIds, window, now, input.bucketPeriod, meta, input.weekStart)
+      ? loadBuckets(hass, input.bucketIds, window, now, input.bucketPeriod, meta, input.weekStart, input.hourlyDays)
       : undefined;
 
   /**
@@ -194,7 +200,9 @@ export async function loadWindow(input: LoadInput): Promise<LoadedData> {
       };
       entities.set(id, data);
       const n = columns.t.length;
-      const from = n ? columns.t[n - 1] + period : window.start;
+      // The raw tail starts where the last row ends: a day row is 23 or 25 hours long at a clock change.
+      const lastEnd = n ? rowTime(stats[id]?.[(stats[id]?.length ?? 0) - 1]?.end) : NaN;
+      const from = n ? (Number.isFinite(lastEnd) && lastEnd > columns.t[n - 1] ? lastEnd : columns.t[n - 1] + period) : window.start;
       if (from >= until) continue;
       const fetched = tail.get(id);
       if (guessedTail && fetched && from >= tailFrom) data.raw = sliceFrom(fetched, from);
@@ -227,6 +235,7 @@ export async function loadWindow(input: LoadInput): Promise<LoadedData> {
     if (data.raw.t.length || data.stats?.t.length || buckets?.entities.get(id)?.buckets.t.length) continue;
     data.error = hass.states[id] ? 'no_history' : 'not_found';
   }
+  debugLoaded(input, resolution, entities, buckets, attributes);
   return { window, resolution, loadedAt: now, entities, buckets, attributes };
 }
 
@@ -277,14 +286,12 @@ export function entityKey(row: { entity: string; timeShift?: number }): string {
  * Data loaded for a window moved by `shift` (8 hours earlier for -8h), brought
  * back onto the shown window: every time moves by -shift, and the entities are
  * kept under their shifted keys, so one entity can be drawn shifted and not.
- * With `calendar`, day, week, month, quarter and year buckets move by whole local days, so
- * a bar still starts at midnight in a week with a clock change.
+ * With `calendar` (a shift written in days or weeks) every time keeps its clock
+ * time and moves by whole local days, so a bar still starts at midnight and an
+ * hour still shows the same hour of the other day across a clock change.
  */
 export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: number, calendar = false): void {
-  const by = -shift;
-  const move = (t: number[]) => t.map((time) => time + by);
-  const days = calendar && shifted.buckets?.period !== 'hour' && shifted.buckets?.period !== '15minute' && by % DAY === 0 ? by / DAY : undefined;
-  const moveBuckets = days === undefined ? move : (t: number[]) => t.map((time) => addUnits(time, 'day', days));
+  const move = (t: number[]) => shownTimes(t, shift, calendar);
   for (const [id, entity] of shifted.entities) {
     into.entities.set(`${id}@${shift}`, {
       ...entity,
@@ -297,7 +304,7 @@ export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: numbe
     for (const [id, entry] of shifted.buckets.entities) {
       into.buckets.entities.set(`${id}@${shift}`, {
         ...entry,
-        buckets: { ...entry.buckets, t: moveBuckets(entry.buckets.t), end: moveBuckets(entry.buckets.end) },
+        buckets: moveBuckets(entry.buckets, shift, calendar),
       });
     }
   }
@@ -306,6 +313,42 @@ export function mergeShifted(into: LoadedData, shifted: LoadedData, shift: numbe
     into.attributes ??= new Map();
     into.attributes.set(`${id}@${shift}|${name}`, { ...series, t: move(series.t) });
   }
+}
+
+/**
+ * Buckets moved by a time shift. Moved by calendar days, the two hours of the
+ * hour repeated when clocks go back land on one hour (and the hour before a
+ * skipped one on the next), so periods that now start together become one:
+ * a meter's rises added, the mean weighted by each period's length.
+ */
+function moveBuckets(buckets: Buckets, shift: number, calendar: boolean): Buckets {
+  const t = shownTimes(buckets.t, shift, calendar);
+  const end = shownTimes(buckets.end, shift, calendar);
+  const out: Buckets = { t: [], end: [], mean: [], min: [], max: [], change: [] };
+  const weights: number[] = [];
+  t.forEach((start, i) => {
+    const k = out.t.length - 1;
+    const weight = Number.isFinite(buckets.mean[i]) ? buckets.end[i] - buckets.t[i] : 0;
+    if (k < 0 || start !== out.t[k]) {
+      out.t.push(start);
+      out.end.push(end[i]);
+      out.mean.push(buckets.mean[i]);
+      out.min.push(buckets.min[i]);
+      out.max.push(buckets.max[i]);
+      out.change.push(buckets.change[i]);
+      weights.push(weight);
+      return;
+    }
+    out.end[k] = Math.max(out.end[k], end[i]);
+    if (weight > 0) {
+      out.mean[k] = weights[k] > 0 ? (out.mean[k] * weights[k] + buckets.mean[i] * weight) / (weights[k] + weight) : buckets.mean[i];
+      weights[k] += weight;
+    }
+    if (Number.isFinite(buckets.min[i]) && !(out.min[k] <= buckets.min[i])) out.min[k] = buckets.min[i];
+    if (Number.isFinite(buckets.max[i]) && !(out.max[k] >= buckets.max[i])) out.max[k] = buckets.max[i];
+    if (Number.isFinite(buckets.change[i])) out.change[k] = (Number.isFinite(out.change[k]) ? out.change[k] : 0) + buckets.change[i];
+  });
+  return out;
 }
 
 /**

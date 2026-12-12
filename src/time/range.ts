@@ -227,10 +227,12 @@ export function stepSpec(
   if (spec.kind === 'calendar') return { ...spec, offset: spec.offset + direction };
   const current = resolveWindow(spec, now, weekStart);
   const length = current.end - current.start;
-  const start = current.start + direction * length;
-  const end = current.end + direction * length;
   const origin = spec.kind === 'rolling' ? spec.quick : spec.kind === 'fixed' ? spec.rolling : undefined;
   const span = spec.kind === 'span' ? spec.span : spec.kind === 'fixed' ? spec.span : undefined;
+  // A span of whole days from midnight moves by calendar days, so it stays on midnight across a clock change.
+  const calendar = span && calendarSpan(span, current.start) ? span : undefined;
+  const start = calendar ? stepCalendarStart(current.start, calendar.length, direction) : current.start + direction * length;
+  const end = calendar ? spanEnd(start, calendar.length, true) : current.end + direction * length;
   // Landing where the live window is (within half a window) turns a stepped window live again.
   if (spec.kind === 'fixed' && (origin || span)) {
     const liveSpec: RangeSpec = span ? { kind: 'span', span } : { kind: 'rolling', quick: origin as QuickRange };
@@ -260,7 +262,22 @@ export function nowSpec(spec: RangeSpec): RangeSpec {
 
 /** Calendar windows end at midnight; the label shows the last minute instead (23:59). */
 export function labelEndIsInclusive(spec: RangeSpec): boolean {
+  if (spec.kind === 'fixed') return spec.span !== undefined && calendarSpan(spec.span, spec.start);
   return spec.kind === 'calendar' || (spec.kind === 'span' && spec.span.start.kind === 'preset' && calendarLength(spec.span.length));
+}
+
+/** A span from a calendar start that lasts whole days, shown from local midnight (stepped or live). */
+function calendarSpan(span: Span, start: number): boolean {
+  const date = new Date(start);
+  const midnight = date.getHours() === 0 && date.getMinutes() === 0 && date.getSeconds() === 0 && date.getMilliseconds() === 0;
+  return span.start.kind === 'preset' && calendarLength(span.length) && midnight;
+}
+
+/** The start of a calendar span one step on: whole days (or months) later or earlier, at midnight again. */
+function stepCalendarStart(start: number, length: QuickRange, direction: 1 | -1): number {
+  if (length.unit === 'mo' || length.unit === 'y') return addMonthsClamped(start, direction * (length.unit === 'y' ? 12 : 1) * length.amount);
+  const days = length.unit === 'h' ? length.amount / 24 : length.unit === 'w' ? 7 * length.amount : length.amount;
+  return addUnits(start, 'day', direction * days);
 }
 
 /** Whether a length is whole days, weeks, months or years, so a span from midnight ends at midnight. */

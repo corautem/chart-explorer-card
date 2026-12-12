@@ -42,7 +42,7 @@ body:
     attributes:
       label: Card version
       description: Shown at the bottom of the visual editor's Data tab, in the browser console as CHART-EXPLORER-CARD followed by the version, and in HACS.
-      placeholder: "0.9.3"
+      placeholder: "0.10.0"
     validations:
       required: true
   - type: dropdown
@@ -81,6 +81,12 @@ body:
     attributes:
       label: Errors in the browser console
       description: Optional. Press F12 (or Cmd + Option + I on a Mac), open Console, and copy any red lines that mention chart-explorer-card.
+      render: text
+  - type: textarea
+    id: debug-report
+    attributes:
+      label: Debug report
+      description: Optional. In the card editor's Data tab, select Copy debug report and paste the report here. It replaces entity IDs, names and other text from your configuration with placeholders.
       render: text
   - type: textarea
     id: pictures

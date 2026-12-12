@@ -234,7 +234,7 @@ try {
     const csv = readFileSync(csvPath, 'utf8');
     const lines = csv.split('\r\n').filter(Boolean);
     check('CSV starts with a BOM', csv.charCodeAt(0) === 0xfeff);
-    check('CSV header has time and the bright entities', lines[0] === '\uFEFFtime,Flow (°C),Return (°C),Outdoor (°C)', lines[0]);
+    check('CSV header has time and the bright entities', lines[0] === '\uFEFFtime,Flow (°C),Return (°C),Outdoor (°C),time_utc', lines[0]);
     check('CSV has rows', lines.length > 100, `${lines.length - 1} rows`);
     check('CSV file name has title and dates', /^Heating_\d{4}-\d{2}-\d{2}_\d{4}_\d{4}-\d{2}-\d{2}_\d{4}\.csv$/.test(csvDownload.suggestedFilename()), csvDownload.suggestedFilename());
     const timeOk = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},/.test(lines[1]);
@@ -1486,6 +1486,9 @@ try {
       const edge = chart.convertToPixel({ yAxisIndex: axis }, arg.threshold);
       const seen = { above: [], below: [] };
       const at = (point) => (point?.[1] == null ? NaN : chart.convertToPixel({ yAxisIndex: axis }, point[1]));
+      // The live dot keeps the row colour, so samples it covers are skipped.
+      const live = chart.getOption().series.find((s) => String(s.id).startsWith(`${series.id}:live`))?.data?.at(-1);
+      const livePixel = live ? chart.convertToPixel({ xAxisIndex: 0, yAxisIndex: axis }, live.value ?? live) : null;
       series.data.forEach((point, i) => {
         if (point[1] === null) return;
         const x = Math.round(chart.convertToPixel({ xAxisIndex: 0 }, point[0]));
@@ -1493,6 +1496,7 @@ try {
         // Thin peaks are only partly covered by the stroke, so only points on a calm stretch are read.
         if (!(Math.abs(at(series.data[i - 1]) - y) < 10 && Math.abs(at(series.data[i + 1]) - y) < 10)) return;
         if (!chart.containPixel({ gridIndex: 0 }, [x, y]) || Math.abs(y - edge) < 6) return;
+        if (livePixel && Math.hypot(x - livePixel[0], y - livePixel[1]) < 9) return;
         (y < edge ? seen.above : seen.below).push([x, y]);
       });
       const matches = (x, y, rgb) => {
@@ -1506,7 +1510,7 @@ try {
         const picked = list.filter((_, i) => i % Math.max(1, Math.floor(list.length / 12)) === 0);
         return { n: picked.length, ok: picked.filter(([x, y]) => matches(x, y, rgb)).length };
       };
-      return { edge, above: sample(seen.above, arg.hi), below: sample(seen.below, arg.lo), total: [seen.above.length, seen.below.length] };
+      return { edge, above: sample(seen.above, arg.hi), below: sample(seen.below, arg.lo), total: [seen.above.length, seen.below.length], live: Boolean(livePixel) };
     }, { sel: card(), keyRe, threshold, hi, lo });
     const RED = [255, 0, 0];
     const BLUE = [0, 0, 255];
@@ -1574,6 +1578,57 @@ try {
     await page.waitForTimeout(1500);
     const marks = await page.evaluate((sel) => document.querySelector(sel)._chart.getOption().series.filter((s) => /:(min|max)(:\d+)?$/.test(String(s.id))).map((s) => s.itemStyle.color), card());
     check('the show_extrema dots keep the row colour', marks.length === 2 && marks.every((c) => c === '#0000ff'), JSON.stringify(marks));
+    // color_thresholds_blend: with 100, the line fades from the threshold's colour at its value to the row colour at the foot of the
+    // plot, so a point part way down has a mixed colour. The same points at 0 are plain row colour, which shows the probe can tell them apart.
+    const mixProbe = (keyRe, threshold) => page.evaluate((arg) => {
+      const chart = document.querySelector(arg.sel)._chart;
+      const series = chart.getOption().series.find((s) => new RegExp(arg.keyRe).test(String(s.id)));
+      const ctx = chart.getDom().querySelector('canvas').getContext('2d');
+      const axis = series.yAxisIndex ?? 0;
+      const edge = chart.convertToPixel({ yAxisIndex: axis }, arg.threshold);
+      // The fade ends at the plot's bottom edge, found the way the card finds it.
+      const bottom = (() => {
+        for (let y = chart.getHeight(); y > 0; y -= 2) if (chart.containPixel({ gridIndex: 0 }, [chart.getWidth() / 2, y])) return y;
+        return chart.getHeight();
+      })();
+      const at = (point) => (point?.[1] == null ? NaN : chart.convertToPixel({ yAxisIndex: axis }, point[1]));
+      const live = chart.getOption().series.find((s) => String(s.id).startsWith(`${series.id}:live`))?.data?.at(-1);
+      const livePixel = live ? chart.convertToPixel({ xAxisIndex: 0, yAxisIndex: axis }, live.value ?? live) : null;
+      const picked = [];
+      series.data.forEach((point, i) => {
+        if (point[1] === null) return;
+        const x = Math.round(chart.convertToPixel({ xAxisIndex: 0 }, point[0]));
+        const y = Math.round(at(point));
+        if (!(Math.abs(at(series.data[i - 1]) - y) < 10 && Math.abs(at(series.data[i + 1]) - y) < 10)) return;
+        const share = (y - edge) / (bottom - edge);
+        if (livePixel && Math.hypot(x - livePixel[0], y - livePixel[1]) < 9) return;
+        if (chart.containPixel({ gridIndex: 0 }, [x, y]) && share >= 0.25 && share <= 0.75) picked.push([x, y, share]);
+      });
+      const matches = (x, y, rgb) => {
+        for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+          const d = ctx.getImageData(x + dx, y + dy, 1, 1).data;
+          if (Math.hypot(d[0] - rgb[0], d[1] - rgb[1], d[2] - rgb[2]) < 60) return true;
+        }
+        return false;
+      };
+      const list = picked.filter((_, i) => i % Math.max(1, Math.floor(picked.length / 12)) === 0);
+      // Red at the threshold's pixel, blue at the bottom; the share is how far down the point sits.
+      const mixed = list.filter(([x, y, share]) => matches(x, y, [255 * (1 - share), 0, 255 * share]));
+      return { n: list.length, mixed: mixed.length, total: picked.length, bottom };
+    }, { sel: card(), keyRe, threshold });
+    const upper = await page.evaluate((sel) => {
+      const values = document.querySelector(sel)._chart.getOption().series.find((s) => s.id === '0:sensor.demo_house_power').data.map((p) => p[1]).filter((v) => v !== null).sort((a, b) => a - b);
+      return Math.round(values[Math.floor(values.length * 0.8)]);
+    }, card());
+    const blendCard = (color_thresholds_blend) => setCard({ entities: [{ entity: house, color: '#0000ff', color_thresholds: [{ value: upper, color: '#ff0000' }], color_thresholds_blend }] });
+    await blendCard(100);
+    await page.waitForTimeout(1500);
+    const faded100 = await mixProbe('^0:sensor\\.demo_house_power$', upper);
+    check('color_thresholds_blend 100 draws a mixed colour part way down the band', faded100.n >= 2 && faded100.mixed === faded100.n, JSON.stringify(faded100));
+    await blendCard(0);
+    await page.waitForTimeout(1500);
+    const faded0 = await mixProbe('^0:sensor\\.demo_house_power$', upper);
+    check('color_thresholds_blend 0 keeps the hard edge, with no mixed colour at the same places', faded0.n >= 2 && faded0.mixed === 0, JSON.stringify(faded0));
     check('no page errors with color_thresholds', errors.length === 0, errors.join(' | '));
     await context.close();
   }
@@ -1807,6 +1862,181 @@ try {
     await context.close();
   }
 
+  // ---- Sticky group headings, the Log note's indent and the debug report ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    // Every group on the Style tab open; the window is short, so the page scrolls as Home Assistant's dialog does.
+    const openStyle = async (page) => {
+      await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+      await page.waitForTimeout(200);
+      // Clicked in the page, not by pointer, so no stuck heading lies over the next one.
+      await page.evaluate((sel) => {
+        for (const head of document.querySelector(sel).shadowRoot.querySelectorAll('.group-head[aria-expanded="false"]')) head.click();
+      }, ed);
+      await page.waitForTimeout(400);
+    };
+    const geo = (page, id) =>
+      page.evaluate(([sel, gid]) => {
+        const g = document.querySelector(sel).shadowRoot.querySelector(`.group[data-group="${gid}"]`);
+        const top = g.querySelector('.group-top');
+        const head = g.querySelector('.group-head').getBoundingClientRect();
+        const box = top.getBoundingClientRect();
+        return {
+          group: g.getBoundingClientRect().top,
+          bottom: g.getBoundingClientRect().bottom,
+          head: box.top,
+          headBottom: box.bottom,
+          x: head.left + head.width / 2,
+          y: head.top + head.height / 2,
+          open: g.querySelector('.group-head').getAttribute('aria-expanded') === 'true',
+          background: getComputedStyle(top).backgroundColor,
+        };
+      }, [ed, id]);
+    // The tallest open group, so it can scroll well past the top of the window.
+    const tallest = (page) =>
+      page.evaluate((sel) => {
+        const groups = [...document.querySelector(sel).shadowRoot.querySelectorAll('.group.open')];
+        groups.sort((a, b) => b.getBoundingClientRect().height - a.getBoundingClientRect().height);
+        return { id: groups[0]?.dataset.group, height: groups[0]?.getBoundingClientRect().height ?? 0 };
+      }, ed);
+    const scrollBy = async (page, dy) => {
+      await page.evaluate((d) => window.scrollTo(0, window.scrollY + d), dy);
+      await page.waitForTimeout(250);
+    };
+    const opaque = (colour) => /^rgb\(/.test(colour) || /^rgba\(.*,\s*1\)$/.test(colour);
+
+    const backgrounds = {};
+    for (const theme of ['light', 'dark']) {
+      const { page, context, errors } = await open(`?editor=1&only=1&live=0&delay=50${theme === 'dark' ? '&theme=dark' : ''}`, { width: 1400, height: 700 });
+      await page.waitForTimeout(1200);
+      await openStyle(page);
+      const { id, height } = await tallest(page);
+      const start = await geo(page, id);
+      await scrollBy(page, start.group + 250);
+      const stuck = await geo(page, id);
+      backgrounds[theme] = stuck.background;
+      await page.screenshot({ path: `${OUT}/editor-sticky-${theme}.png` });
+      if (theme === 'dark') {
+        check('in the dark theme the stuck heading is opaque, in the editor\'s background', opaque(stuck.background) && stuck.background === 'rgb(28, 28, 28)', stuck.background);
+        await context.close();
+        continue;
+      }
+      check('a group heading stays at the top of the window while its group scrolls under it',
+        height > 500 && stuck.group < -200 && Math.abs(stuck.head) <= 1, `${id} ${Math.round(height)} group ${Math.round(stuck.group)} head ${stuck.head}`);
+      check('in the light theme the stuck heading is opaque, in the editor\'s background', opaque(stuck.background) && stuck.background === 'rgb(255, 255, 255)', stuck.background);
+      await page.mouse.click(stuck.x, stuck.y);
+      await page.waitForTimeout(300);
+      const back = await geo(page, id);
+      check('clicking a stuck heading brings back the start of its group and leaves it open',
+        back.open && back.group >= -1 && back.group < 700 && Math.abs(back.head - back.group) <= 2, `group ${back.group} head ${back.head} open ${back.open}`);
+      await page.mouse.click(back.x, back.y);
+      await page.waitForTimeout(300);
+      check('a second click folds the group', !(await geo(page, id)).open);
+
+      // Tab into a field that sits under the stuck heading: the field ends up below the heading.
+      await page.evaluate(([sel, gid]) => document.querySelector(sel).shadowRoot.querySelector(`.group[data-group="${gid}"] .group-head`).click(), [ed, id]);
+      await page.waitForTimeout(300);
+      const focusables = (form) => [...(form.shadowRoot ?? form).querySelectorAll('input, select, textarea, button')].filter((el) => !el.disabled && el.offsetParent !== null);
+      const pick = await page.evaluate(([sel, gid, find]) => {
+        const focusable = new Function(`return ${find}`)();
+        const fields = [...document.querySelector(sel).shadowRoot.querySelectorAll(`.group[data-group="${gid}"] .group-body .field`)];
+        for (let k = 2; k < fields.length; k++) {
+          const before = fields[k - 1].querySelector('ha-form');
+          const target = fields[k].querySelector('ha-form');
+          if (!before || !target || fields[k].querySelector('.field-reset')) continue;
+          if (focusable(before).length && focusable(target).length) {
+            focusable(before).at(-1).focus({ preventScroll: true });
+            return { k, top: target.getBoundingClientRect().top };
+          }
+        }
+        return undefined;
+      }, [ed, id, focusables.toString()]);
+      if (pick) await scrollBy(page, pick.top - 10);
+      const deep = () =>
+        page.evaluate(([sel, gid]) => {
+          const root = document.querySelector(sel).shadowRoot;
+          let el = root.activeElement;
+          while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+          const box = el?.getBoundingClientRect();
+          const head = root.querySelector(`.group[data-group="${gid}"] .group-top`).getBoundingClientRect();
+          return { top: box?.top ?? NaN, bottom: box?.bottom ?? NaN, headBottom: head.bottom, height: innerHeight };
+        }, [ed, id]);
+      const hidden = pick ? (await geo(page, id)).headBottom > 10 : false;
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(400);
+      const seen = await deep();
+      check('Tab into a field under the stuck heading leaves the field in view below the heading',
+        Boolean(pick) && hidden && seen.top >= seen.headBottom - 1 && seen.bottom <= seen.height, JSON.stringify({ pick, hidden, seen }));
+      check('no page errors with sticky headings', errors.length === 0, errors.join(' | '));
+      await context.close();
+    }
+    check('the stuck heading changes background with the theme', Boolean(backgrounds.light) && backgrounds.light !== backgrounds.dark, JSON.stringify(backgrounds));
+  }
+  {
+    // The note under Log sits at the fields' indent, after the reset gutter, not at the side heading's.
+    const ed = 'chart-explorer-card-editor';
+    const { page, context } = await open(`?editor=1&only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify({ stacked: true }))}`, { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${ed} .group[data-group="scales"] .group-head`).click();
+    await page.waitForTimeout(300);
+    const edges = await page.evaluate((sel) => {
+      const g = document.querySelector(sel).shadowRoot.querySelector('.group[data-group="scales"]');
+      const note = g.querySelector('p.note');
+      return { note: note?.getBoundingClientRect().left, field: g.querySelector('.field-body')?.getBoundingClientRect().left, heading: g.querySelector('h4')?.getBoundingClientRect().left };
+    }, ed);
+    check('the Log note lines up with the fields, not with the side heading',
+      edges.note !== undefined && Math.abs(edges.note - edges.field) <= 1 && edges.note > edges.heading + 10, JSON.stringify(edges));
+    await context.close();
+  }
+  {
+    // Made-up names, a state name and an attribute on the dev page's demo entities; none may reach the report.
+    const ed = 'chart-explorer-card-editor';
+    const settings = {
+      title: 'Narwhal card',
+      entities: [
+        { entity: 'sensor.demo_flow_temperature', name: 'Zebra flow' },
+        { entity: 'sensor.demo_pv_forecast', name: 'Okapi forecast', attribute: { name: 'detailedForecast', values: [{ key: 'pv_estimate', name: 'Quagga estimate' }] } },
+        { entity: 'sensor.demo_heat_pump_status', name: 'Tapir status', state_colors: { quokka_mode: '#ff0000' } },
+      ],
+    };
+    const { page, context, errors } = await open(`?editor=1&only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify(settings))}`, { width: 1400, height: 1400 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card());
+    await page.waitForTimeout(500);
+    const config = JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    const secret = [config.title];
+    for (const e of config.entities) {
+      if (typeof e === 'string') secret.push(e);
+      else {
+        secret.push(e.entity, e.name, ...Object.keys(e.state_colors ?? {}));
+        if (e.attribute) secret.push(e.attribute.name, ...(e.attribute.values ?? []).flatMap((v) => [v.key, v.name]));
+      }
+    }
+    const words = [...new Set([...secret.filter(Boolean), 'demo_'])];
+    await page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
+    await page.waitForTimeout(200);
+    check('the Data tab has a Copy debug report button beside the version line',
+      (await page.locator(`${ed} .version-row .version`).count()) === 1 && (await page.locator(`${ed} .version-row .debug-report`).count()) === 1);
+    await page.locator(`${ed} .debug-report`).click();
+    await page.waitForTimeout(300);
+    const report = await page.locator(`${ed} .debug-text`).inputValue();
+    check('the debug report is shown first, with the versions, time zones and the loads',
+      /Card version: \d/.test(report) && /Device time zone: /.test(report) && /load: data_source/.test(report) && /sensor\.e\d+/.test(report), report.slice(0, 200));
+    const leaked = words.filter((w) => report.includes(w));
+    check('the debug report holds none of the entity IDs, names, attribute names or state names in the config', leaked.length === 0, `${leaked.length} of ${words.length} found`);
+    await page.evaluate(() => {
+      window.__copied = null;
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.__copied = text; } } });
+    });
+    await page.locator(`${ed} .debug-copy`).click();
+    await page.waitForTimeout(300);
+    const copied = await page.evaluate(() => window.__copied);
+    const status = (await page.locator(`${ed} .debug-status`).textContent()).trim();
+    check('Copy puts exactly the shown report on the clipboard and says so', copied === report && status === 'Debug report copied.', status);
+    check('no page errors with the debug report', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
   // ---- F33: Always include zero turns off the axis rescale ----
   {
     const ed = 'chart-explorer-card-editor';
@@ -1998,7 +2228,7 @@ try {
     check('hovering a strip moves the cursor', typeof cursor === 'number');
     await page.mouse.move(box.x + box.width * 0.5, box.y - 80);
     const lines = await download(page, 1, 'CSV');
-    check('CSV writes the states as text', lines[0].endsWith(',Heating,Status') && lines.slice(1).some((line) => /,[a-z_]+$/.test(line)), `${lines[0]} | ${lines[2]}`);
+    check('CSV writes the states as text', lines[0].endsWith(',Heating,Status,time_utc') && lines.slice(1).some((line) => /,[a-z_]+,[^,]+Z$/.test(line)), `${lines[0]} | ${lines[2]}`);
     // A status with no unit that is unknown right now: its history decides that it is a strip.
     await page.evaluate((sel) => {
       const el = document.querySelector(sel);
@@ -2269,7 +2499,7 @@ try {
     check('hovering a bar shows that day\'s ratio', Math.abs(Number.parseFloat(hovered) - monday) < 0.006, `${hovered} vs ${monday.toFixed(3)}`);
     await page.mouse.move(box.x + box.width * 0.5, box.y - 120);
     const lines = await download(page, 1, 'CSV');
-    check('CSV has the ratio per day', lines[0].endsWith(',Heating,Hot water,Both') && /^[^,]+,\d+(\.\d+)?,\d+(\.\d+)?,\d+(\.\d+)?$/.test(lines[1]), `${lines[0]} | ${lines[1]}`);
+    check('CSV has the ratio per day', lines[0].endsWith(',Heating,Hot water,Both,time_utc') && /^[^,]+,\d+(\.\d+)?,\d+(\.\d+)?,\d+(\.\d+)?,[^,]+Z$/.test(lines[1]), `${lines[0]} | ${lines[1]}`);
     // A measurement as divisor: no bars, and a message that names it.
     await page.evaluate((sel) => {
       document.querySelector(sel).setConfig({
@@ -2564,7 +2794,12 @@ try {
     const averagedOption = await page.evaluate((sel) => JSON.stringify(document.querySelector(sel)._chart.getOption().series), card());
     check('average_over changes only the drawn values', averagedOption !== rawOption);
     const avgCsv = await download(page, 1, 'CSV');
-    check('CSV keeps the raw values with average_over', rawCsv.length === avgCsv.length && rawCsv.slice(0, -1).every((line, i) => line === avgCsv[i]), `${rawCsv.length} / ${avgCsv.length}`);
+    // A minute boundary between the two downloads moves the window by a row at either end, so rows are matched by their time_utc,
+    // the last column, which unlike local time does not repeat when the clocks go back.
+    const utc = (line) => line.split(',').at(-1);
+    const byTime = new Map(avgCsv.slice(1, -1).map((line) => [utc(line), line]));
+    const shared = rawCsv.slice(1, -1).filter((line) => byTime.has(utc(line)));
+    check('CSV keeps the raw values with average_over', rawCsv[0] === avgCsv[0] && shared.length >= rawCsv.length - 4 && shared.every((line) => byTime.get(utc(line)) === line), `${rawCsv.length} / ${avgCsv.length}, ${shared.length} shared`);
     const hover = await page.evaluate((sel) => {
       const el = document.querySelector(sel);
       const row = el._config.entities[0];
@@ -2724,47 +2959,179 @@ try {
     await context.close();
   }
 
-  // ---- Load check (npm run check -- --perf) ----
-  if (process.argv.includes('--perf')) {
-    for (const lightweight of ['1', '0']) {
-      const { page, context } = await open(`?perf=1&live=0&delay=0&lightweight=${lightweight}`, { width: 820, height: 600 });
-      const started = Date.now();
-      await page.waitForFunction(() => {
-        const el = document.querySelector('chart-explorer-card');
-        return el && el._data && !el._loading;
-      }, null, { timeout: 60000 });
-      const loadMs = Date.now() - started;
-      const stats = await page.evaluate(async () => {
-        const el = document.querySelector('chart-explorer-card');
-        let points = 0;
-        for (const entity of el._data.entities.values()) points += entity.raw.t.length;
-        const drawn = el._chart.getOption().series.reduce((sum, s) => sum + (s.data?.length ?? 0), 0);
-        const runs = 10;
-        const t0 = performance.now();
-        for (let i = 0; i < runs; i++) el._draw();
-        const drawMs = (performance.now() - t0) / runs;
-        await new Promise((r) => setTimeout(r, 1000));
-        const heap = async () => {
-          window.gc();
-          await new Promise((r) => setTimeout(r, 300));
-          window.gc();
-          return performance.memory.usedJSHeapSize / 1048576;
+  {
+    // The minute tick on a rolling window: the window moves with the clock, points before its start go
+    // (but not the span an average_over row needs before it), points inside stay. Time moves by wrapping Date.now.
+    const slide = async (averageOver) => {
+      const { page, context, errors } = await open('?only=1&live=0&delay=50');
+      await page.evaluate(([sel, c]) => document.querySelector(sel).setConfig(c), [card(), {
+        type: 'custom:chart-explorer-card',
+        default_range: '24h',
+        entities: [{ entity: 'sensor.demo_flow_temperature', ...(averageOver ? { average_over: averageOver } : {}) }],
+      }]);
+      await page.waitForFunction((sel) => {
+        const el = document.querySelector(sel);
+        return el._data?.entities.get('sensor.demo_flow_temperature') && !el._loading;
+      }, card(), { timeout: 10000 });
+      const result = await page.evaluate(([sel, span]) => {
+        const el = document.querySelector(sel);
+        const hour = 3600e3;
+        const raw = () => el._data.entities.get('sensor.demo_flow_temperature').raw.t;
+        const w0 = { ...el._window };
+        const t0 = raw().slice();
+        el._tick();
+        const idle = t0.length - raw().length;
+        const t1 = raw().slice();
+        const realNow = Date.now;
+        Date.now = () => realNow() + 3 * hour;
+        try {
+          el._tick();
+        } finally {
+          Date.now = realNow;
+        }
+        const w1 = { ...el._window };
+        const t2 = raw().slice();
+        const keep = w1.start - span;
+        const count = (ts, from, to) => ts.filter((t) => t >= from && t < to).length;
+        return {
+          startMoved: w1.start - w0.start,
+          endMoved: w1.end - w0.end,
+          lengthKept: w1.end - w1.start === w0.end - w0.start,
+          idle,
+          droppable: count(t1, -Infinity, keep) - 1,
+          before: count(t1, -Infinity, keep),
+          after: count(t2, -Infinity, keep),
+          insideBefore: count(t1, keep, Infinity),
+          insideAfter: count(t2, keep, Infinity),
+          spanBefore: count(t1, keep, w1.start),
+          spanAfter: count(t2, keep, w1.start),
+          anchored: t2[0] <= keep,
         };
-        const withData = await heap();
-        // What the card holds: drop its data and the drawn chart, then measure again.
-        el._data = undefined;
-        el._seriesMemo.clear();
-        el._zoomLevels = [];
-        el._chart.clear();
-        const without = await heap();
-        return { points, drawn, drawMs, cardMB: withData - without };
-      });
-      console.log(
-        `LOAD  lightweight=${lightweight === '1' ? 'on ' : 'off'}  points loaded ${stats.points}, points drawn ${stats.drawn}, ` +
-          `page ready ${loadMs} ms, redraw ${stats.drawMs.toFixed(1)} ms, memory held by the card ${stats.cardMB.toFixed(1)} MB`,
-      );
+      }, [card(), averageOver ? 2 * 3600e3 : 0]);
+      check(`minute tick ${averageOver ? 'with average_over ' : ''}loads without errors`, errors.length === 0, errors.join(' | '));
+      await context.close();
+      return result;
+    };
+    const plain = await slide(undefined);
+    const moved = (r) => r.startMoved >= 3 * 3600e3 - 1000 && r.startMoved <= 3 * 3600e3 + 20000 && Math.abs(r.endMoved - r.startMoved) < 1000 && r.lengthKept;
+    check('minute tick: a rolling window moves with the clock and keeps its length', moved(plain), `start ${plain.startMoved} ms, end ${plain.endMoved} ms`);
+    check('minute tick: a tick with no time passing drops nothing', plain.idle === 0, `${plain.idle} dropped`);
+    check(
+      'minute tick: points before the window start go, the one holding the line stays, points inside stay',
+      plain.droppable >= 5 && plain.after === 1 && plain.anchored && plain.insideAfter === plain.insideBefore,
+      `before the start ${plain.before} then ${plain.after}, inside ${plain.insideBefore} then ${plain.insideAfter}`,
+    );
+    const lead = await slide('2h');
+    check('minute tick with average_over: the window moves with the clock', moved(lead), `start ${lead.startMoved} ms`);
+    check(
+      'minute tick with average_over: the 2 hours before the window start stay, older points go',
+      lead.droppable >= 5 && lead.spanBefore >= 5 && lead.spanAfter === lead.spanBefore && lead.after === 1 && lead.anchored && lead.insideAfter === lead.insideBefore,
+      `span ${lead.spanBefore} then ${lead.spanAfter}, older ${lead.before} then ${lead.after}`,
+    );
+  }
+
+  // ---- Load check (npm run check -- --perf) ----
+  // Reports only: no limits, because timings on this machine move by tens of milliseconds between runs.
+  if (process.argv.includes('--perf')) {
+    const cases = [
+      { key: 'raw-on', perf: '1', lightweight: '1', label: 'raw, 8 sensors, 7 d, lightweight on' },
+      { key: 'raw-off', perf: '1', lightweight: '0', label: 'raw, 8 sensors, 7 d, lightweight off' },
+      { key: 'average', perf: 'average', label: 'average_over 1h, 8 sensors, 7 d' },
+      { key: 'range', perf: 'range', label: 'show_range, 8 sensors, 30 d statistics' },
+      { key: 'thresholds', perf: 'thresholds', label: 'color_thresholds, 8 sensors, 7 d' },
+      { key: 'heatmap', perf: 'heatmap', label: 'heatmap, 1 sensor, 30 d' },
+      { key: 'statistics', perf: 'statistics', label: 'statistics, 8 sensors, 30 d' },
+      { key: 'timeline', perf: 'timeline', label: 'timeline, 3 strips of 12 states, 7 d' },
+      { key: 'entities20', perf: 'entities20', label: 'raw, 20 sensors, 7 d' },
+      { key: 'attributes', perf: 'attributes', label: 'attribute list, 3 values, 2592 items' },
+    ];
+    const rows = [];
+    for (const one of cases) {
+      const { page, context } = await open(`?perf=${one.perf}&live=0&delay=0&lightweight=${one.lightweight ?? '1'}`, { width: 820, height: 600 });
+      const started = Date.now();
+      let readyMs;
+      let stats;
+      try {
+        await page.waitForFunction(() => {
+          const el = document.querySelector('chart-explorer-card');
+          return el && el._data && !el._loading;
+        }, null, { timeout: 60000 });
+        readyMs = Date.now() - started;
+        stats = await page.evaluate(async () => {
+          const el = document.querySelector('chart-explorer-card');
+          const runs = 10;
+          const t0 = performance.now();
+          for (let i = 0; i < runs; i++) el._draw();
+          const drawMs = (performance.now() - t0) / runs;
+          // Points held: raw history, statistics, periods, recorded attributes and lists read from attributes.
+          let points = 0;
+          for (const entity of el._data.entities.values()) points += entity.raw.t.length + (entity.stats?.t.length ?? 0);
+          for (const entity of el._data.buckets?.entities.values() ?? []) points += entity.buckets.t.length;
+          for (const series of el._data.attributes?.values() ?? []) points += series.t.length;
+          for (const memo of el._attributeMemo?.values() ?? []) points += memo.series.t.length;
+          const drawn = el._chart.getOption().series.reduce((sum, s) => sum + (s.data?.length ?? 0), 0);
+          await new Promise((r) => setTimeout(r, 1000));
+          const heap = async () => {
+            window.gc();
+            await new Promise((r) => setTimeout(r, 300));
+            window.gc();
+            return performance.memory.usedJSHeapSize / 1048576;
+          };
+          const withData = await heap();
+          // What the card holds: drop its data and the drawn chart, then measure again.
+          el._data = undefined;
+          el._seriesMemo.clear();
+          el._attributeMemo?.clear();
+          el._zoomLevels = [];
+          el._chart.clear();
+          const without = await heap();
+          return { points, drawn, drawMs, cardMB: withData - without };
+        });
+      } catch (err) {
+        console.log(`LOAD  ${one.label}: failed (${String(err.message).split('\n')[0]})`);
+      }
+      rows.push({ key: one.key, label: one.label, points: stats?.points, drawn: stats?.drawn, readyMs, redrawMs: stats?.drawMs, memoryMB: stats?.cardMB });
       await context.close();
     }
+
+    // Compare with the last saved run, then save this one.
+    const { existsSync, writeFileSync } = await import('node:fs');
+    const lastPath = 'dev-output/perf-last.json';
+    let previous = new Map();
+    let previousAt = '';
+    if (existsSync(lastPath)) {
+      try {
+        const last = JSON.parse(readFileSync(lastPath, 'utf8'));
+        previous = new Map(last.rows.map((row) => [row.key, row]));
+        previousAt = last.savedAt;
+      } catch {
+        previous = new Map();
+      }
+    }
+    const measures = [
+      ['points', 'points loaded', 0],
+      ['drawn', 'points drawn', 0],
+      ['readyMs', 'page ready ms', 0],
+      ['redrawMs', 'redraw ms', 1],
+      ['memoryMB', 'memory MB', 1],
+    ];
+    const cell = (row, [field, , digits]) => {
+      const now = row[field];
+      if (!Number.isFinite(now)) return '-';
+      const before = previous.get(row.key)?.[field];
+      if (!Number.isFinite(before)) return now.toFixed(digits);
+      const diff = now - before;
+      const percent = before ? ` ${diff >= 0 ? '+' : '-'}${Math.abs((diff / before) * 100).toFixed(0)}%` : '';
+      return `${now.toFixed(digits)} (${diff >= 0 ? '+' : '-'}${Math.abs(diff).toFixed(digits)}${percent})`;
+    };
+    const table = [['case', ...measures.map((m) => m[1])], ...rows.map((row) => [row.label, ...measures.map((m) => cell(row, m))])];
+    const widths = table[0].map((_, i) => Math.max(...table.map((line) => line[i].length)));
+    const line = (cells) => cells.map((text, i) => (i === 0 ? text.padEnd(widths[i]) : text.padStart(widths[i]))).join('  ');
+    console.log(`\nLOAD  ${previousAt ? `change against the run saved ${previousAt}` : 'no earlier run saved'}`);
+    console.log(line(table[0]));
+    console.log(widths.map((w) => '-'.repeat(w)).join('  '));
+    for (const cells of table.slice(1)) console.log(line(cells));
+    writeFileSync(lastPath, JSON.stringify({ savedAt: new Date().toISOString(), rows }, null, 2));
   }
 } finally {
   await browser.close();

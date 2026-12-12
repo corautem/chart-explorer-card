@@ -230,6 +230,7 @@ describe('unknownKeys', () => {
     expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', show_range: true, average_over: '1h', show_extrema: true }] })).toEqual([]);
     expect(unknownKeys({ entities: [], reference_lines: [{ value: 21, colour: 'red' }] })).toEqual(['reference_lines[0].colour']);
     expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', color_thresholds: [{ value: 20, color: 'red' }, { value: 25, colour: 'orange' }] }] })).toEqual(['entities[0].color_thresholds[1].colour']);
+    expect(unknownKeys({ entities: [{ entity: 'sensor.demo_temperature', color_thresholds: [{ value: 20, color: 'red' }], color_thresholds_blend: 50 }] })).toEqual([]);
     expect(unknownKeys(null)).toEqual([]);
   });
 });
@@ -253,6 +254,25 @@ describe('color_thresholds', () => {
     expect(() => row([{ value: 'hot', color: 'red' }])).toThrow(/entry 1 value must be a number/);
     expect(() => row([{ value: 1 }])).toThrow(/entry 1 color must be a CSS colour/);
     expect(() => row([{ value: 1, color: 5 }])).toThrow(/entry 1 color must be a CSS colour/);
+  });
+});
+
+describe('color_thresholds_blend', () => {
+  const row = (color_thresholds_blend: unknown) => normalizeConfig({ entities: [{ entity: 'sensor.demo_temperature', color_thresholds_blend }] } as never).entities[0];
+  it('is off unless set, and 0 is off', () => {
+    expect(row(undefined).colorThresholdsBlend).toBeUndefined();
+    expect(row(0).colorThresholdsBlend).toBeUndefined();
+  });
+  it('reads 0 to 100', () => {
+    expect(row(50).colorThresholdsBlend).toBe(50);
+    expect(row(100).colorThresholdsBlend).toBe(100);
+    expect(row(12.5).colorThresholdsBlend).toBe(12.5);
+  });
+  it('names a value outside 0 to 100 or not a number', () => {
+    for (const bad of [-1, 101, 'half', {}]) {
+      expect(() => row(bad), String(bad)).toThrow('Entity 1 color_thresholds_blend must be');
+    }
+    expect(() => row(-1)).toThrow('from 0 to 100');
   });
 });
 

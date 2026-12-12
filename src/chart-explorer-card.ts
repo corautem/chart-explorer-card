@@ -18,6 +18,9 @@ import {
   type TimeWindow,
 } from './time/range';
 import { addUnits, followsCalendar, slides, startOfUnit } from './time/range';
+import { shownTime, shownTimes, sourceWindow } from './time/shift';
+import { zonesDiffer } from './time/zone';
+import { heatHourAt, heatHours, localHourStart, mergeHourPeriods, type HeatHour, type HeatPeriod } from './data/heat';
 import { resolveWeekStart } from './time/week';
 import { MetaCache, WindowCache, cacheKey, canReuse, entityKey, loadWithLead, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor, type LoadInput } from './data/loader';
 import { bucketAt, bucketPeriodFor, bucketValues, periodEdges, windowValue } from './data/buckets';
@@ -47,7 +50,7 @@ import {
 import { buildPieOption, donutTotal, pieCentre, type PlotPie } from './chart/pie';
 import { buildHeatmapOption, heatColor, valueRange, type HeatCell } from './chart/heatmap';
 import { isMissingState, isOnState, isQuietState, stateColor } from './chart/states';
-import { mainState, periodStates, stateDurations, timelineSegments, type PeriodStates } from './chart/timeline';
+import { mainState, periodStates, stateDurations, timelineSegments } from './chart/timeline';
 import { inkOn, readableColor, readTheme, seriesColor, shadeColor, withAlpha, type Theme } from './chart/theme';
 import { InteractionController, type InteractionHost } from './chart/interaction';
 import { isStateKind, kindSettled, rowKind, type RowKind } from './rows';
@@ -59,6 +62,7 @@ import { buttonLabel, menuLabel, presetName, t, type StringKey } from './localiz
 import { icon } from './ui/icons';
 import { cardStyles } from './ui/styles';
 import { version as VERSION } from '../package.json';
+import { debugError } from './debug';
 
 // The chart's inner edge and ECharts' gap between numbers and the plot, in pixels.
 const GRID_EDGE = 4;
@@ -108,7 +112,7 @@ interface HeatScale {
 /** A heatmap of an entity with states: the hours, their cells and the states that lead an hour, most hours first. */
 interface StateHeat {
   key: string;
-  periods: PeriodStates[];
+  periods: HeatPeriod[];
   cells: HeatCell[];
   states: string[];
 }
@@ -126,6 +130,13 @@ interface PieRow {
   /** In one unit per family (W and kW alike), as the slice is drawn. */
   drawn: number;
   share: number;
+}
+
+/** The main plot's bottom edge in canvas pixels, found with the public containPixel (2 px steps); the canvas foot when nothing is found. */
+function plotBottom(chart: EChartsType): number {
+  const x = chart.getWidth() / 2;
+  for (let y = chart.getHeight(); y > 0; y -= 2) if (chart.containPixel({ gridIndex: 0 }, [x, y])) return y;
+  return chart.getHeight();
 }
 
 export class ChartExplorerCard extends LitElement {
@@ -220,6 +231,7 @@ export class ChartExplorerCard extends LitElement {
   private readonly _kinds = new Map<string, RowKind>();
   private readonly _stateLabels = new Map<string, string>();
   private readonly _bucketMemo = new Map<string, { version: number; buckets?: RowBuckets }>();
+  private readonly _heatHoursMemo = new WeakMap<RowBuckets, HeatHour[]>();
   /** Edges of the plot above the timeline strips, measured after each layout. */
   private _inset?: { left: number; right: number };
   /** Entity names under each pie when there are several. */
@@ -438,9 +450,9 @@ export class ChartExplorerCard extends LitElement {
       if (x && this._config?.chartType === 'heatmap') {
         // The cell under the pointer: its day from the x-axis, its hour from the y-axis.
         const y = axes.find((axis) => axis.axisDim === 'y');
-        const cell = new Date(startOfUnit(Number(x.value), 'day', this._weekStart));
-        if (y) cell.setHours(Math.min(23, Math.max(0, Math.floor(Number(y.value)))));
-        this._setCursor(y ? cell.getTime() : undefined);
+        // The hour skipped when clocks go forward has no cell and no reading.
+        const day = startOfUnit(Number(x.value), 'day', this._weekStart);
+        this._setCursor(y ? localHourStart(day, Math.min(23, Math.max(0, Math.floor(Number(y.value))))) : undefined);
         return;
       }
       this._setCursor(x ? Number(x.value) : undefined);
@@ -548,14 +560,14 @@ export class ChartExplorerCard extends LitElement {
         const time = Date.parse(state.last_updated);
         if (!series || !Number.isFinite(time)) continue;
         const value = this._attributeNow(row) / (row.multiply ?? 1);
-        if (appendPoint(series, Math.min(time, now) - shift, value)) added = true;
+        if (appendPoint(series, shownTime(Math.min(time, now), shift, row.timeShiftCalendar), value)) added = true;
         continue;
       }
       // A shifted row's new state is drawn its shift later (or earlier).
       const entity = data.entities.get(entityKey(row));
       const time = Date.parse(state.last_changed);
       if (!entity || !Number.isFinite(time)) continue;
-      if (appendPoint(entity.raw, Math.min(time, now) - shift, stateToNumber(state.state), state.state)) added = true;
+      if (appendPoint(entity.raw, shownTime(Math.min(time, now), shift, row.timeShiftCalendar), stateToNumber(state.state), state.state)) added = true;
     }
     if (added) {
       this._version++;
@@ -637,6 +649,7 @@ export class ChartExplorerCard extends LitElement {
       bucketIds: [...new Set(bucketIds)],
       bucketPeriod: this._bucketPeriod(w),
       weekStart: this._weekStart,
+      hourlyDays: zonesDiffer(hass.config?.time_zone),
       attributeHistory: this._isTimeChart()
         ? drawn
             .filter((row) => this._attributeHistory(row))
@@ -665,20 +678,25 @@ export class ChartExplorerCard extends LitElement {
     lead = true,
   ): Promise<LoadedData> {
     const config = this._config as CardConfig;
-    const groups = new Map<number, EntityConfig[]>();
+    // A 24h shift and a 1d shift load apart: one moves by exact hours, the other by calendar days.
+    const groups = new Map<string, { shift: number; calendar: boolean; rows: EntityConfig[] }>();
     for (const row of config.entities) {
       if (!row.timeShift || !row.showInChart) continue;
-      groups.set(row.timeShift, [...(groups.get(row.timeShift) ?? []), row]);
+      const calendar = Boolean(row.timeShiftCalendar);
+      const key = `${row.timeShift}|${calendar}`;
+      const group = groups.get(key) ?? { shift: row.timeShift, calendar, rows: [] };
+      group.rows.push(row);
+      groups.set(key, group);
     }
     const load = (window: TimeWindow, rows: EntityConfig[]): Promise<LoadedData> => {
       const base = this._loadInput(hass, window, now, resolution, rows);
       const { early, span } = this._early(lead ? rows : []);
       return loadWithLead(bucketPeriod ? { ...base, bucketPeriod } : base, early, span);
     };
-    const shifted = [...groups].map(async ([shift, rows]) => {
-      const data = await load({ start: w.start + shift, end: w.end + shift }, rows);
-      // shortcut: a 24h row and a 1d row on one entity share a group, and both move by days; split the group if that matters.
-      return { shift, data, calendar: rows.some((row) => row.timeShiftCalendar) };
+    const shifted = [...groups.values()].map(async ({ shift, calendar, rows }) => {
+      // shortcut: one entity with both a 24h and a 1d shift shares one `entity@shift` key, so the later group wins.
+      const data = await load(sourceWindow(w, shift, calendar), rows);
+      return { shift, data, calendar };
     });
     const [data, ...others] = await Promise.all([load(w, config.entities.filter((row) => !row.timeShift)), ...shifted]);
     for (const { shift, data: other, calendar } of others) mergeShifted(data, other, shift, calendar);
@@ -715,6 +733,7 @@ export class ChartExplorerCard extends LitElement {
       this._setData(data);
     } catch (err) {
       if (id !== this._requestId) return;
+      debugError('load', err);
       this._setLoading(false);
       this._error = errorText(err);
       this.requestUpdate();
@@ -991,7 +1010,7 @@ export class ChartExplorerCard extends LitElement {
     if (!row.colorThresholds || !drawn) return undefined;
     const base = this._resolveColor(color);
     if (!base) return undefined;
-    return { steps: row.colorThresholds.map((step) => ({ value: step.value, color: this._resolveColor(step.color) ?? base })), base, factor };
+    return { steps: row.colorThresholds.map((step) => ({ value: step.value, color: this._resolveColor(step.color) ?? base })), base, factor, blend: row.colorThresholdsBlend };
   }
 
   private _series(row: EntityConfig): Series {
@@ -1059,7 +1078,7 @@ export class ChartExplorerCard extends LitElement {
 
   /** The latest moment a row has values for: now, moved by its time shift (8 hours ahead for -8h). */
   private _latest(row: EntityConfig, now = Date.now()): number {
-    return now - (row.timeShift ?? 0);
+    return row.timeShift ? shownTime(now, row.timeShift, row.timeShiftCalendar) : now;
   }
 
   /**
@@ -1075,7 +1094,7 @@ export class ChartExplorerCard extends LitElement {
     const list = attributeSeries(raw, { ...source, value: key });
     const shift = row.timeShift ?? 0;
     const series = {
-      t: shift ? list.t.map((time) => time - shift) : list.t,
+      t: shift ? shownTimes(list.t, shift, row.timeShiftCalendar) : list.t,
       v: row.multiply === undefined ? list.v : scaled(list.v, row.multiply),
     };
     this._attributeMemo.set(memoKey, { raw, series });
@@ -1281,6 +1300,12 @@ export class ChartExplorerCard extends LitElement {
     }
     if (this._usesBuckets(row)) {
       const buckets = this._buckets(row);
+      const heat = cursor !== undefined ? this._heatValueAt(row, cursor) : undefined;
+      if (heat) {
+        const reading = this._numberReading(view, heat.value);
+        if (heat.hours < 2 || !Number.isFinite(heat.value)) return reading;
+        return { ...reading, unit: reading.unit ? `${reading.unit} · ${heat.hours} hours` : `${heat.hours} hours` };
+      }
       if (cursor !== undefined) return this._numberReading(view, buckets ? bucketAt(buckets, cursor) : NaN);
       const type = this._config?.chartType;
       if (type === 'pie' || type === 'donut') {
@@ -1466,7 +1491,7 @@ export class ChartExplorerCard extends LitElement {
 
   /** color_thresholds: the gradient comes from where the axes put the values, known only after the layout, so it follows every full draw. */
   private _applyThresholds(chart: EChartsType, input: PlotInput): void {
-    const patch = thresholdPatch(input, (axisIndex, value) => Number(chart.convertToPixel({ yAxisIndex: axisIndex }, value)), 0, chart.getHeight());
+    const patch = thresholdPatch(input, (axisIndex, value) => Number(chart.convertToPixel({ yAxisIndex: axisIndex }, value)), 0, plotBottom(chart));
     if (patch) chart.setOption(patch);
   }
 
@@ -1745,14 +1770,29 @@ export class ChartExplorerCard extends LitElement {
     if (row && isStateKind(this._kind(row))) return this._stateHeat(row).cells;
     const buckets = row ? this._buckets(row) : undefined;
     if (!buckets) return [];
-    const cells: HeatCell[] = [];
-    buckets.t.forEach((start, i) => {
-      const value = buckets.v[i];
-      if (!Number.isFinite(value)) return;
-      const day = startOfUnit(start, 'day', this._weekStart);
-      cells.push({ day, dayEnd: addUnits(day, 'day', 1), hour: new Date(start).getHours(), value });
-    });
-    return cells;
+    return this._heatHours(buckets).map(({ day, dayEnd, hour, value }) => ({ day, dayEnd, hour, value }));
+  }
+
+  /** A row's hours as heatmap cells, worked out once per loaded data. */
+  private _heatHours(buckets: RowBuckets): HeatHour[] {
+    let hours = this._heatHoursMemo.get(buckets);
+    if (!hours) {
+      hours = heatHours(buckets);
+      this._heatHoursMemo.set(buckets, hours);
+    }
+    return hours;
+  }
+
+  /**
+   * A row's value at `time` on a heatmap: its cell's mean, or a meter's rise
+   * over the cell, which covers 2 hours where clocks went back.
+   */
+  private _heatValueAt(row: EntityConfig, time: number): { value: number; hours: number } | undefined {
+    if (this._config?.chartType !== 'heatmap') return undefined;
+    const buckets = this._usesBuckets(row) ? this._buckets(row) : undefined;
+    if (!buckets) return undefined;
+    const cell = heatHourAt(this._heatHours(buckets), time);
+    return cell ? { value: cell.total ?? cell.value, hours: cell.hours } : { value: NaN, hours: 1 };
   }
 
   /** Each hour of an entity with states, in the colour of the state that held longest in it. */
@@ -1765,7 +1805,7 @@ export class ChartExplorerCard extends LitElement {
     const heat: StateHeat = { key, periods: [], cells: [], states: [] };
     const until = w ? Math.min(w.end, now) : 0;
     if (w && until > w.start) {
-      heat.periods = periodStates(this._series(row), periodEdges(w.start, until, 'hour', this._weekStart), until);
+      heat.periods = mergeHourPeriods(periodStates(this._series(row), periodEdges(w.start, until, 'hour', this._weekStart), until));
       const hours = new Map<string, number>();
       for (const period of heat.periods) {
         const state = mainState(period.durations);
@@ -1788,8 +1828,8 @@ export class ChartExplorerCard extends LitElement {
   }
 
   /** The hour containing `time` on a heatmap of states, with the state that held longest in it. */
-  private _heatHour(row: EntityConfig, time: number): { period?: PeriodStates; state?: string } {
-    const period = this._stateHeat(row).periods.find((item) => time >= item.start && time < item.end);
+  private _heatHour(row: EntityConfig, time: number): { period?: HeatPeriod; state?: string } {
+    const period = heatHourAt(this._stateHeat(row).periods, time);
     return { period, state: period && mainState(period.durations) };
   }
 
@@ -1800,6 +1840,7 @@ export class ChartExplorerCard extends LitElement {
     const parts = [...period.durations]
       .sort((a, b) => b[1] - a[1])
       .map(([item, ms], i) => (i === 0 ? this._minutes(ms) : `${this._stateLabel(row, item)} ${this._minutes(ms)}`));
+    if (period.hours > 1) parts.push(`${period.hours} hours`);
     return { text: this._stateLabel(row, state), unit: parts.join(' · '), numeric: false, color: this._stateTextColor(row, state) };
   }
 
@@ -1980,16 +2021,21 @@ export class ChartExplorerCard extends LitElement {
       return state === undefined ? '-' : this._stateLabel(row, state);
     }
     const buckets = this._usesBuckets(row) ? this._buckets(row) : undefined;
-    const value = this._attributeList(row)
-      ? listValueAt(this._attribute(row), ms)
-      : buckets
-        ? bucketAt(buckets, ms)
-        : ms > this._latest(row)
-          ? NaN
-          : this._lineValue(row, ms);
+    const heat = this._heatValueAt(row, ms);
+    const value = heat
+      ? heat.value
+      : this._attributeList(row)
+        ? listValueAt(this._attribute(row), ms)
+        : buckets
+          ? bucketAt(buckets, ms)
+          : ms > this._latest(row)
+            ? NaN
+            : this._lineValue(row, ms);
     if (!Number.isFinite(value)) return '-';
-    const text = this._numbers.format(value, view.decimals);
-    return view.unit && view.row.showUnit ? `${text} ${view.unit}` : text;
+    const number = this._numbers.format(value, view.decimals);
+    const text = view.unit && view.row.showUnit ? `${number} ${view.unit}` : number;
+    // The hour repeated when clocks go back is one heatmap cell over two hours.
+    return heat && heat.hours > 1 ? `${text} · ${heat.hours} hours` : text;
   }
 
   /** The tooltip's colour key: the state's colour for timelines and bands, otherwise the entity colour. */
@@ -2193,6 +2239,7 @@ export class ChartExplorerCard extends LitElement {
       await saveFile(new Blob([text], { type: 'text/csv;charset=utf-8' }), exportFileName(config.title, w, 'csv'));
     } catch (err) {
       console.error('chart-explorer-card: CSV export failed', err);
+      debugError('CSV export', err);
       this._notice = `${t('export_failed')} ${errorText(err)}`;
       this.requestUpdate();
     }
@@ -2317,6 +2364,7 @@ export class ChartExplorerCard extends LitElement {
       await saveFile(blob, exportFileName(config.title, w, 'png'));
     } catch (err) {
       console.error('chart-explorer-card: PNG export failed', err);
+      debugError('PNG export', err);
       this._notice = `${t('export_failed')} ${errorText(err)}`;
       this.requestUpdate();
     }

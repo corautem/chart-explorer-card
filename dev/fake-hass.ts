@@ -355,10 +355,10 @@ export const ENTITIES: FakeEntity[] = [
   },
 ];
 
-/** Eight noisy sensors reporting every 30 seconds, for the load check. */
-export function addLoadEntities(): string[] {
+/** Noisy sensors reporting every 30 seconds (eight unless told otherwise), for the load check. */
+export function addLoadEntities(count = 8): string[] {
   const ids: string[] = [];
-  for (let n = 1; n <= 8; n++) {
+  for (let n = 1; n <= count; n++) {
     const id = `sensor.demo_load_${n}`;
     ids.push(id);
     if (!ENTITIES.some((e) => e.id === id)) {
@@ -374,6 +374,54 @@ export function addLoadEntities(): string[] {
     }
   }
   return ids;
+}
+
+const LOAD_STATES = ['idle', 'heating', 'hot_water', 'defrost', 'cooling', 'boost', 'eco', 'away', 'frost', 'pump_run', 'fan_only', 'standby'];
+
+/** Sensors with text states that change about every minute, twelve states in all, for the load check's timelines. */
+export function addLoadStateEntities(count = 3): string[] {
+  const ids: string[] = [];
+  for (let n = 1; n <= count; n++) {
+    const id = `sensor.demo_load_state_${n}`;
+    ids.push(id);
+    if (!ENTITIES.some((e) => e.id === id)) {
+      ENTITIES.push({
+        id,
+        name: `Demo load state ${n}`,
+        interval: MINUTE,
+        value: (t) => LOAD_STATES[Math.floor(((noise(Math.floor(t / MINUTE), 60 + n) + 1) / 2) * LOAD_STATES.length) % LOAD_STATES.length],
+      });
+    }
+  }
+  return ids;
+}
+
+/** One sensor whose attribute `slots` lists three values every five minutes, from a week ago to two days ahead, for the load check. */
+export function addLoadListEntity(): string {
+  const id = 'sensor.demo_load_list';
+  if (!ENTITIES.some((e) => e.id === id)) {
+    ENTITIES.push({
+      id,
+      name: 'Demo load list',
+      unit: 'W',
+      interval: 5 * MINUTE,
+      precision: 1,
+      value: (t) => 800 + 300 * daily(t),
+      extra: (now) => ({
+        slots: Array.from({ length: 9 * 288 }, (_, k) => {
+          const at = aligned(now, 5 * MINUTE) + (k - 7 * 288) * 5 * MINUTE;
+          const step = Math.floor(at / (5 * MINUTE));
+          return {
+            period_start: new Date(at).toISOString(),
+            a: Math.round((800 + 300 * daily(at) + 40 * noise(step, 71)) * 10) / 10,
+            b: Math.round((500 + 200 * daily(at) + 40 * noise(step, 72)) * 10) / 10,
+            c: Math.round((200 + 100 * daily(at) + 20 * noise(step, 73)) * 10) / 10,
+          };
+        }),
+      }),
+    });
+  }
+  return id;
 }
 
 function stateText(entity: FakeEntity, t: number): string {

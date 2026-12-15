@@ -63,7 +63,8 @@ export interface PlotTimelineRow {
   name: string;
   faded: boolean;
   /** Parts with no colour (unavailable or unknown) are drawn striped. */
-  segments: { start: number; end: number; color?: string; label: string }[];
+  /** `duration` follows the state label where it fits whole. */
+  segments: { start: number; end: number; color?: string; label: string; duration?: string }[];
 }
 
 export interface TimelineSettings {
@@ -629,13 +630,17 @@ function timelineSeries(
       const children: Record<string, unknown>[] = [
         { type: 'rect', shape: { x: x0, y: top, width: x1 - x0 - gap, height, r: round }, style: { fill, opacity } },
       ];
-      if (segment.color && strips.labels && x1 - x0 > 44 && height >= 12) {
+      const state = strips.labels ? segment.label : '';
+      const full = segment.duration ? (state ? `${state} · ${segment.duration}` : segment.duration) : state;
+      // A rough text width: the length shows only when it fits whole, while a long state name is cut short.
+      const text = full !== state && full.length * labelSize * 0.6 <= x1 - x0 - 8 ? full : state;
+      if (segment.color && text && x1 - x0 > 44 && height >= 12) {
         children.push({
           type: 'text',
           x: x0 + 4,
           y: top + height / 2,
           style: {
-            text: segment.label,
+            text,
             fill: readableOn(segment.color, theme),
             font: `${labelSize}px ${theme.fontFamily}`,
             verticalAlign: 'middle',

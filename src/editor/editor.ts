@@ -369,6 +369,7 @@ class ChartExplorerCardEditor extends LitElement {
   /** The helper text, led by the default when the saved config sets another value. */
   private _helper = (schema: Field) => {
     if (schema.name === 'fade_rescale' && this._form.y_axis_zero) return t('fade_rescale_off');
+    if (schema.name === 'state_times_placement' && this._form.state_times_placement === 'tooltip' && !this._form.tooltip) return t('state_times_tooltip_off');
     const help = this._help ? HELPERS[schema.name] : undefined;
     const base = BASE_FORM[schema.name];
     if (!this._changedKeys.has(schema.name) || base === undefined) return help;

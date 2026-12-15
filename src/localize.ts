@@ -1,5 +1,6 @@
 import { MINUTE, fixedLengthMs, quickFromMinutes, type QuickRange } from './time/duration';
 import type { PresetId, RangeItem, Span } from './time/range';
+import type { StateTimes } from './config';
 
 const STRINGS = {
   previous: 'Previous period',
@@ -38,6 +39,7 @@ const STRINGS = {
   reset_defaults: 'the defaults',
   reset_all: 'Reset all settings',
   fade_rescale_off: 'Off while Always include zero is on: zero stays on the axis.',
+  state_times_tooltip_off: 'The tooltip is off (Lines and tooltip), so state times and totals show nowhere.',
   help_text: 'Help text',
   undo: 'Undo',
   change_order: 'Change order',
@@ -187,7 +189,50 @@ function spanName(span: Span): string {
   return `${from[0].toUpperCase()}${from.slice(1)} to ${amountName(end.range)} ${end.ahead ? 'ahead' : 'ago'}`;
 }
 
-/** Text on a toolbar button: "45m" for lengths, "-12h…+48h" for spans, the preset name otherwise. */
+/** "45 s", "12 min", "1 h 28 min", "3 d 4 h". */
+export function durationName(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${Math.max(0, seconds)} s`;
+  const minutes = Math.round(ms / MINUTE);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  return hours % 24 ? `${Math.floor(hours / 24)} d ${hours % 24} h` : `${hours / 24} d`;
+}
+
+/** One stretch of a state: its start and end as written, and whether the data holds them. */
+export interface Stretch {
+  start: string;
+  end: string;
+  length: number;
+  /** The state began before the loaded data, so `start` is where the data begins. */
+  startOpen: boolean;
+  /** The state lasts past the loaded data, so `end` is where the data ends. */
+  endOpen: boolean;
+  /** The state still holds now. */
+  ongoing: boolean;
+}
+
+/**
+ * A stretch as `show` asks: "06:00 – 06:40 · 40 min", "since 16:40 · 13 min". A start or
+ * end the data does not hold reads "until 17:20" or "from 22:10", and the length "over 27 min".
+ */
+export function stretchLabel(show: Exclude<StateTimes, 'off'>, s: Stretch): string {
+  const open = s.startOpen || s.endOpen;
+  if (show === 'duration') return `${open ? 'over' : 'for'} ${durationName(s.length)}`;
+  const times = s.startOpen
+    ? s.ongoing ? `since before ${s.start}` : s.endOpen ? 'whole window' : `until ${s.end}`
+    : s.ongoing ? `since ${s.start}` : s.endOpen ? `from ${s.start}` : `${s.start} – ${s.end}`;
+  return show === 'both' && !open ? `${times} · ${durationName(s.length)}` : times;
+}
+
+/** "6 h 20 min in view · 8 times", led by the states counted when they are not the one shown. */
+export function totalLabel(time: number, count: number | undefined, states?: string): string {
+  const times = count === undefined ? '' : ` · ${count === 1 ? 'once' : `${count} times`}`;
+  const body = time > 0 ? `${durationName(time)} in view${times}` : 'none in view';
+  return states ? `${states}: ${body}` : body;
+}
+
 export function buttonLabel(item: RangeItem): string {
   if (item.kind === 'span') return spanButton(item.span);
   return item.kind === 'length' ? item.quick.id : presetName(item.id);

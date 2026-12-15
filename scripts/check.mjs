@@ -3030,6 +3030,47 @@ try {
     );
   }
 
+  {
+    // State times and totals (issue #8): the values row with and without hover, the placement, the per-entity
+    // switch, and lengths inside the strips: none on a part cut off by the window, one on the part running at now.
+    const entities = [
+      { entity: 'binary_sensor.demo_heating', name: 'Heating', type: 'band' },
+      { entity: 'sensor.demo_heat_pump_status', name: 'Status', type: 'timeline' },
+      { entity: 'switch.demo_dc_load_enabled', name: 'DC load', type: 'timeline', show_state_times: false },
+    ];
+    const times = async (set, hover) => {
+      const config = { default_range: '24h', entities, state_times: 'both', state_totals: 'time_count', ...set };
+      const { page, context, errors } = await open('?only=1&live=0&set=' + encodeURIComponent(JSON.stringify(config)));
+      await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card(), { timeout: 10000 });
+      await page.waitForTimeout(300);
+      if (hover) {
+        const box = await page.locator(`${card()} .chart-wrap`).boundingBox();
+        await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.4);
+        await page.waitForTimeout(300);
+      }
+      const items = await page.locator(`${card()} .item`).evaluateAll((els) => els.map((el) => [...el.querySelectorAll('.stretch')].map((s) => s.textContent.trim())));
+      const strip = await page.evaluate((sel) => {
+        const segments = document.querySelector(sel)._drawn?.timeline?.rows.find((row) => row.name === 'Status')?.segments ?? [];
+        return { first: segments[0]?.duration, last: segments.at(-1)?.duration, any: segments.some((s) => s.duration) };
+      }, card());
+      await context.close();
+      return { items, strip, errors };
+    };
+    const hovered = await times({}, true);
+    const status = hovered.items[1] ?? [];
+    check('state times load without errors', hovered.errors.length === 0, hovered.errors.join(' | '));
+    check('state times: on hover a strip shows start, end and length, then its total', /^\d\d:\d\d – \d\d:\d\d · /.test(status[0] ?? '') && / in view · /.test(status[1] ?? ''), status.join(' / '));
+    check('state times: an entity with show_state_times off shows none', (hovered.items[2] ?? ['x']).length === 0, (hovered.items[2] ?? []).join(' / '));
+    const idle = await times({}, false);
+    check('state times: without hover the current state reads since', /^since /.test(idle.items[1]?.[0] ?? ''), (idle.items[1] ?? []).join(' / '));
+    const tooltipOnly = await times({ state_times_placement: 'tooltip', tooltip: true }, true);
+    check('state times: Tooltip only leaves the values row without them', tooltipOnly.items.every((texts) => texts.length === 0), tooltipOnly.items.flat().join(' / '));
+    const strips = await times({ default_range: '6h', timeline_durations: true, state_times: 'off', state_totals: 'off' }, false);
+    check('strip lengths: the part cut off by the window start has none, the part running at now has one', strips.strip.first === undefined && typeof strips.strip.last === 'string', `first ${strips.strip.first}, last ${strips.strip.last}`);
+    const shifted = await times({ default_range: '6h', timeline_durations: true, entities: entities.map((e) => (e.name === 'Status' ? { ...e, time_shift: '-1d' } : e)) }, false);
+    check('strip lengths: a shifted strip cut off at now has no length on its last part', shifted.strip.any && shifted.strip.last === undefined, `last ${shifted.strip.last}`);
+  }
+
   // ---- Load check (npm run check -- --perf) ----
   // Reports only: no limits, because timings on this machine move by tens of milliseconds between runs.
   if (process.argv.includes('--perf')) {

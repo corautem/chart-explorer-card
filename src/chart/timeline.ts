@@ -1,4 +1,5 @@
 import type { Series } from '../data/types';
+import { indexAtOrBefore } from '../data/series';
 
 export interface Segment {
   start: number;
@@ -51,6 +52,54 @@ export function timelineSegments(series: Series, start: number, end: number, min
   }
   flush();
   return out;
+}
+
+/**
+ * The stretch the state at `ms` held: from the change into it to the change out
+ * of it (`end` undefined while no change follows in the data). `first` marks a
+ * stretch that starts with the data, so its real start may be earlier.
+ */
+export function stretchAt(series: Series, ms: number): { start: number; end?: number; first: boolean } | undefined {
+  const { t, s } = series;
+  const at = indexAtOrBefore(t, ms);
+  if (!s || at < 0) return undefined;
+  let i = at;
+  while (i > 0 && s[i - 1] === s[at]) i--;
+  let j = at + 1;
+  while (j < t.length && s[j] === s[at]) j++;
+  return { start: t[i], end: j < t.length ? t[j] : undefined, first: i === 0 };
+}
+
+/**
+ * The time inside [start, end) in states that `match`, how many stretches of them
+ * show there (matching neighbours count as one), and which of them occur.
+ */
+export function stateTotal(
+  series: Series,
+  start: number,
+  end: number,
+  match: (state: string) => boolean,
+): { time: number; count: number; seen: string[] } {
+  const { t, s } = series;
+  let time = 0;
+  let count = 0;
+  let inside = false;
+  const seen: string[] = [];
+  if (!s) return { time, count, seen };
+  for (let i = 0; i < t.length; i++) {
+    const from = Math.max(t[i], start);
+    const to = Math.min(i + 1 < t.length ? t[i + 1] : end, end);
+    if (to <= from) continue;
+    const state = s[i] ?? '';
+    const on = match(state);
+    if (on) {
+      time += to - from;
+      if (!inside) count++;
+      if (!seen.includes(state)) seen.push(state);
+    }
+    inside = on;
+  }
+  return { time, count, seen };
 }
 
 /** How long each state held inside [start, end), for pie charts of states. */

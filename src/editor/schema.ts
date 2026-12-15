@@ -28,6 +28,10 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   timeline_row_height: 22,
   timeline_names: true,
   timeline_labels: true,
+  timeline_durations: false,
+  state_times: 'off',
+  state_totals: 'off',
+  state_times_placement: 'values_and_tooltip',
   default_range: '24h',
   toolbar_position: 'top',
   height: 250,
@@ -121,6 +125,10 @@ const ORDER = [
   'timeline_row_height',
   'timeline_names',
   'timeline_labels',
+  'timeline_durations',
+  'state_times',
+  'state_totals',
+  'state_times_placement',
   'grid_style',
   'show_now_line',
   'now_offset',
@@ -283,7 +291,17 @@ export function fromForm(form: FormData, original: CardConfigInput, entities: En
 
 // ---- Entities ----
 
-const ENTITY_DEFAULTS = { curve: 'smooth', fill: false, show_in_header: true, show_unit: true, show_name: true, show_in_chart: true, show_range: false, show_extrema: false };
+const ENTITY_DEFAULTS = {
+  curve: 'smooth',
+  fill: false,
+  show_in_header: true,
+  show_unit: true,
+  show_name: true,
+  show_in_chart: true,
+  show_range: false,
+  show_extrema: false,
+  show_state_times: true,
+};
 // state_colors is not listed: the state colour form edits it, and the main form keeps it as it is.
 const ENTITY_KEYS = [
   'entity',
@@ -301,6 +319,8 @@ const ENTITY_KEYS = [
   'attribute',
   'type',
   'on_states',
+  'show_state_times',
+  'total_states',
   'name',
   'color',
   'unit',
@@ -408,6 +428,7 @@ export function entityToForm(item: EntityItem, defaultColor: string, lineWidth =
     statistic: e.statistic ?? 'auto',
     type: e.type ?? 'auto',
     on_states: e.on_states ?? [],
+    total_states: e.total_states ?? [],
   };
 }
 
@@ -468,6 +489,8 @@ export function entityFromForm(form: FormData, original: EntityItem, defaultColo
   if (form.faded === true) out.faded = true;
   if (form.statistic && form.statistic !== 'auto') out.statistic = form.statistic;
   if (Array.isArray(form.on_states) && form.on_states.length) out.on_states = form.on_states;
+  if (form.show_state_times === false) out.show_state_times = false;
+  if (Array.isArray(form.total_states) && form.total_states.length) out.total_states = form.total_states;
   for (const [key, value] of Object.entries(base)) {
     if (!ENTITY_KEYS.includes(key)) out[key] = value;
   }
@@ -484,6 +507,12 @@ export const LABELS: Record<string, string> = {
   timeline_row_height: 'Strip height',
   timeline_names: 'Names above the strips',
   timeline_labels: 'States written inside the strips',
+  timeline_durations: 'Durations written inside the strips',
+  state_times: 'Times of each state',
+  state_totals: 'Total time in the window',
+  state_times_placement: 'Where they show',
+  show_state_times: 'Show times and totals',
+  total_states: 'States the total counts',
   type: 'Draw as',
   on_states: 'States that shade the band',
   default_range: 'Starting window',
@@ -586,6 +615,14 @@ export const HELPERS: Record<string, string> = {
   timeline_row_height: 'Height of each strip in pixels.',
   timeline_names: 'The entity name above each strip, so strips can be told apart.',
   timeline_labels: 'The state, such as Standby, inside each part of a strip that is wide enough.',
+  timeline_durations:
+    'How long each part of a strip lasted, such as "Heating · 40 min", where it fits. A part cut off by the edge of the window has none. On long windows a part can include changes too short to draw.',
+  state_times:
+    'For timeline strips and bands: when the state under the cursor began and ended, and how long it lasted, such as "06:00 – 06:40 · 40 min". Without the cursor, the current state: "since 16:40 · 13 min". A state that began before the window reads "until 17:20", as its start is not known.',
+  state_totals:
+    "How long the state under the cursor (without it, the current state) held over the window, such as \"6 h 20 min in view · 8 times\". A band counts the time it is shaded. An entity's page can choose other states to count.",
+  state_times_placement:
+    'The values row follows the cursor only while the tooltip is off; with it on, the row shows the current state. Tooltip only needs the tooltip on, under Lines and tooltip.',
   type: 'For Lines, Areas and Bars charts. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states, such as a heat pump status, as a strip under the chart. A band shades the chart behind the lines while the entity is on. A pie, donut or heatmap counts an entity drawn as a strip or band by its states, and any other by its numbers.',
   on_states: 'Leave empty to shade every state except off, idle, standby and the like.',
   default_range: 'The window the card opens with: any quick range, menu entry or preset.',
@@ -956,6 +993,28 @@ const TIMELINE_SCHEMA: unknown[] = [
   { name: 'timeline_labels', selector: { boolean: {} } },
 ];
 
+const STATE_TIMES_SCHEMA: unknown[] = [
+  {
+    name: 'state_times',
+    selector: select([
+      ['off', 'Off'],
+      ['start_end', 'Start and end'],
+      ['duration', 'Duration'],
+      ['both', 'Start, end and duration'],
+    ]),
+  },
+  { name: 'state_totals', selector: select([['off', 'Off'], ['time', 'Total time'], ['time_count', 'Total time and count']]) },
+  {
+    name: 'state_times_placement',
+    selector: select([
+      ['values_and_tooltip', 'Values row and tooltip'],
+      ['tooltip', 'Tooltip only'],
+      ['values', 'Values row only'],
+    ]),
+  },
+  { name: 'timeline_durations', selector: { boolean: {} } },
+];
+
 const PERFORMANCE_SCHEMA: unknown[] = [
   { name: 'lightweight', selector: { boolean: {} } },
   { name: 'animation', selector: { boolean: {} } },
@@ -1007,6 +1066,8 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 
 /** Explanations on the entity page where they differ from the card-wide ones. */
 export const ENTITY_HELPERS: Record<string, string> = {
+  show_state_times: 'Shows the times and totals chosen under Times and durations on the Style tab; off leaves them out for this entity.',
+  total_states: 'Leave empty to count the state under the cursor, or for a band the states that shade it.',
   average_over: 'A length such as 30min, 1h or 1d. Each point of the line becomes the average of that length before it, so noisy readings look smooth. Leave empty to draw the values as recorded.',
   color_thresholds:
     "Colours the part of the line at or above each value, up to the next one; the part below the lowest value keeps the entity's colour. Values are in the entity's own unit.",
@@ -1151,7 +1212,7 @@ export function valueFieldLabel(name: string): string {
 }
 
 interface EntitySection {
-  id: 'e-line' | 'e-show' | 'e-number' | 'e-data';
+  id: 'e-line' | 'e-show' | 'e-times' | 'e-number' | 'e-data';
   title: string;
   schema: unknown[];
 }
@@ -1245,6 +1306,16 @@ export function entityParts(
       { name: 'show_name', selector: { boolean: {} } },
     ],
   });
+  if (kind === 'timeline' || kind === 'band') {
+    sections.push({
+      id: 'e-times',
+      title: 'Times and durations',
+      schema: [
+        { name: 'show_state_times', selector: { boolean: {} } },
+        { name: 'total_states', selector: { select: { multiple: true, mode: 'list', options: states.map((state) => ({ value: state, label: state })) } } },
+      ],
+    });
+  }
   if (numeric) {
     sections.push({
       id: 'e-number',
@@ -1398,6 +1469,10 @@ export function sectionSummary(section: EntitySection, d: FormData): string {
     case 'e-show': {
       const where = d.show_in_chart && d.show_in_header ? 'Chart and values row' : d.show_in_chart ? 'Chart only' : d.show_in_header ? 'Values row only' : 'Hidden';
       return `${where} · name ${d.show_name ? 'shown' : 'hidden'}`;
+    }
+    case 'e-times': {
+      const counted = (d.total_states as string[] | undefined) ?? [];
+      return `${d.show_state_times ? 'Shown' : 'Hidden'} · total of ${counted.length ? counted.join(', ') : 'the state shown'}`;
     }
     case 'e-number':
       return (
@@ -1554,6 +1629,24 @@ export const GROUPS: Group[] = [
     summary: (f) =>
       `${f.timeline_row_height} px · ` +
       (f.timeline_names && f.timeline_labels ? 'names and states' : f.timeline_names ? 'names' : f.timeline_labels ? 'states' : 'plain strips'),
+  },
+  {
+    tab: 'style',
+    id: 'state-times',
+    title: 'Times and durations',
+    fold: true,
+    schema: () => STATE_TIMES_SCHEMA,
+    summary: (f) => {
+      const say = (name: string) => label(STATE_TIMES_SCHEMA, name, f);
+      const shown = f.state_times !== 'off' || f.state_totals !== 'off';
+      const parts = [
+        ...(f.state_times === 'off' ? [] : [say('state_times')]),
+        ...(f.state_totals === 'off' ? [] : [say('state_totals')]),
+        ...(shown && f.state_times_placement !== 'values_and_tooltip' ? [say('state_times_placement')] : []),
+        ...(f.timeline_durations ? ['durations in strips'] : []),
+      ];
+      return parts.length ? parts.map((part, i) => (i ? part.toLowerCase() : part)).join(' · ') : 'Off';
+    },
   },
 
   {

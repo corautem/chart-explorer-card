@@ -12,6 +12,12 @@ export type ValuePosition = 'above' | 'below' | 'left' | 'right';
 export const VALUE_ACTIONS = ['more_info', 'line_focus', 'none'] as const;
 export type ValueAction = (typeof VALUE_ACTIONS)[number];
 export type ValuesColor = 'value' | 'name' | 'both' | 'dot' | 'line' | 'bar_bottom';
+/** What timelines and bands tell about the state at the cursor: when it began and ended, how long it lasted, or both. */
+export type StateTimes = 'off' | 'start_end' | 'duration' | 'both';
+/** The time a timeline or band spent in a state over the window, alone or with how many times. */
+export type StateTotals = 'off' | 'time' | 'time_count';
+/** Where state times and totals show. */
+export type StateTimesPlacement = 'values_and_tooltip' | 'tooltip' | 'values';
 /** How the values row spreads across the card. */
 export type ValuesAlign = 'left' | 'center' | 'right' | 'spread' | 'even';
 /** What dragging across the chart does. */
@@ -105,6 +111,10 @@ export interface EntityConfigInput {
   state_colors?: Record<string, string>;
   /** States that shade a band; by default every state except off, idle, standby and the like. */
   on_states?: string[];
+  /** False leaves this timeline's or band's state times and totals out. */
+  show_state_times?: boolean;
+  /** The states the total counts; by default the state under the cursor, or a band's shaded states. */
+  total_states?: string[];
 }
 
 export type ScaleSide = 'left' | 'right' | 'none';
@@ -145,6 +155,8 @@ export interface CardConfigInput {
   timeline_row_height?: number;
   timeline_names?: boolean;
   timeline_labels?: boolean;
+  /** Each part's length after its state inside the strips, where it fits. */
+  timeline_durations?: boolean;
   default_range?: string;
   /** Toolbar buttons and menu entries: lengths such as 45m or presets such as today. */
   quick_ranges?: string[];
@@ -157,6 +169,9 @@ export interface CardConfigInput {
   lightweight?: boolean;
   animation?: boolean;
   show_now_line?: boolean;
+  state_times?: StateTimes;
+  state_totals?: StateTotals;
+  state_times_placement?: StateTimesPlacement;
   /** Older name for x_padding_right. */
   now_offset?: string | number;
   y_padding_top?: number | string;
@@ -282,6 +297,8 @@ export interface EntityConfig {
   type: EntityType;
   stateColors: Record<string, string>;
   onStates?: string[];
+  showStateTimes: boolean;
+  totalStates?: string[];
 }
 
 export interface DataSettings {
@@ -304,7 +321,7 @@ export interface CardConfig {
   stacked: boolean;
   period: BarPeriod;
   /** Strips for entities with text or on/off states, under the lines. */
-  timeline: { rowHeight: number; names: boolean; labels: boolean };
+  timeline: { rowHeight: number; names: boolean; labels: boolean; durations: boolean };
   defaultRange: RangeSpec;
   quickRanges: RangeItem[];
   presets: RangeItem[];
@@ -315,6 +332,8 @@ export interface CardConfig {
   lightweight: boolean;
   animation: boolean;
   showNowLine: boolean;
+  /** Timelines and bands: the state's start, end and length, its total over the window, and where these show. */
+  stateTimes: { show: StateTimes; totals: StateTotals; placement: StateTimesPlacement };
   /** Empty space above the highest and below the lowest value, as fractions of the value range; 0 ends the scale at the value. */
   yPadding: { top: number; bottom: number };
   /** Empty space before the start and after the end of the window. */
@@ -375,13 +394,13 @@ const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
  */
 const CARD_KEYS = new Set([
   'type', 'view_layout', 'grid_options', 'layout_options', 'visibility',
-  'entities', 'title', 'chart_type', 'period', 'stacked', 'timeline_row_height', 'timeline_names', 'timeline_labels',
+  'entities', 'title', 'chart_type', 'period', 'stacked', 'timeline_row_height', 'timeline_names', 'timeline_labels', 'timeline_durations',
   'default_range', 'quick_ranges', 'unused_quick_ranges', 'presets', 'unused_presets', 'toolbar_position', 'show_range_label', 'show_arrows',
   'show_now_button', 'show_quick_ranges', 'show_presets_menu', 'show_download', 'drag_action', 'corner_radius',
   'toolbar_background', 'toolbar_color', 'values_placement', 'value_position', 'values_color', 'name_align', 'value_size',
   'name_size', 'values_align', 'values_gap', 'show_names', 'line_focus', 'value_tap_action', 'value_hold_action',
   'y_padding_top', 'y_padding_bottom', 'x_padding_left', 'x_padding_right', 'now_offset', 'height', 'line_width',
-  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'show_now_line', 'x_axis_show',
+  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'show_now_line', 'state_times', 'state_totals', 'state_times_placement', 'x_axis_show',
   'x_axis_label_size', 'x_axis_grid', 'y_axis_show', 'y_axis_label_size', 'y_axis_grid', 'grid_style', 'y_axis_units',
   'y_axis_zero', 'csv_separator', 'csv_decimal', 'csv_fill', 'data_source', 'statistic', 'raw_max_hours',
   'five_minute_max_days', 'hourly_max_days', 'y_axes', 'reference_lines',
@@ -390,7 +409,7 @@ const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
   'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over', 'show_extrema',
-  'color_thresholds', 'color_thresholds_blend',
+  'color_thresholds', 'color_thresholds_blend', 'show_state_times', 'total_states',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
@@ -464,6 +483,7 @@ export function normalizeConfig(input: unknown): CardConfig {
       rowHeight: clamp(positiveNumber(c.timeline_row_height, 'timeline_row_height', 22), 8, 80),
       names: bool(c.timeline_names, 'timeline_names', true),
       labels: bool(c.timeline_labels, 'timeline_labels', true),
+      durations: bool(c.timeline_durations, 'timeline_durations', false),
     },
     defaultRange,
     quickRanges,
@@ -475,6 +495,11 @@ export function normalizeConfig(input: unknown): CardConfig {
     lightweight,
     animation: bool(c.animation, 'animation', !lightweight),
     showNowLine: bool(c.show_now_line, 'show_now_line', true),
+    stateTimes: {
+      show: oneOf(c.state_times, 'state_times', ['off', 'start_end', 'duration', 'both'], 'off'),
+      totals: oneOf(c.state_totals, 'state_totals', ['off', 'time', 'time_count'], 'off'),
+      placement: oneOf(c.state_times_placement, 'state_times_placement', ['values_and_tooltip', 'tooltip', 'values'], 'values_and_tooltip'),
+    },
     yPadding: {
       top: share(c.y_padding_top, 'y_padding_top', 5),
       bottom: share(c.y_padding_bottom, 'y_padding_bottom', 5),
@@ -648,6 +673,8 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     type: oneOf(e.type, `${where} type`, ENTITY_TYPES, 'auto'),
     stateColors: stateColors(e.state_colors, `${where} state_colors`),
     onStates: e.on_states === undefined ? undefined : stringList(e.on_states, `${where} on_states`),
+    showStateTimes: bool(e.show_state_times, `${where} show_state_times`, true),
+    totalStates: e.total_states === undefined ? undefined : stringList(e.total_states, `${where} total_states`),
   };
 }
 

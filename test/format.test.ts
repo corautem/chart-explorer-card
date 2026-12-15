@@ -8,6 +8,7 @@ import {
   toDatetimeLocal,
 } from '../src/time/format';
 import { exportFileName } from '../src/export/filename';
+import { durationName, stretchLabel, totalLabel, type Stretch } from '../src/localize';
 import { NumberFormatter, decimalsOf, stateToNumber } from '../src/number';
 
 const local = (y: number, m: number, d: number, h = 0, min = 0, s = 0) =>
@@ -47,6 +48,15 @@ describe('range label', () => {
     expect(us.hourLabel(6)).toMatch(/^6:00\sAM$/);
     expect(us.axisLabel(local(2026, 10, 27), 24 * 3_600_000)).toBe('Tue 27');
     expect(us.cursorLabel(local(2026, 10, 27, 20, 5, 9), 3_600_000, false)).toMatch(/^Tue, Oct 27 8:05:09\sPM$/);
+  });
+
+  it('writes a moment in a stretch with seconds on short windows and the date on another day', () => {
+    const hour = 3_600_000;
+    const at = local(2026, 10, 30, 14, 25, 30);
+    expect(fmt.momentLabel(at, at, hour)).toBe('14:25:30');
+    expect(fmt.momentLabel(at, at, 2 * hour)).toBe('14:25:30');
+    expect(fmt.momentLabel(at, at, 6 * hour)).toBe('14:25');
+    expect(fmt.momentLabel(local(2026, 10, 29, 14, 25), at, 6 * hour)).toBe('Thu 29 Oct 14:25');
   });
 
   it('keeps the leading zero on a 24-hour clock and other languages as they are', () => {
@@ -122,5 +132,37 @@ describe('numbers', () => {
     expect(stateToNumber('unavailable')).toBeNaN();
     expect(stateToNumber('')).toBeNaN();
     expect(stateToNumber(undefined)).toBeNaN();
+  });
+});
+
+describe('state times wording', () => {
+  const MIN = 60_000;
+  const stretch = (s: Partial<Stretch>): Stretch => ({ start: '06:00', end: '06:40', length: 40 * MIN, startOpen: false, endOpen: false, ongoing: false, ...s });
+  const cases: [string, Stretch, string, string, string][] = [
+    ['ended', stretch({}), '06:00 – 06:40', 'for 40 min', '06:00 – 06:40 · 40 min'],
+    ['ongoing', stretch({ start: '16:40', length: 13 * MIN, ongoing: true }), 'since 16:40', 'for 13 min', 'since 16:40 · 13 min'],
+    ['began before the data', stretch({ start: '16:53', end: '17:20', length: 27 * MIN, startOpen: true }), 'until 17:20', 'over 27 min', 'until 17:20'],
+    ['lasts past the data', stretch({ start: '22:10', end: '23:59', length: 110 * MIN, endOpen: true }), 'from 22:10', 'over 1 h 50 min', 'from 22:10'],
+    ['began before the data and still holds', stretch({ start: '08:00', length: 540 * MIN, startOpen: true, ongoing: true }), 'since before 08:00', 'over 9 h', 'since before 08:00'],
+    ['the whole window', stretch({ length: 1440 * MIN, startOpen: true, endOpen: true }), 'whole window', 'over 1 d', 'whole window'],
+  ];
+  it.each(cases)('%s', (_, s, startEnd, duration, both) => {
+    expect(stretchLabel('start_end', s)).toBe(startEnd);
+    expect(stretchLabel('duration', s)).toBe(duration);
+    expect(stretchLabel('both', s)).toBe(both);
+  });
+
+  it('writes lengths and totals', () => {
+    expect([durationName(45_000), durationName(12 * MIN), durationName(88 * MIN), durationName(120 * MIN), durationName(76 * 60 * MIN)]).toEqual([
+      '45 s',
+      '12 min',
+      '1 h 28 min',
+      '2 h',
+      '3 d 4 h',
+    ]);
+    expect(totalLabel(380 * MIN, undefined)).toBe('6 h 20 min in view');
+    expect(totalLabel(380 * MIN, 8)).toBe('6 h 20 min in view · 8 times');
+    expect(totalLabel(40 * MIN, 1, 'Heating')).toBe('Heating: 40 min in view · once');
+    expect(totalLabel(0, 0, 'Heating')).toBe('Heating: none in view');
   });
 });

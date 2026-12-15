@@ -526,6 +526,13 @@ export const cardStyles = css`
     margin-left: 0.2em;
     letter-spacing: 0;
   }
+  .item .stretch {
+    display: block;
+    font-size: var(--name-size, 12px);
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--secondary-text-color);
+  }
   .item .value.text {
     font-size: calc(var(--value-size, 22px) * 0.72);
   }
@@ -709,6 +716,10 @@ export const cardStyles = css`
     width: 12px;
     height: 2px;
     border-radius: 1px;
+  }
+  .tooltip-stretch {
+    color: var(--secondary-text-color);
+    padding-left: 18px;
   }
   .tooltip-name {
     flex: 1;

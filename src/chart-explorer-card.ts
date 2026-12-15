@@ -50,7 +50,7 @@ import {
 import { buildPieOption, donutTotal, pieCentre, type PlotPie } from './chart/pie';
 import { buildHeatmapOption, heatColor, valueRange, type HeatCell } from './chart/heatmap';
 import { isMissingState, isOnState, isQuietState, stateColor } from './chart/states';
-import { mainState, periodStates, stateDurations, timelineSegments } from './chart/timeline';
+import { mainState, periodStates, stateDurations, stateTotal, stretchAt, timelineSegments } from './chart/timeline';
 import { inkOn, readableColor, readTheme, seriesColor, shadeColor, withAlpha, type Theme } from './chart/theme';
 import { InteractionController, type InteractionHost } from './chart/interaction';
 import { isStateKind, kindSettled, rowKind, type RowKind } from './rows';
@@ -58,7 +58,7 @@ import { buildCsv, buildPieCsv, type CsvColumn, type CsvSlice } from './export/c
 import { saveFile } from './export/download';
 import { exportFileName } from './export/filename';
 import { chartPng } from './export/png';
-import { buttonLabel, menuLabel, presetName, t, type StringKey } from './localize';
+import { buttonLabel, durationName, menuLabel, presetName, stretchLabel, t, totalLabel, type StringKey } from './localize';
 import { icon } from './ui/icons';
 import { cardStyles } from './ui/styles';
 import { version as VERSION } from '../package.json';
@@ -92,6 +92,10 @@ interface Reading {
   title?: string;
   /** Colour of the value when it is not the entity colour: the colour of a state. */
   color?: string;
+  /** With state_times: when the state began and ended, and for how long. */
+  stretch?: string;
+  /** With state_totals: the time spent in the state over the window. */
+  total?: string;
 }
 
 /** A row's values per period, as bars, pie totals or heatmap cells use them. */
@@ -230,6 +234,8 @@ export class ChartExplorerCard extends LitElement {
   /** How each row is drawn, worked out once Home Assistant's states are known. */
   private readonly _kinds = new Map<string, RowKind>();
   private readonly _stateLabels = new Map<string, string>();
+  /** State totals per series, by window, end and states counted; see _totalText. */
+  private readonly _totals = new WeakMap<Series, Map<string, { time: number; count: number; seen: string[] }>>();
   private readonly _bucketMemo = new Map<string, { version: number; buckets?: RowBuckets }>();
   private readonly _heatHoursMemo = new WeakMap<RowBuckets, HeatHour[]>();
   /** Edges of the plot above the timeline strips, measured after each layout. */
@@ -1266,7 +1272,7 @@ export class ChartExplorerCard extends LitElement {
         if (cursor !== undefined && this._isHeatStates(row)) return this._heatHourReading(row, cursor);
         const state = future ? undefined : stateAt(this._series(row), at);
         if (state === undefined) return { text: '-', numeric: false };
-        return { text: this._stateLabel(row, state), numeric: false, color: this._stateTextColor(row, state) };
+        return { text: this._stateLabel(row, state), numeric: false, color: this._stateTextColor(row, state), stretch: this._stretchText(row, at, 'values'), total: this._totalText(row, at, 'values') };
       }
       const state = this._hass?.states[row.entity];
       if (!state) return { text: 'n/a', numeric: false, title: t('not_found') };
@@ -1275,6 +1281,8 @@ export class ChartExplorerCard extends LitElement {
         numeric: false,
         title: this._title(row),
         color: this._stateTextColor(row, state.state),
+        stretch: this._stretchText(row, undefined, 'values'),
+        total: this._totalText(row, undefined, 'values'),
       };
     }
     if (row.ratio) {
@@ -1651,6 +1659,8 @@ export class ChartExplorerCard extends LitElement {
     }));
 
     const until = Math.min(axis.end, now);
+    // The axis end trails now by the render delay, so test the window instead of until === now.
+    const reachesNow = (row: EntityConfig) => this._window !== undefined && containsNow(this._window, this._latest(row, now) - MINUTE);
     const bands: PlotBand[] = drawn
       .filter((_, i) => kinds[i] === 'band')
       .map((row) => ({
@@ -1672,6 +1682,11 @@ export class ChartExplorerCard extends LitElement {
             ...segment,
             color: this._stateColor(row, segment.state),
             label: this._stateLabel(row, segment.state),
+            // A part cut off by the start or a past end of the axis has no known length.
+            duration:
+              config.timeline.durations && segment.start > Math.max(axis.start, this._series(row).t[0]) && (segment.end < until || reachesNow(row))
+                ? durationName(segment.end - segment.start)
+                : undefined,
           }))
         : [],
     }));
@@ -2036,6 +2051,77 @@ export class ChartExplorerCard extends LitElement {
     const text = view.unit && view.row.showUnit ? `${number} ${view.unit}` : number;
     // The hour repeated when clocks go back is one heatmap cell over two hours.
     return heat && heat.hours > 1 ? `${text} · ${heat.hours} hours` : text;
+  }
+
+  /** Whether state times and totals show for this row in the values row or the tooltip. */
+  private _timesShown(row: EntityConfig, where: 'values' | 'tooltip'): boolean {
+    const config = this._config;
+    if (!config || !row.showStateTimes || !isStateKind(this._kind(row))) return false;
+    const type = config.chartType;
+    const placement = config.stateTimes.placement;
+    return type !== 'pie' && type !== 'donut' && type !== 'heatmap' && (placement === 'values_and_tooltip' || placement === where);
+  }
+
+  /** With state_times, the stretch of the state at `ms`, or of the current state without `ms`. */
+  private _stretchText(row: EntityConfig, ms: number | undefined, where: 'values' | 'tooltip'): string | undefined {
+    const show = this._config?.stateTimes.show;
+    if (show === undefined || show === 'off' || !this._timesShown(row, where)) return undefined;
+    const now = Date.now();
+    const live = this._hass?.states[row.entity];
+    // Home Assistant knows when the current state began, also when that is before the loaded data.
+    const since = live && !row.timeShift && !row.attribute ? Date.parse(live.last_changed) : NaN;
+    const latest = this._latest(row, now);
+    // A rolling window's end moves once a minute, so that minute counts as the present.
+    const reachesNow = this._window !== undefined && containsNow(this._window, latest - MINUTE);
+    // The current state: from the loaded data, as drawn, when the window reaches the present.
+    if (ms === undefined && reachesNow) ms = latest;
+    const length = this._window ? this._window.end - this._window.start : Infinity;
+    const day = ms ?? now;
+    const time = (at: number) => this._times.momentLabel(at, day, length);
+    if (ms === undefined) {
+      if (!Number.isFinite(since)) return undefined;
+      return stretchLabel(show, { start: time(since), end: '', length: now - since, startOpen: false, endOpen: false, ongoing: true });
+    }
+    const series = this._series(row);
+    const stretch = stretchAt(series, ms);
+    if (!stretch) return undefined;
+    const ongoing = stretch.end === undefined && reachesNow;
+    const known = ongoing && stretch.first && live?.state === stateAt(series, ms) && since <= stretch.start;
+    const start = known ? since : stretch.start;
+    const end = stretch.end ?? (ongoing ? latest : Math.min(this._window?.end ?? latest, latest));
+    return stretchLabel(show, {
+      start: time(start),
+      end: time(end),
+      length: end - start,
+      startOpen: stretch.first && !known,
+      endOpen: stretch.end === undefined && !ongoing,
+      ongoing,
+    });
+  }
+
+  /**
+   * With state_totals, the time in the window spent in the state at `ms` (the
+   * current state without it), in a band's shaded states, or in the entity's total_states.
+   */
+  private _totalText(row: EntityConfig, ms: number | undefined, where: 'values' | 'tooltip'): string | undefined {
+    const totals = this._config?.stateTimes.totals;
+    if (totals === undefined || totals === 'off' || !this._timesShown(row, where) || !this._window || !this._data) return undefined;
+    const series = this._series(row);
+    const latest = this._latest(row, Date.now());
+    const chosen = row.totalStates;
+    const band = !chosen && this._kind(row) === 'band';
+    const state = chosen || band ? undefined : stateAt(series, Math.min(ms ?? latest, latest));
+    if (!chosen && !band && state === undefined) return undefined;
+    const match = chosen ? (s: string) => chosen.includes(s) : band ? (s: string) => isOnState(row, s) : (s: string) => s === state;
+    // Whole seconds, so pointer moves over a live window reuse the sum.
+    const end = Math.floor(Math.min(this._window.end, latest) / 1000) * 1000;
+    const key = `${this._window.start}|${end}|${series.t.length}|${chosen ? `in:${JSON.stringify(chosen)}` : band ? 'band' : `is:${state}`}`;
+    let cache = this._totals.get(series);
+    if (!cache || cache.size > 50) this._totals.set(series, (cache = new Map()));
+    let total = cache.get(key);
+    if (!total) cache.set(key, (total = stateTotal(series, this._window.start, end, match)));
+    const names = chosen ?? (band ? total.seen : []);
+    return totalLabel(total.time, totals === 'time_count' ? total.count : undefined, names.map((s) => this._stateLabel(row, s)).join(', ') || undefined);
   }
 
   /** The tooltip's colour key: the state's colour for timelines and bands, otherwise the entity colour. */
@@ -2631,7 +2717,7 @@ export class ChartExplorerCard extends LitElement {
           class="value ${reading.numeric ? '' : 'text'}"
           style=${reading.color ? `color:${reading.color}` : nothing}
           title=${named ? title : `${view.name}: ${title}`}
-          aria-label=${`${view.name} ${reading.text}${reading.unit ? ` ${reading.unit}` : ''}`}
+          aria-label=${`${view.name} ${reading.text}${reading.unit ? ` ${reading.unit}` : ''}${reading.stretch ? `, ${reading.stretch}` : ''}${reading.total ? `, ${reading.total}` : ''}`}
           @pointerdown=${(e: PointerEvent) => this._holdStart(e, row)}
           @pointermove=${(e: PointerEvent) => {
             const from = this._holdFrom;
@@ -2646,7 +2732,9 @@ export class ChartExplorerCard extends LitElement {
             else this._valueAction(row, this._config?.valueTapAction ?? 'more_info');
           }}
         >
-          ${reading.text}${reading.unit ? html`<span class="unit">${reading.unit}</span>` : nothing}
+          ${reading.text}${reading.unit ? html`<span class="unit">${reading.unit}</span>` : nothing}${reading.stretch
+            ? html`<span class="stretch">${reading.stretch}</span>`
+            : nothing}${reading.total ? html`<span class="stretch">${reading.total}</span>` : nothing}
         </button>
         ${named
           ? html`<button
@@ -2696,7 +2784,7 @@ export class ChartExplorerCard extends LitElement {
       .filter((row) => row.showInChart && !this._faded.has(row.key))
       .map((row) => {
         const view = this._view(row);
-        return { view, text: this._textAt(view, time) };
+        return { view, text: this._textAt(view, time), stretch: this._stretchText(row, time, 'tooltip'), total: this._totalText(row, time, 'tooltip') };
       })
       .filter(({ text }) => text !== '-');
     const length = (this._window?.end ?? 0) - (this._window?.start ?? 0);
@@ -2707,10 +2795,12 @@ export class ChartExplorerCard extends LitElement {
     >
       <div class="tooltip-time">${this._times.cursorLabel(time, length, dateOnly)}</div>
       ${rows.map(
-        ({ view, text }) => html`<div class="tooltip-row">
-          <span class="key" style=${`background:${this._keyColor(view, time)}`}></span
-          ><span class="tooltip-name">${view.name}</span><b>${text}</b>
-        </div>`,
+        ({ view, text, stretch, total }) => html`<div class="tooltip-row">
+            <span class="key" style=${`background:${this._keyColor(view, time)}`}></span
+            ><span class="tooltip-name">${view.name}</span><b>${text}</b>
+          </div>
+          ${stretch ? html`<div class="tooltip-stretch">${stretch}</div>` : nothing}
+          ${total ? html`<div class="tooltip-stretch">${total}</div>` : nothing}`,
       )}
     </div>`;
   }

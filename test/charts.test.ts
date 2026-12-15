@@ -3,7 +3,7 @@ import { normalizeConfig } from '../src/config';
 import type { HassEntity, HomeAssistant } from '../src/ha-types';
 import { hasTextStates, kindSettled, rowKind, textStatesInHistory } from '../src/rows';
 import { isOnState, stateColor } from '../src/chart/states';
-import { mainState, periodStates, stateDurations, timelineSegments } from '../src/chart/timeline';
+import { mainState, periodStates, stateDurations, stateTotal, stretchAt, timelineSegments } from '../src/chart/timeline';
 import { placeBars, stripNames, thresholdGradient, thresholdPatch, timelineHeight, type PlotInput, type PlotSeries } from '../src/chart/timeseries';
 import { pickSide, scaleSides } from '../src/units';
 import type { ScaleSide } from '../src/config';
@@ -147,6 +147,21 @@ describe('timeline', () => {
       { start: 30, end: 60, state: 'c' },
       { start: 60, end: 70, state: 'a' },
     ]);
+  });
+
+  it('finds the stretch of the state at a moment', () => {
+    expect(stretchAt(series, 15)).toEqual({ start: 0, end: 20, first: true });
+    expect(stretchAt(series, 25)).toEqual({ start: 20, end: 30, first: false });
+    expect(stretchAt(series, 65)).toEqual({ start: 60, end: undefined, first: false });
+    expect(stretchAt(series, -1)).toBeUndefined();
+  });
+
+  it('adds up the time in chosen states and counts their stretches', () => {
+    expect(stateTotal(series, 0, 70, (s) => s === 'b')).toEqual({ time: 11, count: 2, seen: ['b'] });
+    // b and c follow each other from 20 to 60: one stretch.
+    expect(stateTotal(series, 0, 70, (s) => s === 'b' || s === 'c')).toEqual({ time: 40, count: 1, seen: ['b', 'c'] });
+    expect(stateTotal(series, 5, 25, (s) => s === 'a')).toEqual({ time: 15, count: 1, seen: ['a'] });
+    expect(stateTotal(series, 0, 70, (s) => s === 'z')).toEqual({ time: 0, count: 0, seen: [] });
   });
 
   it('adds up the time in each state', () => {
@@ -525,13 +540,33 @@ describe('chart settings', () => {
       timeline_row_height: 30,
     });
     expect([c.chartType, c.stacked, c.period]).toEqual(['bar', true, 'week']);
-    expect(c.timeline).toEqual({ rowHeight: 30, names: true, labels: true });
+    expect(c.timeline).toEqual({ rowHeight: 30, names: true, labels: true, durations: false });
     expect(c.entities[0]).toMatchObject({ type: 'band', stateColors: { standby: '#888888' }, onStates: ['on'] });
     const plain = normalizeConfig({ entities: ['sensor.a'] });
     expect([plain.chartType, plain.period, plain.entities[0].type]).toEqual(['line', 'auto', 'auto']);
     expect(() => normalizeConfig({ entities: ['sensor.a'], chart_type: 'radar' as never })).toThrow(/chart_type/);
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', type: 'dots' as never }] })).toThrow(/type/);
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', state_colors: ['red'] as never }] })).toThrow(/state_colors/);
+  });
+
+  it('reads the state times settings', () => {
+    const plain = normalizeConfig({ entities: ['sensor.a'] });
+    expect(plain.stateTimes).toEqual({ show: 'off', totals: 'off', placement: 'values_and_tooltip' });
+    expect(plain.entities[0]).toMatchObject({ showStateTimes: true, totalStates: undefined });
+    const c = normalizeConfig({
+      entities: [{ entity: 'sensor.a', show_state_times: false, total_states: ['heating'] }],
+      state_times: 'both',
+      state_totals: 'time_count',
+      state_times_placement: 'tooltip',
+      timeline_durations: true,
+    });
+    expect(c.stateTimes).toEqual({ show: 'both', totals: 'time_count', placement: 'tooltip' });
+    expect(c.timeline.durations).toBe(true);
+    expect(c.entities[0]).toMatchObject({ showStateTimes: false, totalStates: ['heating'] });
+    expect(() => normalizeConfig({ entities: ['sensor.a'], state_times: 'always' as never })).toThrow(/state_times/);
+    expect(() => normalizeConfig({ entities: ['sensor.a'], state_totals: true as never })).toThrow(/state_totals/);
+    expect(() => normalizeConfig({ entities: ['sensor.a'], state_times_placement: 'hover' as never })).toThrow(/state_times_placement/);
+    expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', total_states: 'on' as never }] })).toThrow(/total_states/);
   });
 });
 

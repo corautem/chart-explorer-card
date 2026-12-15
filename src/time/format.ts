@@ -98,6 +98,13 @@ export class TimeFormatter {
     return `${this.datePart(date, thisYear)} ${time}`;
   }
 
+  /** A moment in a stretch of state: the time, with seconds as the cursor has them, and the date when it is not on `day`'s date. */
+  momentLabel(ms: number, day: number, windowLength: number): string {
+    const date = new Date(ms);
+    const time = windowLength <= 2 * HOUR ? this.timeSeconds.format(date) : this.time.format(date);
+    return date.toDateString() === new Date(day).toDateString() ? time : `${this.datePart(date, new Date().getFullYear())} ${time}`;
+  }
+
   /** An hour of the day, such as "06:00" or "6:00 AM", for the heatmap's scale. */
   hourLabel(hour: number): string {
     return this.time.format(new Date(2026, 0, 1, hour, 0, 0));

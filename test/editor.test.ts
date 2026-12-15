@@ -663,6 +663,20 @@ describe('editor resets', () => {
     expect(ENTITY_NAMES.filter((name) => schemas.NO_RESET.includes(name)).sort()).toEqual(['attribute_name', 'entity']);
   });
 
+  it('writes the state times settings only when they differ from the defaults, and sums them up', () => {
+    const form = toForm(base);
+    expect([form.state_times, form.state_totals, form.state_times_placement, form.timeline_durations]).toEqual(['off', 'off', 'values_and_tooltip', false]);
+    const group = schemas.GROUPS.find((g) => g.id === 'state-times')!;
+    expect(group.summary?.(form)).toBe('Off');
+    const changed = { ...form, state_times: 'both', state_times_placement: 'tooltip', timeline_durations: true };
+    const out = fromForm(changed, base, ['sensor.a']);
+    expect(out).toMatchObject({ state_times: 'both', state_times_placement: 'tooltip', timeline_durations: true });
+    expect('state_totals' in out).toBe(false);
+    expect(group.summary?.(changed)).toBe('Start, end and duration · tooltip only · durations in strips');
+    const entity = entityFromForm({ ...entityToForm('sensor.a', '#000000'), show_state_times: false, total_states: ['heating'] }, 'sensor.a', '#000000');
+    expect(entity).toEqual({ entity: 'sensor.a', show_state_times: false, total_states: ['heating'] });
+  });
+
   it("resetting an entity's field puts it back and leaves its other fields as they were", () => {
     const full = {
       entity: 'sensor.a',
@@ -671,6 +685,8 @@ describe('editor resets', () => {
       color: '#123456',
       type: 'bar',
       on_states: ['on'],
+      show_state_times: false,
+      total_states: ['on'],
       curve: 'step',
       line_style: 'dashed',
       width: 3,

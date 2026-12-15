@@ -30,7 +30,7 @@ New states arrive through the connection the dashboard already has; the card doe
 - The last column is `time_utc`, the same moment in UTC as ISO 8601, such as `2026-10-25T00:30:00Z`. It tells apart the two rows of the hour that repeats when the clocks go back, where `time` shows the same local time twice.
 - The first row is at the window start and holds the values the lines enter the window with.
 - After that, each row is a moment when at least one entity changed. Other cells in the row stay blank (`csv_fill: previous` repeats the last value instead).
-- Entities with states get their state as text, such as `standby`.
+- Entities with states get their state as text, as Home Assistant records it, such as `standby`, also when `state_names` renames it.
 - Bars and heatmaps give one row per period (15 minutes, hour, day, week, month, quarter or year), with the time the period starts: a quarter that begins on 1 April is `2026-04-01 00:00:00`, a year `2026-01-01 00:00:00`. The tooltip shows the time under the cursor, as for every bar. A heatmap of states gives the state that held longest in each hour, then one column per state with its minutes in that hour. The hour repeated when the clocks go back is one row with up to 120 minutes.
 - A pie gives one row per slice with `name`, `value`, `unit` and `percent`, and no time columns; for an entity with states, the hours spent in each state.
 - The file is UTF-8 with a byte order mark, so Excel reads `°C` correctly. For European Excel, use `csv_separator: ";"` and `csv_decimal: ","`.

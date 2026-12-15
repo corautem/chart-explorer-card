@@ -125,7 +125,7 @@ const OTHER_KEYS = new Set([
 ]);
 
 /** Options whose keys are text the user chose (state names). */
-const TEXT_KEYED = new Set(['state_colors']);
+const TEXT_KEYED = new Set(['state_colors', 'state_names']);
 
 /** Units Home Assistant and its integrations use; a unit outside the list becomes a placeholder. */
 const UNITS = new Set(
@@ -220,7 +220,7 @@ function redactAny(value: unknown, key: string, colour = false): unknown {
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([k, v]) => [
         textKeyed || !knownKey(k) ? textPlaceholder(k) : k,
-        redactAny(v, textKeyed ? '' : k, textKeyed),
+        redactAny(v, textKeyed ? '' : k, key === 'state_colors'),
       ]),
     );
   }

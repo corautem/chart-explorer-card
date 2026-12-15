@@ -515,6 +515,8 @@ export const LABELS: Record<string, string> = {
   total_states: 'States the total counts',
   type: 'Draw as',
   on_states: 'States that shade the band',
+  state_colors: 'State colours',
+  state_names: 'State names',
   default_range: 'Starting window',
   toolbar_position: 'Toolbar position',
   height: 'Chart height',
@@ -1068,6 +1070,8 @@ export const ADD_ENTITY_SCHEMA: unknown[] = [{ name: 'entity', selector: { entit
 export const ENTITY_HELPERS: Record<string, string> = {
   show_state_times: 'Shows the times and totals chosen under Times and durations on the Style tab; off leaves them out for this entity.',
   total_states: 'Leave empty to count the state under the cursor, or for a band the states that shade it.',
+  state_colors: 'A colour for each state of a timeline strip or band, in the State colours and names group.',
+  state_names: "Shows a state under a name you type, on this card only. Leave the box empty to keep Home Assistant's name.",
   average_over: 'A length such as 30min, 1h or 1d. Each point of the line becomes the average of that length before it, so noisy readings look smooth. Leave empty to draw the values as recorded.',
   color_thresholds:
     "Colours the part of the line at or above each value, up to the next one; the part below the lowest value keeps the entity's colour. Values are in the entity's own unit.",
@@ -1212,7 +1216,8 @@ export function valueFieldLabel(name: string): string {
 }
 
 interface EntitySection {
-  id: 'e-line' | 'e-show' | 'e-times' | 'e-number' | 'e-data';
+  /** state-colors is the group the editor draws itself; it stands in search hits only. */
+  id: 'e-line' | 'e-show' | 'e-times' | 'e-number' | 'e-data' | 'state-colors';
   title: string;
   schema: unknown[];
 }
@@ -1228,6 +1233,7 @@ export function entityParts(
   states: string[] = [],
   list: ListSource = { attributes: [], keys: [], chosen: '' },
   ratio = false,
+  stateLabel: (state: string) => string = (state) => state,
 ): { open: unknown[]; sections: EntitySection[] } {
   const numeric = kind === 'line' || kind === 'bar';
   const numbers = (list.numbers ?? []).filter((name) => !list.attributes.includes(name));
@@ -1268,7 +1274,7 @@ export function entityParts(
   if (kind === 'band') {
     open.push({
       name: 'on_states',
-      selector: { select: { multiple: true, mode: 'list', options: states.map((state) => ({ value: state, label: state })) } },
+      selector: { select: { multiple: true, mode: 'list', options: states.map((state) => ({ value: state, label: stateLabel(state) })) } },
     });
   }
 
@@ -1312,7 +1318,7 @@ export function entityParts(
       title: 'Times and durations',
       schema: [
         { name: 'show_state_times', selector: { boolean: {} } },
-        { name: 'total_states', selector: { select: { multiple: true, mode: 'list', options: states.map((state) => ({ value: state, label: state })) } } },
+        { name: 'total_states', selector: { select: { multiple: true, mode: 'list', options: states.map((state) => ({ value: state, label: stateLabel(state) })) } } },
       ],
     });
   }
@@ -1361,9 +1367,9 @@ export function entitySchema(...args: Parameters<typeof entityParts>): unknown[]
 }
 
 
-/** One colour picker per known state; `state:` keeps them apart from other settings. */
+/** One colour picker and one name box per known state; `state:` and `name:` keep them apart from other settings. */
 export function stateColorSchema(states: string[]): unknown[] {
-  return states.map((state) => ({ name: `state:${state}`, selector: { color_rgb: {} } }));
+  return states.map((state) => grid({ name: `state:${state}`, selector: { color_rgb: {} } }, { name: `name:${state}`, selector: { text: {} } }));
 }
 
 // ---- Groups: one table for the tabs, summaries, changed counts, reset and search ----
@@ -1403,7 +1409,7 @@ export const SHARED_RESETS: Record<string, string[]> = {
   quick_ranges: ['quick_ranges', 'unused_quick_ranges'],
   presets: ['presets', 'unused_presets'],
   'attribute-values': ['attribute_values'],
-  'state-colors': ['state_colors'],
+  'state-colors': ['state_colors', 'state_names'],
 };
 const UNUSED: Record<string, string> = { quick_ranges: 'unused_quick_ranges', presets: 'unused_presets' };
 
@@ -1471,7 +1477,7 @@ export function sectionSummary(section: EntitySection, d: FormData): string {
       return `${where} · name ${d.show_name ? 'shown' : 'hidden'}`;
     }
     case 'e-times': {
-      const counted = (d.total_states as string[] | undefined) ?? [];
+      const counted = ((d.total_states as string[] | undefined) ?? []).map((state) => label(section.schema, 'total_states', { total_states: state }));
       return `${d.show_state_times ? 'Shown' : 'Hidden'} · total of ${counted.length ? counted.join(', ') : 'the state shown'}`;
     }
     case 'e-number':
@@ -1716,7 +1722,12 @@ const SHOWN_WHEN: Record<string, string> = {
 };
 const BARS_WHEN = 'Shown for bar charts, or with an entity drawn as bars';
 
-const ENTITY_PARTS = entityParts();
+const KIND_PLURALS: Record<string, string> = { line: 'lines', bar: 'bars', timeline: 'timeline strips', band: 'bands' };
+/** Each kind of row has its own settings, so search reads the entity page of each kind, lines first. */
+const ENTITY_PARTS = Object.keys(KIND_PLURALS).map((kind) => ({ kind, ...entityParts(kind) }));
+/** The editor draws each state's colour and name itself; these entries stand for them in search. */
+const STATE_LIST: EntitySection = { id: 'state-colors', title: 'State colours and names', schema: [{ name: 'state_colors' }, { name: 'state_names' }] };
+const shownFor = (kinds: string[]) => `Shown for ${new Intl.ListFormat('en-GB').format(kinds.map((kind) => KIND_PLURALS[kind]))}`;
 
 /** Settings whose label, helper text, key or option labels hold every word typed; at most 12. */
 export function findSettings(query: string, form: FormData, narrow: boolean, barsShown = true): Hit[] {
@@ -1738,14 +1749,25 @@ export function findSettings(query: string, form: FormData, narrow: boolean, bar
   const scaleType = fieldsOf(scaleSchema([], true, true)).find((f) => f.name === 'scale_type');
   if (scales && scaleType && matches(scaleType, HELPERS.scale_type)) hits.push({ field: scaleType, group: scales, pointer: true });
   const onEntity = (field: Field) => matches(field, ENTITY_HELPERS[field.name] ?? HELPERS[field.name]);
-  for (const field of fieldsOf(ENTITY_PARTS.open)) if (onEntity(field)) hits.push({ field, entity: {} });
-  for (const section of ENTITY_PARTS.sections) {
-    for (const field of fieldsOf(section.schema)) if (onEntity(field)) hits.push({ field, entity: { section } });
+  // A field is listed once, where it first shows, and says which kinds of row have it unless all do.
+  const kinds = new Map<string, string[]>();
+  const found = new Map<string, Hit>();
+  for (const { kind, open, sections } of ENTITY_PARTS) {
+    const places = [...fieldsOf(open).map((field) => ({ field, section: undefined })), ...sections.flatMap((section) => fieldsOf(section.schema).map((field) => ({ field, section })))];
+    for (const { field, section } of places) {
+      kinds.set(field.name, [...(kinds.get(field.name) ?? []), kind]);
+      if (!found.has(field.name) && onEntity(field)) found.set(field.name, { field, entity: section ? { section } : {} });
+    }
   }
+  for (const [name, hit] of found) {
+    const where = kinds.get(name) ?? [];
+    hits.push(where.length < ENTITY_PARTS.length ? { ...hit, when: shownFor(where) } : hit);
+  }
+  for (const field of fieldsOf(STATE_LIST.schema)) if (onEntity(field)) hits.push({ field, entity: { section: STATE_LIST }, when: shownFor(['timeline', 'band']) });
   // The blend slider is drawn by the thresholds part, not listed in a section.
   const blend = fieldsOf(thresholdBlendSchema())[0];
-  const thresholds = ENTITY_PARTS.sections.find((section) => fieldsOf(section.schema).some((field) => field.name === 'color_thresholds'));
-  if (thresholds && onEntity(blend)) hits.push({ field: blend, entity: { section: thresholds } });
+  const thresholds = ENTITY_PARTS[0].sections.find((section) => fieldsOf(section.schema).some((field) => field.name === 'color_thresholds'));
+  if (thresholds && onEntity(blend)) hits.push({ field: blend, entity: { section: thresholds }, when: shownFor(['line']) });
   return hits.slice(0, 12);
 }
 

@@ -392,6 +392,39 @@ describe('editor colour thresholds', () => {
   });
 });
 
+describe('editor state names', () => {
+  const blue = '#2a78d6';
+  const hit = (query: string, name: string) => schemas.findSettings(query, schemas.BASE_FORM, false).find((h) => h.field.name === name);
+
+  it('and the band and strip options are found by the search box, each saying which rows have it', () => {
+    expect(hit(schemas.LABELS.on_states, 'on_states')).toMatchObject({ entity: {}, when: 'Shown for bands' });
+    for (const name of ['show_state_times', 'total_states']) {
+      expect(hit(schemas.LABELS[name], name), name).toMatchObject({ entity: { section: { id: 'e-times' } }, when: 'Shown for timeline strips and bands' });
+    }
+    expect(schemas.ENTITY_HELPERS.state_names).toBeTruthy();
+    expect(hit(schemas.LABELS.state_names, 'state_names')).toMatchObject({ entity: { section: { id: 'state-colors' } }, when: 'Shown for timeline strips and bands' });
+    expect(hit(schemas.LABELS.show_range, 'show_range')?.when).toBe('Shown for lines');
+    expect(hit(schemas.LABELS.time_shift, 'time_shift')?.when).toBeUndefined();
+  });
+
+  it('name the states in the band and totals lists and the Times summary', () => {
+    const parts = schemas.entityParts('band', 'line', ['heat', 'defrost'], undefined, false, (s) => (s === 'defrost' ? 'Defrost' : s));
+    const all = schemas.fieldsOf([...parts.open, ...parts.sections.flatMap((s) => s.schema)]);
+    const labels = (name: string) => all.find((f) => f.name === name)?.selector?.select?.options.map((o) => o.label);
+    expect(labels('on_states')).toEqual(['heat', 'Defrost']);
+    expect(labels('total_states')).toEqual(['heat', 'Defrost']);
+    const times = parts.sections.find((s) => s.id === 'e-times')!;
+    expect(schemas.sectionSummary(times, { show_state_times: true, total_states: ['defrost', 'heat'] })).toBe('Shown · total of Defrost, heat');
+  });
+
+  it('get a box beside each colour, survive the main form and reset with the colours', () => {
+    expect(schemas.fieldsOf(schemas.stateColorSchema(['on'])).map((f) => f.name)).toEqual(['state:on', 'name:on']);
+    const item = { entity: 'switch.a', type: 'timeline' as const, state_names: { on: 'Running' } };
+    expect(entityFromForm(entityToForm(item, blue), item, blue)).toEqual(item);
+    expect(schemas.resetEntity({ ...item, state_colors: { on: '#ff0000' } }, schemas.SHARED_RESETS['state-colors'])).toEqual({ entity: 'switch.a', type: 'timeline' });
+  });
+});
+
 describe('editor card line width', () => {
   const blue = '#2a78d6';
 
@@ -760,6 +793,7 @@ describe('editor resets', () => {
       color_thresholds: [{ value: 20, color: 'orange' }],
       faded: true,
       state_colors: { on: '#00ff00' },
+      state_names: { on: 'Running' },
     };
     const config = {
       ...everyKeySet(),

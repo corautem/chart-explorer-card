@@ -200,6 +200,23 @@ entities:
 
 The visual editor sets all five: reference lines under Style, Reference lines; the colours and markers in the Line section of the entity's page, and the average in its Scale and data section; the scale type under Style, Scales. Details and limits for each are in [Options](options.md).
 
+![An outdoor temperature line that turns from blue at the bottom through orange at 5 °C to red at 8 °C, each colour fading into the next instead of changing at a hard edge](images/line-blend.png)
+
+`color_thresholds_blend` softens the edges between the colours. At 100, as here, the line fades from its own blue at the bottom of the chart to orange at 5 °C and on to red at 8 °C. Smaller numbers fade only the part of each band just below its threshold. The editor shows it as a slider under the colour thresholds.
+
+```yaml
+entities:
+  - entity: sensor.outdoor_temperature
+    name: Outdoor
+    color: "#1e88e5"
+    color_thresholds:
+      - value: 5
+        color: "#fb8c00"
+      - value: 8
+        color: "#e53935"
+    color_thresholds_blend: 100
+```
+
 ## Forecasts and other lists from attributes
 
 ![Measured solar power with the forecast as a dashed line and a shaded range from the low to the high estimate](images/forecast.png)
@@ -357,8 +374,10 @@ entities:
       standby: "#9e9e9e"
 ```
 
-### State colours
+### State colours and names
 
 A state keeps its colour in every window and on every device. `on` uses the entity's colour, and quiet states (off, idle, standby, closed, not_home and the like) are grey. States an entity lists as options take the palette colours in that order; any other state gets a palette colour picked from its name. Unavailable and unknown stretches are striped, so they never look like a grey state.
 
-`state_colors` sets a colour for any state, unavailable and unknown included. In the editor, the entity page's State colours group has a picker for each state. It lists the entity's own list of states first (if it has one, in that order), then the states it is in now or was in during the last 30 days, A to Z, then Unavailable and Unknown. A state that has not happened in that time can be added by typing its name as Home Assistant records it.
+`state_colors` sets a colour for any state, unavailable and unknown included. In the editor, the entity page's State colours and names group has a colour picker and a name box for each state. It lists the entity's own list of states first (if it has one, in that order), then the states it is in now or was in during the last 30 days, A to Z, then Unavailable and Unknown. A state that has not happened in that time can be added by typing its name as Home Assistant records it.
+
+`state_names` shows a state under a name of your own on this card, such as `defrost: Defrosting` for a state that Home Assistant shows as it is recorded. The card uses that name wherever it shows the state: in the strip, the tooltip, the values row, the totals, the legend, and the pie and heatmap exports. The CSV of a line, bar or timeline chart keeps the state as recorded. An empty name box keeps Home Assistant's name.

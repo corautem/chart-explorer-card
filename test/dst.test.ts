@@ -9,6 +9,7 @@ import type { Buckets, LoadedData } from '../src/data/types';
 import { labelEndIsInclusive, parseRangeSpec, resolveWindow, stepSpec, type RangeSpec } from '../src/time/range';
 import { shownTimes, sourceWindow } from '../src/time/shift';
 import { deviceZone, zonesDiffer } from '../src/time/zone';
+import { springTicks } from '../src/chart/timeseries';
 import { autumn, hours, isMidnight, midnight, spring, type ClockChange } from './clock-changes';
 
 const HOUR = 3_600_000;
@@ -264,5 +265,27 @@ describe.skipIf(!autumn)('raw history after daily statistics', () => {
     });
     const history = log.filter((m) => m.type === 'history/history_during_period').map((m) => Date.parse(String(m.start_time)));
     expect(history).toEqual([midnight(day, 1)]);
+  });
+});
+
+describe.skipIf(!spring)('time axis ticks on the spring change day', () => {
+  // The body runs also where the block is skipped, as in UTC.
+  const at = spring?.at ?? 0;
+  const start = midnight(at);
+  const end = midnight(at, 1);
+  it('fall on whole, even local hours with a two-hour step', () => {
+    // 11 splits of a 23-hour day: ECharts picks a two-hour step.
+    const ticks = springTicks(start, end, 11) ?? [];
+    expect(ticks.length).toBeGreaterThan(9);
+    for (const t of ticks) {
+      expect(t >= start && t <= end).toBe(true);
+      expect([new Date(t).getHours() % 2, new Date(t).getMinutes()]).toEqual([0, 0]);
+    }
+  });
+  it('leave other days, one-hour steps and half-day steps to ECharts', () => {
+    expect(springTicks(midnight(at, 1), midnight(at, 2), 11)).toBeUndefined();
+    expect(springTicks(start, end, 23)).toBeUndefined();
+    expect(springTicks(start, start + 36 * HOUR, 2)).toBeUndefined();
+    if (autumn) expect(springTicks(midnight(autumn.at), midnight(autumn.at, 1), 11)).toBeUndefined();
   });
 });

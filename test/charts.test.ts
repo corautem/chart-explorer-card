@@ -533,7 +533,7 @@ describe('heatmap of states', () => {
 describe('chart settings', () => {
   it('reads chart types, bar periods, timelines and entity kinds', () => {
     const c = normalizeConfig({
-      entities: [{ entity: 'sensor.a', type: 'band', state_colors: { standby: '#888888' }, on_states: ['on'] }],
+      entities: [{ entity: 'sensor.a', type: 'band', state_colors: { standby: '#888888' }, state_names: { standby: 'Resting', off: '' }, on_states: ['on'] }],
       chart_type: 'bar',
       stacked: true,
       period: 'week',
@@ -541,12 +541,13 @@ describe('chart settings', () => {
     });
     expect([c.chartType, c.stacked, c.period]).toEqual(['bar', true, 'week']);
     expect(c.timeline).toEqual({ rowHeight: 30, names: true, labels: true, durations: false });
-    expect(c.entities[0]).toMatchObject({ type: 'band', stateColors: { standby: '#888888' }, onStates: ['on'] });
+    expect(c.entities[0]).toMatchObject({ type: 'band', stateColors: { standby: '#888888' }, stateNames: { standby: 'Resting' }, onStates: ['on'] });
     const plain = normalizeConfig({ entities: ['sensor.a'] });
     expect([plain.chartType, plain.period, plain.entities[0].type]).toEqual(['line', 'auto', 'auto']);
     expect(() => normalizeConfig({ entities: ['sensor.a'], chart_type: 'radar' as never })).toThrow(/chart_type/);
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', type: 'dots' as never }] })).toThrow(/type/);
     expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', state_colors: ['red'] as never }] })).toThrow(/state_colors/);
+    expect(() => normalizeConfig({ entities: [{ entity: 'sensor.a', state_names: 'Resting' as never }] })).toThrow(/state_names must map states to names/);
   });
 
   it('reads the state times settings', () => {

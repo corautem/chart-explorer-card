@@ -53,7 +53,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `values_placement` | `above` | The values row `above` or `below` the chart. |
 | `value_position` | `above` | Where each value sits relative to its name: `above`, `below`, `left` or `right`. |
 | `values_color` | `value` | Where each entity's colour shows in the values row: `value`, `name`, `both`, `dot` or `line` before the name, or `bar_bottom`, a bar under each value and its name. Text in the colour is made darker or lighter where the plain colour would be hard to read. |
-| `name_align` | `left` | How each name lines up with its value when one sits above the other: `left`, `center` or `right`. |
+| `name_align` | `left` | How each name lines up with its value when one sits above the other: `left`, `center` or `right`. A state's time lines under the value follow it. |
 | `value_size` | `22` | Value text size in pixels; the unit is drawn at 60 % of it. |
 | `name_size` | `12` | Name text size in pixels. |
 | `values_align` | `left` | Row alignment, how the entities spread across the card: `left`, `center`, `right`, `spread` (first and last at the edges) or `even` (the same room around each). |
@@ -104,6 +104,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `attribute` | none | Draw values from a list kept in an attribute instead of the recorded history, such as a solar forecast: `{ name, values }`, with one entry per value to draw (`key`, and optionally `name`, `color`, `line_style`, `fill`, `fill_opacity`, `show_in_header`). An attribute that holds a single number, such as `attribute: threshold`, is drawn from its recorded history instead. See [Forecasts and other lists](chart-types.md#forecasts-and-other-lists-from-attributes). |
 | `type` | automatic | How the entity is drawn, for each entity on its own in line, area and bar charts: `line`, `bar`, `timeline` or `band`. Automatic draws numbers as lines (bars in a bar chart) and text or on/off states as a timeline strip. Not used with `attribute`. |
 | `state_colors` | automatic | Colours for states of a timeline or band, such as `{ standby: "#9e9e9e", defrost: "#3987e5" }`. |
+| `state_names` | Home Assistant's names | Names of your own for states of a timeline or band, such as `{ defrost: Defrosting }`, used wherever the card shows the state. The CSV of a line, bar or timeline chart keeps the state as recorded. |
 | `on_states` | all but quiet states | For bands: the states that shade the chart, such as `[heat, defrost]`. |
 | `show_state_times` | `true` | For timeline strips and bands: `false` leaves this entity out of `state_times` and `state_totals`. |
 | `total_states` | none | For timeline strips and bands: the states `state_totals` adds up, such as `[heating, defrost]`, named before the total: "Heating, Defrost: 15 h 20 min in view · 9 times". None counts the state under the cursor, or for a band the states that shade it. |

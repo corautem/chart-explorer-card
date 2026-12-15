@@ -184,6 +184,8 @@ export class ChartExplorerCard extends LitElement {
   private _error?: string;
   private _faded = new Set<string>();
   private _cursor?: number;
+  /** The values row's largest height and item widths since the pointer came onto the chart. */
+  private _valuesHold?: { height: number; widths: number[] };
   private _menu?: Menu;
   private _customFrom = '';
   private _customTo = '';
@@ -421,6 +423,32 @@ export class ChartExplorerCard extends LitElement {
     this._observeToolbar();
     this._checkToolbar();
     if (this._menu) this._fitMenu();
+    this._holdValues(this._cursor !== undefined);
+  }
+
+  /**
+   * While the pointer is on the chart, the values row keeps its largest height and
+   * each item its largest width, so text that grows and shrinks with the pointer
+   * doesn't rewrap the row and move the chart. Both are let go when it leaves.
+   */
+  private _holdValues(hold: boolean): void {
+    if (!hold && !this._valuesHold) return;
+    const values = this.renderRoot.querySelector<HTMLElement>('.values');
+    const items = values ? [...values.querySelectorAll<HTMLElement>(':scope > .item')] : [];
+    if (!hold) {
+      this._valuesHold = undefined;
+      values?.style.removeProperty('min-height');
+      for (const item of items) item.style.removeProperty('min-width');
+      return;
+    }
+    if (!values) return;
+    const kept = (this._valuesHold ??= { height: 0, widths: [] });
+    items.forEach((item, i) => {
+      kept.widths[i] = Math.max(kept.widths[i] ?? 0, item.getBoundingClientRect().width);
+      item.style.minWidth = `${kept.widths[i]}px`;
+    });
+    kept.height = Math.max(kept.height, values.getBoundingClientRect().height);
+    values.style.minHeight = `${kept.height}px`;
   }
 
   /**
@@ -1204,8 +1232,10 @@ export class ChartExplorerCard extends LitElement {
       : `${problem.id} is a measurement, not a meter: a ratio needs meters with a running total, such as kWh.`;
   }
 
-  /** A state as Home Assistant shows it, such as "Standby" or "Open". */
+  /** A state as the entity's state_names or Home Assistant shows it, such as "Standby" or "Open". */
   private _stateLabel(row: EntityConfig, state: string): string {
+    const own = row.stateNames[state];
+    if (own) return own;
     const key = `${row.entity}|${state}`;
     let label = this._stateLabels.get(key);
     if (label === undefined) {
@@ -1337,7 +1367,7 @@ export class ChartExplorerCard extends LitElement {
     const title = this._title(row);
     const value = stateToNumber(state.state) * (row.multiply ?? 1);
     if (Number.isNaN(value)) {
-      return { text: this._hass?.formatEntityState?.(state) ?? state.state, numeric: false, title };
+      return { text: this._stateLabel(row, state.state), numeric: false, title };
     }
     return { ...this._numberReading(view, value), title };
   }
@@ -1418,6 +1448,8 @@ export class ChartExplorerCard extends LitElement {
 
   private _setCursor(time: number | undefined): void {
     if (time === this._cursor) return;
+    // The row as it was before the pointer came on counts too, so coming on doesn't shrink it.
+    if (this._cursor === undefined) this._holdValues(true);
     this._cursor = time;
     if (this._cursorFrame !== undefined) return;
     this._cursorFrame = requestAnimationFrame(() => {

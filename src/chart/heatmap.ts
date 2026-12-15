@@ -1,6 +1,6 @@
 import type { CardConfig } from '../config';
 import { toHex, toRgb, type Theme } from './theme';
-import { stripes } from './timeseries';
+import { springTicks, stripes } from './timeseries';
 
 export interface HeatCell {
   /** Start and end of the local day, and the hour of day (0 to 23). */
@@ -78,6 +78,7 @@ export function buildHeatmapOption(input: HeatmapInput): Record<string, unknown>
         ...font(input.xAxis.labelSize),
         show: input.xAxis.show,
         hideOverlap: true,
+        customValues: springTicks(input.axisStart, input.axisEnd, input.splitNumber),
         formatter: (value: number) => input.axisTime(value),
       },
       splitLine: { show: false },

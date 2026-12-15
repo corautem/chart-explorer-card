@@ -3051,10 +3051,13 @@ try {
       const items = await page.locator(`${card()} .item`).evaluateAll((els) => els.map((el) => [...el.querySelectorAll('.stretch')].map((s) => s.textContent.trim())));
       const strip = await page.evaluate((sel) => {
         const segments = document.querySelector(sel)._drawn?.timeline?.rows.find((row) => row.name === 'Status')?.segments ?? [];
-        return { first: segments[0]?.duration, last: segments.at(-1)?.duration, any: segments.some((s) => s.duration) };
+        const dc = document.querySelector(sel)._drawn?.timeline?.rows.find((row) => row.name === 'DC load')?.segments ?? [];
+        return { first: segments[0]?.duration, last: segments.at(-1)?.duration, any: segments.some((s) => s.duration), dcLabels: [...new Set(dc.map((s) => s.label))] };
       }, card());
+      const texts = await page.locator(`${card()} .item`).evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
+      const align = await page.locator(`${card()} .item .value`).evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign));
       await context.close();
-      return { items, strip, errors };
+      return { items, strip, texts, align, errors };
     };
     const hovered = await times({}, true);
     const status = hovered.items[1] ?? [];
@@ -3063,12 +3066,52 @@ try {
     check('state times: an entity with show_state_times off shows none', (hovered.items[2] ?? ['x']).length === 0, (hovered.items[2] ?? []).join(' / '));
     const idle = await times({}, false);
     check('state times: without hover the current state reads since', /^since /.test(idle.items[1]?.[0] ?? ''), (idle.items[1] ?? []).join(' / '));
+    const centred = await times({ name_align: 'center' }, false);
+    check('state times: the time lines follow name_align', idle.align[1] === 'left' && centred.align[1] === 'center', `${idle.align[1]} / ${centred.align[1]}`);
+    {
+      // A narrow card wraps the values row, and the time lines change length as the pointer sweeps the chart
+      // (without the hold the row jumps between one and three lines); it only grows until the pointer leaves.
+      const config = { default_range: '24h', entities, state_times: 'both', state_totals: 'off' };
+      const { page, context, errors } = await open('?only=1&live=0&set=' + encodeURIComponent(JSON.stringify(config)));
+      await page.evaluate(() => document.documentElement.style.setProperty('--slot-width', '360px'));
+      await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card(), { timeout: 10000 });
+      await page.waitForTimeout(300);
+      const measure = () =>
+        page.locator(`${card()} .values`).evaluate((values) => ({
+          height: values.getBoundingClientRect().height,
+          widths: [...values.querySelectorAll(':scope > .item')].map((item) => item.getBoundingClientRect().width),
+          texts: [...values.querySelectorAll(':scope > .item .value')].map((value) => value.getBoundingClientRect().width),
+          text: values.textContent.replace(/\s+/g, ' '),
+          held: values.style.minHeight !== '' || [...values.querySelectorAll(':scope > .item')].some((item) => item.style.minWidth !== ''),
+        }));
+      const box = await page.locator(`${card()} .chart-wrap`).boundingBox();
+      const seen = [await measure()];
+      for (let step = 0; step <= 12; step++) {
+        await page.mouse.move(box.x + box.width * (0.05 + step * 0.075), box.y + box.height * 0.4);
+        await page.waitForTimeout(80);
+        seen.push(await measure());
+      }
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(200);
+      const after = await measure();
+      await context.close();
+      const grows = seen.every((s, i) => i === 0 || (s.height >= seen[i - 1].height - 0.5 && s.widths.every((w, j) => w >= seen[i - 1].widths[j] - 0.5)));
+      const shrank = seen.some((s, i) => i > 0 && s.texts.some((w, j) => w < seen[i - 1].texts[j] - 0.5));
+      check('values row: while hovering it keeps its largest height and item widths', errors.length === 0 && shrank && grows, `text shrank: ${shrank}, heights ${seen.map((s) => Math.round(s.height)).join(' ')}`);
+      check('values row: the hold is let go when the pointer leaves the chart', !after.held && seen.at(-1).held, `held after leaving: ${after.held}`);
+    }
     const tooltipOnly = await times({ state_times_placement: 'tooltip', tooltip: true }, true);
     check('state times: Tooltip only leaves the values row without them', tooltipOnly.items.every((texts) => texts.length === 0), tooltipOnly.items.flat().join(' / '));
     const strips = await times({ default_range: '6h', timeline_durations: true, state_times: 'off', state_totals: 'off' }, false);
     check('strip lengths: the part cut off by the window start has none, the part running at now has one', strips.strip.first === undefined && typeof strips.strip.last === 'string', `first ${strips.strip.first}, last ${strips.strip.last}`);
     const shifted = await times({ default_range: '6h', timeline_durations: true, entities: entities.map((e) => (e.name === 'Status' ? { ...e, time_shift: '-1d' } : e)) }, false);
     check('strip lengths: a shifted strip cut off at now has no length on its last part', shifted.strip.any && shifted.strip.last === undefined, `last ${shifted.strip.last}`);
+    const renamed = await times({ state_times: 'off', state_totals: 'off', entities: entities.map((e) => (e.name === 'DC load' ? { ...e, state_names: { on: 'Drawing', off: 'Resting' } } : e)) }, false);
+    check(
+      'state_names renames the states in the strip and the values row',
+      renamed.strip.dcLabels.length > 0 && renamed.strip.dcLabels.every((label) => label === 'Drawing' || label === 'Resting') && /Drawing|Resting/.test(renamed.texts[2] ?? ''),
+      `${renamed.strip.dcLabels.join(', ')} / ${renamed.texts[2]}`,
+    );
   }
 
   // ---- Load check (npm run check -- --perf) ----

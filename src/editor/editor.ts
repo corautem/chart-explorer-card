@@ -954,6 +954,7 @@ class ChartExplorerCardEditor extends LitElement {
               <button class="crumb" ?disabled=${!this._entities.length} @click=${() => this._goToEntity(hit.entity?.section?.id)}>
                 ${t('entity_page')}${hit.entity?.section ? ` › ${hit.entity.section.title}` : ''} · <code>${hit.field.name}</code>
               </button>
+              ${hit.when ? html`<div class="when">${hit.when}</div>` : nothing}
               <div class="pointer">${this._label(hit.field)}</div>
             </div>`,
       )}
@@ -1486,7 +1487,7 @@ class ChartExplorerCardEditor extends LitElement {
     const autoKind = rowKind('auto', chartType, stateObj, recorded);
     if (!chosen && !kindSettled('auto', stateObj, recorded) && !this._seenStates.has(id) && !this._fetching.has(id)) this._fetchStates(id);
     const states = isStateKind(kind) ? this._knownStates(item) : [];
-    const { open, sections } = entityParts(kind, ratio ? (chartType === 'bar' ? 'bar' : 'line') : autoKind, states, list, ratio);
+    const { open, sections } = entityParts(kind, ratio ? (chartType === 'bar' ? 'bar' : 'line') : autoKind, states, list, ratio, (state) => this._shownName(item, state));
     const data = entityToForm(item, defaultColor, this._lineWidth);
     const name = this._displayName(item);
     const reading = this._reading(id);
@@ -1551,6 +1552,7 @@ class ChartExplorerCardEditor extends LitElement {
     if (stateObj) found.add(stateObj.state);
     for (const state of Object.keys(e?.state_colors ?? {})) found.add(state);
     for (const state of e?.on_states ?? []) found.add(state);
+    for (const state of Object.keys(e?.state_names ?? {})) found.add(state);
     for (const state of this._seenStates.get(id) ?? []) found.add(state);
     for (const state of this._addedStates.get(id) ?? []) found.add(state);
     if (!this._seenStates.has(id) && !this._fetching.has(id)) this._fetchStates(id);
@@ -1566,6 +1568,11 @@ class ChartExplorerCardEditor extends LitElement {
   private _stateName(id: string, state: string): string {
     const stateObj = this.hass?.states[id];
     return stateObj && this.hass?.formatEntityState ? this.hass.formatEntityState(stateObj, state) : state;
+  }
+
+  /** A state as the card shows it: the entity's own name for it, or Home Assistant's. */
+  private _shownName(item: EntityItem, state: string): string {
+    return (typeof item === 'string' ? undefined : item.state_names?.[state]) || this._stateName(entityId(item), state);
   }
 
   /** Adds a state typed by hand, so it can get a colour before it has happened. */
@@ -1686,10 +1693,16 @@ class ChartExplorerCardEditor extends LitElement {
   private _renderStateColors(item: EntityItem, index: number, states: string[]) {
     const id = entityId(item);
     const overrides = (typeof item === 'string' ? undefined : item.state_colors) ?? {};
+    const names = (typeof item === 'string' ? undefined : item.state_names) ?? {};
+    const count = Object.keys(overrides).length + Object.keys(names).length;
     const context = this._colorContext(item, index, overrides);
     const data: FormData = {};
-    for (const state of states) data[`state:${state}`] = toRgb(shownColor(state, context));
+    for (const state of states) {
+      data[`state:${state}`] = toRgb(shownColor(state, context));
+      data[`name:${state}`] = names[state] ?? '';
+    }
     const label = (schema: { name: string }) => {
+      if (schema.name.startsWith('name:')) return `${this._stateName(id, schema.name.slice('name:'.length))} shown as`;
       const state = schema.name.slice('state:'.length);
       const name = this._stateName(id, state);
       return isMissingState(state) && !overrides[state] ? `${name} (striped)` : name;
@@ -1699,7 +1712,8 @@ class ChartExplorerCardEditor extends LitElement {
         ? html`<p class="list-help beside">
             Each state keeps its colour. Quiet states such as off and standby are grey until you pick a colour; other states
             get one from their name. Listed first are the entity's own states if it has a list, then the states recorded in
-            the last 30 days, A to Z, then Unavailable and Unknown.
+            the last 30 days, A to Z, then Unavailable and Unknown. A name typed beside a state shows instead of Home Assistant's
+            name on this card; leave it empty to keep Home Assistant's.
           </p>`
         : nothing}
       ${this._gutter(
@@ -1711,17 +1725,16 @@ class ChartExplorerCardEditor extends LitElement {
           .computeLabel=${label}
           @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onStateColors(event, index, states)}
         ></ha-form>`,
-        resetName('State colours', t('reset_automatic_colours')),
-        Object.keys(overrides).length ? () => this._resetEntity(index, SHARED_RESETS['state-colors'], formAt('state-colors')) : undefined,
+        resetName('State colours and names', t('reset_automatic_colours')),
+        count ? () => this._resetEntity(index, SHARED_RESETS['state-colors'], formAt('state-colors')) : undefined,
       )}
       <div class="add-state beside">
         <input type="text" aria-label="State to add" placeholder="Another state, as recorded (such as defrost)" />
         <button @click=${(event: Event) => this._addState(id, event)}>Add</button>
       </div>
     `;
-    const count = Object.keys(overrides).length;
     const reset = () => this._resetEntity(index, SHARED_RESETS['state-colors'], '#head-state-colors');
-    return this._group('state-colors', 'State colours', () => content, undefined, count, count ? reset : undefined);
+    return this._group('state-colors', 'State colours and names', () => content, undefined, count, count ? reset : undefined);
   }
 
   /** Saves only the colours that differ from the automatic ones. */
@@ -1741,6 +1754,15 @@ class ChartExplorerCardEditor extends LitElement {
     }
     if (Object.keys(colors).length) e.state_colors = colors;
     else delete e.state_colors;
+    const names: Record<string, string> = {};
+    for (const [state, name] of Object.entries(e.state_names ?? {})) if (!states.includes(state)) names[state] = name;
+    for (const state of states) {
+      const name = event.detail.value[`name:${state}`];
+      // Kept as typed, spaces included, so a name can be typed word by word.
+      if (typeof name === 'string' && name.trim()) names[state] = name;
+    }
+    if (Object.keys(names).length) e.state_names = names;
+    else delete e.state_names;
     entities[index] = Object.keys(e).length === 1 ? e.entity : e;
     this._commit(entities);
   }

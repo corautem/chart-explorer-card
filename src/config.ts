@@ -109,6 +109,7 @@ export interface EntityConfigInput {
   type?: EntityType;
   /** Colours for states, such as { standby: '#888888' }. */
   state_colors?: Record<string, string>;
+  state_names?: Record<string, string>;
   /** States that shade a band; by default every state except off, idle, standby and the like. */
   on_states?: string[];
   /** False leaves this timeline's or band's state times and totals out. */
@@ -296,6 +297,7 @@ export interface EntityConfig {
   statistic?: StatisticKind;
   type: EntityType;
   stateColors: Record<string, string>;
+  stateNames: Record<string, string>;
   onStates?: string[];
   showStateTimes: boolean;
   totalStates?: string[];
@@ -409,7 +411,7 @@ const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
   'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over', 'show_extrema',
-  'color_thresholds', 'color_thresholds_blend', 'show_state_times', 'total_states',
+  'color_thresholds', 'color_thresholds_blend', 'show_state_times', 'total_states', 'state_names',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
 const REFERENCE_KEYS = new Set(['value', 'name', 'color', 'line_style', 'y_axis']);
@@ -671,7 +673,8 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     faded: bool(e.faded, `${where} faded`, false),
     statistic: e.statistic === undefined ? undefined : oneOf(e.statistic, `${where} statistic`, STATISTICS, 'mean'),
     type: oneOf(e.type, `${where} type`, ENTITY_TYPES, 'auto'),
-    stateColors: stateColors(e.state_colors, `${where} state_colors`),
+    stateColors: stateMap(e.state_colors, `${where} state_colors`, 'colours, such as standby: "#888888"'),
+    stateNames: stateMap(e.state_names, `${where} state_names`, 'names, such as defrost: "Defrost"'),
     onStates: e.on_states === undefined ? undefined : stringList(e.on_states, `${where} on_states`),
     showStateTimes: bool(e.show_state_times, `${where} show_state_times`, true),
     totalStates: e.total_states === undefined ? undefined : stringList(e.total_states, `${where} total_states`),
@@ -786,14 +789,14 @@ function attributeSource(value: unknown, name: string): ParsedAttribute | undefi
   return { name: String(input.name), time: key(input.time), values, value: key(input.value), low: key(input.low), high: key(input.high) };
 }
 
-function stateColors(value: unknown, name: string): Record<string, string> {
+function stateMap(value: unknown, name: string, example: string): Record<string, string> {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(`${name} must map states to colours, such as standby: "#888888".`);
+    throw new Error(`${name} must map states to ${example}.`);
   }
   const out: Record<string, string> = {};
-  for (const [state, color] of Object.entries(value as Record<string, unknown>)) {
-    if (color !== undefined && color !== null && color !== '') out[state] = String(color);
+  for (const [state, text] of Object.entries(value as Record<string, unknown>)) {
+    if (text !== undefined && text !== null && text !== '') out[state] = String(text);
   }
   return out;
 }

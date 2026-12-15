@@ -379,6 +379,8 @@ export const cardStyles = css`
     flex-wrap: wrap;
     gap: 4px var(--values-gap, 18px);
     padding: 8px 0 4px;
+    /* The height held while hovering includes the padding. */
+    box-sizing: border-box;
   }
   .align-center {
     justify-content: center;
@@ -571,12 +573,18 @@ export const cardStyles = css`
   .pos-below .item {
     flex-direction: column-reverse;
   }
-  /* The name lines up with its value when one sits above the other. */
+  /* The name lines up with its value when one sits above the other, and so do the time lines under a state. */
   .name-center:is(.pos-above, .pos-below) .item {
     align-items: center;
   }
+  .name-center:is(.pos-above, .pos-below) .item button {
+    text-align: center;
+  }
   .name-right:is(.pos-above, .pos-below) .item {
     align-items: flex-end;
+  }
+  .name-right:is(.pos-above, .pos-below) .item button {
+    text-align: right;
   }
   .values.below {
     padding: 6px 0 0;

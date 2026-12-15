@@ -1,4 +1,5 @@
 import type { CardConfig, Curve, GridStyle, LineStyle } from '../config';
+import { HOUR } from '../time/duration';
 import { containsNow, type TimeWindow } from '../time/range';
 import { toRgb, withAlpha, type Theme } from './theme';
 
@@ -136,6 +137,26 @@ export interface PlotInput {
   axisNumber(value: number): string;
 }
 
+/**
+ * Axis ticks on whole local hours when a spring clock change falls between the
+ * window's first midnight (just before it, for zones that change at midnight)
+ * and its end. ECharts steps from the skipped hour there
+ * (2:00 becomes 3:00, then 5:00, 7:00), so its ticks land on odd hours. Undefined
+ * elsewhere, and for steps ECharts places right (one hour, or half a day and up).
+ */
+export function springTicks(start: number, end: number, splitNumber: number): number[] | undefined {
+  const approx = (end - start) / splitNumber / HOUR;
+  const midnight = new Date(start).setHours(0, 0, 0, 0);
+  if (approx <= 2 || approx >= 12 || new Date(end).getTimezoneOffset() >= new Date(midnight - 1).getTimezoneOffset()) return undefined;
+  // ECharts' own hour step for this spacing.
+  const step = approx > 6 ? 6 : approx > 3.5 ? 4 : 2;
+  const ticks: number[] = [];
+  for (let t = new Date(start).setMinutes(0, 0, 0); t <= end; t += HOUR) {
+    if (t >= start && new Date(t).getHours() % step === 0) ticks.push(t);
+  }
+  return ticks;
+}
+
 const NOW_LINE_ID = '__now';
 export const FOCUS_DIM = 0.2;
 const LIVE_SLACK = 5 * 60_000;
@@ -205,6 +226,7 @@ export function buildOption(plot: PlotInput): Record<string, unknown> {
   const stripHeight = strips ? timelineHeight(strips.rows.length, strips.rowHeight, strips.names) : 0;
   const top = input.yAxis.units && input.yAxis.show ? 22 : 10;
 
+  const ticks = springTicks(input.axisStart, input.axisEnd, input.splitNumber);
   const timeAxis = (gridIndex: number, labels: boolean, line: boolean, grid: GridStyle) => ({
     type: 'time',
     gridIndex,
@@ -212,11 +234,13 @@ export function buildOption(plot: PlotInput): Record<string, unknown> {
     max: input.axisEnd,
     splitNumber: input.splitNumber,
     axisLine: { show: line, lineStyle: { color: theme.divider } },
-    axisTick: { show: false },
+    // The grid lines follow the ticks, and ECharts draws them at the window's edges too.
+    axisTick: { show: false, customValues: ticks && [input.axisStart, ...ticks, input.axisEnd] },
     axisLabel: {
       ...font(input.xAxis.labelSize),
       show: labels && input.xAxis.show,
       hideOverlap: true,
+      customValues: ticks,
       formatter: (value: number) => input.axisTime(value),
     },
     splitLine: gridLine(grid, theme.divider),

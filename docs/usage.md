@@ -10,6 +10,7 @@ One row, at the top or bottom of the card (`toolbar_position`).
 |---|---|
 | ‹ › | Moves the window by its own length. Calendar windows move by calendar period (This month goes back to the whole of last month); rolling, custom and zoomed windows move by their exact duration. Stepping forward onto the present makes a rolling window live again. |
 | Now | A window of the same length ending now, or the current period for a calendar preset. |
+| Reset | The window the card opens with (`default_range`), after any zoom, step or pick. Greyed out while the card already shows it. A card too narrow to fit it beside the whole dates leaves it out. |
 | Range label | The window shown, for example `Mon 26 Oct 00:00 - Sun 1 Nov 23:59`. Click it to type a custom range. |
 | Presets | A menu. At its top, the quick ranges 1h 6h 12h 24h 7d 30d 1y: rolling windows ending now (set them with `quick_ranges`). Below them the menu entries, by default Today, Yesterday, Tomorrow, This week, Last week, This month, Last month, This year and Last year (set them with `presets`; lengths show as "Past 6 days"). Custom… at the end opens From and To date-and-time fields. The button shows the window picked, such as "Past 24 hours" or "Today". |
 | Download | CSV of what is shown, or a PNG image. |
@@ -59,7 +60,7 @@ Each entity shows its value in its line's colour, made darker or lighter where t
 - Drag sideways to move the time window earlier or later. The chart follows as you drag, and data for parts not loaded yet is fetched while you drag. The card loads half a window extra on each side, so short drags need no new request.
 - Pinch on a touch screen, or hold Ctrl and use the mouse wheel (a trackpad pinch does the same), to zoom around your fingers or the pointer. The chart redraws as you zoom. Plain scrolling still scrolls the page.
 - Hold Shift and drag to select a part to zoom into. With `drag_action: zoom`, a plain drag selects instead of moving.
-- Double-click or double-tap to go back to the window picked in the toolbar.
+- Double-click or double-tap to go back to the window picked in the toolbar. The reset button goes back to the window the card opens with.
 - On touch screens a vertical swipe still scrolls the dashboard.
 - Pies have no time axis, so dragging and zooming do nothing there; the toolbar picks their window.
 

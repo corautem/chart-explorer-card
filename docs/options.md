@@ -43,6 +43,7 @@ The editor saves only what differs from the defaults, so the YAML stays short, a
 | `show_range_label` | `true` | The dates and times in the middle of the toolbar. Turned off, their space stays empty, so nothing else moves into it. |
 | `show_arrows` | `true` | The previous and next arrows. |
 | `show_now_button` | `true` | The Now button. |
+| `show_reset_button` | `true` | The reset button after the › arrow: it goes back to the window the card opens with (`default_range`), and is greyed out while the card shows that window. A card too narrow to fit it beside the whole dates leaves it out. |
 | `show_quick_ranges` | `true` | The quick ranges (1h, 6h…) at the top of the Presets menu. |
 | `show_presets_menu` | `true` | The Presets menu, which holds the quick ranges, the menu entries and Custom…; turned off, none of them are shown. |
 | `show_download` | `true` | The download button. With every toolbar control off, the toolbar row goes. |

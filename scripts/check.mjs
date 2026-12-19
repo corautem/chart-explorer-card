@@ -259,6 +259,74 @@ try {
     check('no page errors during interaction', errors.length === 0, errors.join(' | '));
     await context.close();
   }
+  {
+    // Range clicks load without the 300 ms wait, and the reset button goes back to the starting window.
+    const { page, context, errors } = await open('?only=1&live=0&delay=50');
+    await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card());
+    await page.waitForTimeout(300);
+    const history = () => page.evaluate(() => window.__wsLog.filter((m) => m.type === 'history/history_during_period').length);
+    const reset = page.locator(`${card()} .icon-button[aria-label="Back to the starting window"]`);
+    const greyed = async () => (await reset.getAttribute('aria-disabled')) === 'true';
+    const previous = page.locator(`${card()} .icon-button[aria-label="Previous period"]`);
+    check('the reset button is greyed out at the starting window', (await greyed()) && (await reset.evaluate((b) => getComputedStyle(b).opacity)) === '0.4');
+
+    const atStart = await history();
+    await previous.click();
+    await page.waitForTimeout(150);
+    const single = (await history()) - atStart;
+    check('one click on an arrow sends its request without a wait', single >= 1, String(single));
+    check('after an arrow the reset button is active', !(await greyed()));
+    await page.waitForTimeout(600);
+    const settled = await history();
+    for (let i = 0; i < 5; i++) await previous.click();
+    await page.waitForTimeout(900);
+    const run = (await history()) - settled;
+    check('five fast clicks load the first and the last window only', run >= single && run <= 2 * single, `${run} after ${single}`);
+
+    await reset.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(600);
+    const focused = await page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.getAttribute('aria-label'), card());
+    check('the reset button keeps focus once pressed', focused === 'Back to the starting window' && (await greyed()), String(focused));
+    const back = await activeQuick(page);
+    check('reset goes back to the starting window', back === '24h', back);
+
+    await quick(page, '7d');
+    await page.waitForTimeout(600);
+    const afterPick = !(await greyed());
+    await reset.click();
+    await page.waitForTimeout(600);
+    check('reset works after a pick from the menu', afterPick && (await greyed()) && (await activeQuick(page)) === '24h');
+
+    // Now keeps the zoomed length and clears the zoom history, so a double-click no longer goes back.
+    const box = await page.locator(`${card()} .chart-wrap`).boundingBox();
+    await page.keyboard.down('Shift');
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    await page.waitForTimeout(900);
+    await page.locator(`${card()} .toolbar button`, { hasText: 'Now' }).click();
+    await page.waitForTimeout(600);
+    const afterNow = !(await greyed());
+    await reset.click();
+    await page.waitForTimeout(600);
+    check('reset works after a zoom and Now', afterNow && (await greyed()) && (await activeQuick(page)) === '24h');
+
+    // A pan keeps the length, so Now lands on the starting window again, written as 1d where the default says 24h.
+    await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.5);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(900);
+    const afterPan = !(await greyed());
+    await page.locator(`${card()} .toolbar button`, { hasText: 'Now' }).click();
+    await page.waitForTimeout(600);
+    check('Now after a pan greys the reset button out again', afterPan && (await greyed()));
+    check('no page errors with the reset button', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
 
   // ---- Loading indicator and errors ----
   {
@@ -399,6 +467,31 @@ try {
       check(`toolbar at 240 px (${position}): each date of the range label is whole, on its own line, inside the bar`, !m.cut && m.lines.every((n) => n === 1) && m.bar, JSON.stringify(m));
       await context.close();
     }
+  }
+  {
+    // The reset button gives way before the dates are cut short, and returns when the card is wide again.
+    const { page, context } = await open('?only=1&live=0&width=440', { width: 520, height: 900 });
+    await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card());
+    await page.waitForTimeout(300);
+    const resize = async (width) => {
+      await page.evaluate((px) => document.body.style.setProperty('--slot-width', `${px}px`), width);
+      await page.waitForTimeout(200);
+      return page.evaluate((sel) => {
+        const bar = document.querySelector(sel).shadowRoot.querySelector('.toolbar');
+        return {
+          reset: bar.querySelectorAll('[aria-label="Back to the starting window"]').length,
+          whole: !bar.classList.contains('wrap') && [...bar.querySelector('.label').children].every((s) => s.scrollWidth <= s.clientWidth + 1),
+        };
+      }, card());
+    };
+    let width = 440;
+    const wide = await resize(width);
+    let narrow = wide;
+    while (narrow.reset && width > 300) narrow = await resize((width -= 4));
+    const back = await resize(440);
+    check('narrow card: the reset button gives way before the dates are cut short, and returns on a wide card',
+      wide.reset === 1 && wide.whole && narrow.reset === 0 && narrow.whole && back.reset === 1, `${width} px ${JSON.stringify(narrow)}`);
+    await context.close();
   }
   {
     // toolbar_color and toolbar_background, each through set=.
@@ -911,7 +1004,7 @@ try {
       await page.waitForTimeout(300);
     };
     // The toolbar parts are buttons in a picture of the toolbar, named as in the card.
-    const PARTS = { show_arrows: 'Previous and next arrows', show_now_button: 'Now button', show_range_label: 'Dates and times', show_presets_menu: 'Presets menu', show_download: 'Download button' };
+    const PARTS = { show_arrows: 'Previous and next arrows', show_now_button: 'Now button', show_reset_button: 'Reset button', show_range_label: 'Dates and times', show_presets_menu: 'Presets menu', show_download: 'Download button' };
     const part = (field) => page.locator(PARTS[field] ? `${ed} .mock button[aria-label="${PARTS[field]}"]` : `${ed} [data-field="${field}"]`);
     const group = async (id) => {
       await page.locator(`${ed} .group[data-group="${id}"] .group-head`).click();
@@ -1112,7 +1205,8 @@ try {
     await page.screenshot({ path: `${OUT}/no-label-toolbar.png` });
     await part('show_range_label').click();
     await page.waitForTimeout(300);
-    for (const field of ['show_arrows', 'show_now_button', 'show_download']) {
+    const resetShown = await page.locator(`${card()} .toolbar [aria-label="Back to the starting window"]`).count();
+    for (const field of ['show_arrows', 'show_now_button', 'show_reset_button', 'show_download']) {
       await part(field).click();
       await page.waitForTimeout(200);
     }
@@ -1121,16 +1215,20 @@ try {
       return {
         arrows: bar.querySelectorAll('[aria-label="Previous period"], [aria-label="Next period"]').length,
         now: bar.querySelectorAll('.now').length,
+        reset: bar.querySelectorAll('[aria-label="Back to the starting window"]').length,
         download: bar.querySelectorAll('[aria-label="Download"]').length,
       };
     }, card());
-    check('arrows, Now and download can each be hidden', controls.arrows === 0 && controls.now === 0 && controls.download === 0, JSON.stringify(controls));
+    check('arrows, Now, reset and download can each be hidden', resetShown === 1 && controls.arrows === 0 && controls.now === 0 && controls.reset === 0 && controls.download === 0, JSON.stringify(controls));
     for (const field of ['show_range_label', 'show_quick_ranges', 'show_presets_menu']) {
       await part(field).click();
       await page.waitForTimeout(200);
     }
     check('with every control off the toolbar row goes', (await page.locator(`${card()} .toolbar-wrap`).count()) === 0);
     await page.screenshot({ path: `${OUT}/no-toolbar.png` });
+    await part('show_reset_button').click();
+    await page.waitForTimeout(200);
+    check('the reset button alone keeps the toolbar row', (await page.locator(`${card()} .toolbar-wrap`).count()) === 1);
     for (const field of ['show_arrows', 'show_now_button', 'show_download', 'show_range_label', 'show_quick_ranges', 'show_presets_menu']) {
       await part(field).click();
       await page.waitForTimeout(150);
@@ -1298,11 +1396,14 @@ try {
     await page.locator(`${ed} .tabs button`, { hasText: 'Time' }).click();
     await page.locator(`${ed} .mock button[aria-label="Now button"]`).click();
     await page.waitForTimeout(300);
+    await page.locator(`${ed} .mock button[aria-label="Reset button"]`).click();
+    await page.waitForTimeout(300);
     const partsReset = page.locator(`${ed} .field`).filter({ has: page.locator('.mock') }).locator('.field-reset');
-    const hidden = (await saved()).show_now_button === false;
+    const hidden = (await saved()).show_now_button === false && (await saved()).show_reset_button === false;
     await partsReset.click();
     await page.waitForTimeout(300);
-    check('the toolbar parts reset shows them all again', hidden && !('show_now_button' in (await saved())) && (await partsReset.count()) === 0);
+    const restored = await saved();
+    check('the toolbar parts reset shows them all again', hidden && !('show_now_button' in restored) && !('show_reset_button' in restored) && (await partsReset.count()) === 0);
 
     await page.locator(`${ed} .group[data-group="toolbar-buttons"] .group-head`).click();
     await page.waitForTimeout(200);
@@ -3070,7 +3171,9 @@ try {
     const hovered = await times({}, true);
     const status = hovered.items[1] ?? [];
     check('state times load without errors', hovered.errors.length === 0, hovered.errors.join(' | '));
-    check('state times: on hover a strip shows start, end and length, then its total', /^\d\d:\d\d – \d\d:\d\d · /.test(status[0] ?? '') && / in view · /.test(status[1] ?? ''), status.join(' / '));
+    // A start or end on another day than the hovered moment carries its date ("21:40 – Sat 19 Dec 00:20"), as when this runs around midday.
+    const moment = '(?:\\w{3} \\d{1,2} \\w{3} )?\\d\\d:\\d\\d';
+    check('state times: on hover a strip shows start, end and length, then its total', new RegExp(`^${moment} – ${moment} · `).test(status[0] ?? '') && / in view · /.test(status[1] ?? ''), status.join(' / '));
     check('state times: an entity with show_state_times off shows none', (hovered.items[2] ?? ['x']).length === 0, (hovered.items[2] ?? []).join(' / '));
     const idle = await times({}, false);
     check('state times: without hover the current state reads since', /^since /.test(idle.items[1]?.[0] ?? ''), (idle.items[1] ?? []).join(' / '));

@@ -186,6 +186,8 @@ export interface CardConfigInput {
   show_range_label?: boolean;
   show_arrows?: boolean;
   show_now_button?: boolean;
+  /** The button that goes back to default_range. */
+  show_reset_button?: boolean;
   show_quick_ranges?: boolean;
   show_presets_menu?: boolean;
   show_download?: boolean;
@@ -345,7 +347,7 @@ export interface CardConfig {
   showNames: boolean;
   showRangeLabel: boolean;
   /** Which toolbar controls show; with none, the toolbar row goes. */
-  toolbar: { arrows: boolean; now: boolean; quickRanges: boolean; presets: boolean; download: boolean };
+  toolbar: { arrows: boolean; now: boolean; reset: boolean; quickRanges: boolean; presets: boolean; download: boolean };
   dragAction: DragAction;
   toolbarPosition: 'top' | 'bottom' | 'off';
   /** The values row above or below the chart. */
@@ -398,7 +400,7 @@ const CARD_KEYS = new Set([
   'type', 'view_layout', 'grid_options', 'layout_options', 'visibility',
   'entities', 'title', 'chart_type', 'period', 'stacked', 'timeline_row_height', 'timeline_names', 'timeline_labels', 'timeline_durations',
   'default_range', 'quick_ranges', 'unused_quick_ranges', 'presets', 'unused_presets', 'toolbar_position', 'show_range_label', 'show_arrows',
-  'show_now_button', 'show_quick_ranges', 'show_presets_menu', 'show_download', 'drag_action', 'corner_radius',
+  'show_now_button', 'show_reset_button', 'show_quick_ranges', 'show_presets_menu', 'show_download', 'drag_action', 'corner_radius',
   'toolbar_background', 'toolbar_color', 'values_placement', 'value_position', 'values_color', 'name_align', 'value_size',
   'name_size', 'values_align', 'values_gap', 'show_names', 'line_focus', 'value_tap_action', 'value_hold_action',
   'y_padding_top', 'y_padding_bottom', 'x_padding_left', 'x_padding_right', 'now_offset', 'height', 'line_width',
@@ -517,6 +519,7 @@ export function normalizeConfig(input: unknown): CardConfig {
     toolbar: {
       arrows: bool(c.show_arrows, 'show_arrows', true),
       now: bool(c.show_now_button, 'show_now_button', true),
+      reset: bool(c.show_reset_button, 'show_reset_button', true),
       quickRanges: bool(c.show_quick_ranges, 'show_quick_ranges', true),
       presets: bool(c.show_presets_menu, 'show_presets_menu', true),
       download: bool(c.show_download, 'show_download', true),

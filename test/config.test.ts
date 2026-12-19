@@ -26,7 +26,7 @@ describe('configuration', () => {
     expect(c.valuesGap).toBe(18);
     expect(c.showNames).toBe(true);
     expect(c.showRangeLabel).toBe(true);
-    expect(c.toolbar).toEqual({ arrows: true, now: true, quickRanges: true, presets: true, download: true });
+    expect(c.toolbar).toEqual({ arrows: true, now: true, reset: true, quickRanges: true, presets: true, download: true });
     expect(c.dragAction).toBe('pan');
     expect(c.xAxis).toEqual({ show: true, labelSize: 11, grid: 'none' });
     expect(c.yAxis).toEqual({ show: true, labelSize: 11, units: false, zero: false, grid: 'dashed' });

@@ -469,4 +469,4 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ## Material Design Icons
 
-The card draws a few icon paths (in the card: chevrons, download and the menu arrow; in the editor: back, expand, collapse, edit, delete, drag handle, check and close) from Material Design Icons, licensed under the Apache License 2.0, the same text as in the Apache ECharts LICENSE above.
+The card draws a few icon paths (in the card: chevrons, restart, download and the menu arrow; in the editor: back, expand, collapse, edit, delete, drag handle, check and close) from Material Design Icons, licensed under the Apache License 2.0, the same text as in the Apache ECharts LICENSE above.

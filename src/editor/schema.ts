@@ -37,6 +37,7 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   height: 250,
   show_arrows: true,
   show_now_button: true,
+  show_reset_button: true,
   show_range_label: true,
   show_quick_ranges: true,
   show_presets_menu: true,
@@ -101,6 +102,7 @@ const ORDER = [
   'toolbar_position',
   'show_arrows',
   'show_now_button',
+  'show_reset_button',
   'show_range_label',
   'show_quick_ranges',
   'show_presets_menu',
@@ -531,6 +533,7 @@ export const LABELS: Record<string, string> = {
   show_now_line: 'Line at the present time',
   show_arrows: 'Previous and next arrows',
   show_now_button: 'Now button',
+  show_reset_button: 'Reset button',
   show_range_label: 'Dates and times',
   show_quick_ranges: 'Show quick ranges',
   show_presets_menu: 'Presets menu',
@@ -640,6 +643,7 @@ export const HELPERS: Record<string, string> = {
   show_range_label: 'The window shown, such as Mon 26 Oct 00:00 - Sun 1 Nov 23:59. Turned off, its space stays empty for a clean look; Custom… stays in the Presets menu.',
   show_quick_ranges: 'At the top of the Presets menu.',
   show_presets_menu: 'Holds the quick ranges (1h, 6h…), the menu entries and Custom…; turned off, none of them are shown.',
+  show_reset_button: 'Goes back to the starting window.',
   show_download: 'CSV and PNG export.',
   corner_radius: "How round the toolbar, its buttons, the menu entries and the chart's bars, strips, cells and slices are; 0 gives square corners.",
   toolbar_background: 'The faint capsule behind the toolbar buttons.',
@@ -769,6 +773,7 @@ const LAYOUT_SCHEMA: unknown[] = [
   ...TOOLBAR_POSITION_SCHEMA,
   { name: 'show_arrows', selector: { boolean: {} } },
   { name: 'show_now_button', selector: { boolean: {} } },
+  { name: 'show_reset_button', selector: { boolean: {} } },
   { name: 'show_range_label', selector: { boolean: {} } },
   { name: 'show_presets_menu', selector: { boolean: {} } },
   { name: 'show_download', selector: { boolean: {} } },
@@ -1405,7 +1410,7 @@ export const NO_RESET = ['entity', 'attribute_name'];
 
 /** Settings one button resets together: the toolbar parts, each range list with its switched-off entries, an entity's values to draw and its state colours. */
 export const SHARED_RESETS: Record<string, string[]> = {
-  'toolbar-parts': ['show_arrows', 'show_now_button', 'show_range_label', 'show_presets_menu', 'show_download'],
+  'toolbar-parts': ['show_arrows', 'show_now_button', 'show_reset_button', 'show_range_label', 'show_presets_menu', 'show_download'],
   quick_ranges: ['quick_ranges', 'unused_quick_ranges'],
   presets: ['presets', 'unused_presets'],
   'attribute-values': ['attribute_values'],

@@ -7,6 +7,7 @@ const STRINGS = {
   next: 'Next period',
   now: 'Now',
   now_hint: 'Same length, up to now',
+  reset_hint: 'Back to the starting window',
   presets: 'Presets',
   quick_ranges: 'Quick ranges',
   custom: 'Custom…',

@@ -97,7 +97,8 @@ export const cardStyles = css`
   .toolbar.no-track {
     background: none;
   }
-  button:disabled {
+  button:disabled,
+  button[aria-disabled='true'] {
     opacity: 0.4;
     cursor: default;
     background: none;

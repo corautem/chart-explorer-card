@@ -124,8 +124,8 @@ describe('editor form data', () => {
 
   it('saves toolbar switches only when turned off', () => {
     expect(fromForm(toForm(base), base, ['sensor.a'])).toEqual(base);
-    const out = fromForm({ ...toForm(base), show_now_button: false, show_download: false }, base, ['sensor.a']);
-    expect(out).toMatchObject({ show_now_button: false, show_download: false });
+    const out = fromForm({ ...toForm(base), show_now_button: false, show_reset_button: false, show_download: false }, base, ['sensor.a']);
+    expect(out).toMatchObject({ show_now_button: false, show_reset_button: false, show_download: false });
     expect('show_arrows' in out).toBe(false);
   });
 

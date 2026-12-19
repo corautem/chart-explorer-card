@@ -2,7 +2,7 @@ import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { normalizeConfig, unknownKeys, type ValueAction, type CardConfig, type CardConfigInput, type EntityConfig } from './config';
 import type { HassEntity, HomeAssistant, LovelaceGridOptions } from './ha-types';
 import { NumberFormatter, decimalsOf, stateToNumber } from './number';
-import { DAY, HOUR, MINUTE } from './time/duration';
+import { DAY, HOUR, MINUTE, sameLength } from './time/duration';
 import { TimeFormatter, fromDatetimeLocal, toDatetimeLocal } from './time/format';
 import {
   containsNow,
@@ -209,6 +209,8 @@ export class ChartExplorerCard extends LitElement {
   private _chartWidth = 0;
   private _drawTimer?: number;
   private _loadTimer?: number;
+  /** When the last load was scheduled, to tell one click from a run of them. */
+  private _scheduledAt = 0;
   private _slowTimer?: number;
   private _minuteTimer?: number;
   private _minuteAlign?: number;
@@ -640,7 +642,10 @@ export class ChartExplorerCard extends LitElement {
       return;
     }
     this._setLoading(true);
-    this._loadTimer = window.setTimeout(() => void this._load(force), delay);
+    // A single click loads at once; clicks in quick succession wait, so only the last of them loads.
+    const wait = now - this._scheduledAt < delay ? delay : 0;
+    this._scheduledAt = now;
+    this._loadTimer = window.setTimeout(() => void this._load(force), wait);
   }
 
   /** True when loaded data already has what `w` needs. */
@@ -900,6 +905,19 @@ export class ChartExplorerCard extends LitElement {
 
   private _goNow = (): void => {
     if (this._spec) this._applySpec(nowSpec(this._spec), true);
+  };
+
+  /** True while the card shows the window it opens with. */
+  private _atStart(): boolean {
+    const spec = this._spec;
+    const start = this._config?.defaultRange;
+    // Now after a pan writes 24h as 1d, so lengths are compared the way the Presets menu compares them.
+    if (spec?.kind === 'rolling' && start?.kind === 'rolling') return sameLength(spec.quick, start.quick);
+    return JSON.stringify(spec) === JSON.stringify(start);
+  }
+
+  private _resetWindow = (): void => {
+    if (this._config && !this._atStart()) this._applySpec(this._config.defaultRange, true, 0);
   };
 
   private _applyCustom = (): void => {
@@ -2230,9 +2248,10 @@ export class ChartExplorerCard extends LitElement {
   /**
    * Keeps the toolbar on one row. When it does not fit, the label first goes
    * onto two lines, then the menu button names the window briefly ("24h"
-   * instead of "Past 24 hours"), then the label may be cut short. Each step
-   * remembers the width it needed, to step back. If the cut label would get
-   * less than 9 em, it moves to a row of its own under the buttons instead.
+   * instead of "Past 24 hours"), then the reset button goes and the label may
+   * be cut short. Each step remembers the width it needed, to step back. If
+   * the cut label would get less than 9 em, it moves to a row of its own
+   * under the buttons instead.
    */
   private _checkToolbar(): void {
     const bar = this.renderRoot.querySelector<HTMLElement>('.toolbar');
@@ -2496,7 +2515,7 @@ export class ChartExplorerCard extends LitElement {
     const bottom = config.toolbarPosition === 'bottom';
     const show = config.toolbar;
     const anyControl =
-      show.arrows || show.now || show.presets || show.download || config.showRangeLabel;
+      show.arrows || show.now || show.reset || show.presets || show.download || config.showRangeLabel;
     const toolbar = anyControl && config.toolbarPosition !== 'off' ? this._renderToolbar(config) : nothing;
     const values = this._renderValues(config);
     const below = config.valuesPlacement === 'below';
@@ -2577,6 +2596,8 @@ export class ChartExplorerCard extends LitElement {
     const [from, to] = shown ? this._times.rangeParts(shown, inclusive, Date.now()) : ['', ''];
     const level = this._toolbarLevel;
     const show = config.toolbar;
+    // The reset button gives way before the dates are cut short.
+    const reset = show.reset && level < 3;
     // The menu holds the quick ranges and the entries, which may list lengths and presets alike;
     // its button names the window picked from either.
     const activeMenuItem = [...(show.quickRanges ? config.quickRanges : []), ...config.presets].find((item) =>
@@ -2606,6 +2627,17 @@ export class ChartExplorerCard extends LitElement {
           ${show.arrows
             ? html`<button class="icon-button" title=${t('next')} aria-label=${t('next')} @click=${() => this._step(1)}>
                 ${icon('chevronRight')}
+              </button>`
+            : nothing}
+          ${reset
+            ? html`<button
+                class="icon-button"
+                title=${t('reset_hint')}
+                aria-label=${t('reset_hint')}
+                aria-disabled=${this._atStart() ? 'true' : 'false'}
+                @click=${this._resetWindow}
+              >
+                ${icon('restart')}
               </button>`
             : nothing}
           ${config.showRangeLabel

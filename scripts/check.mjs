@@ -473,6 +473,11 @@ try {
     const { page, context } = await open('?only=1&live=0&width=440', { width: 520, height: 900 });
     await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card());
     await page.waitForTimeout(300);
+    // A ResizeObserver loop reaches only window 'error' events.
+    await page.evaluate(() => {
+      window.__win = [];
+      window.addEventListener('error', (e) => window.__win.push(String(e.message)));
+    });
     const resize = async (width) => {
       await page.evaluate((px) => document.body.style.setProperty('--slot-width', `${px}px`), width);
       await page.waitForTimeout(200);
@@ -481,6 +486,7 @@ try {
         return {
           reset: bar.querySelectorAll('[aria-label="Back to the starting window"]').length,
           whole: !bar.classList.contains('wrap') && [...bar.querySelector('.label').children].every((s) => s.scrollWidth <= s.clientWidth + 1),
+          rows: bar.classList.contains('wrap') ? 2 : 1,
         };
       }, card());
     };
@@ -491,6 +497,10 @@ try {
     const back = await resize(440);
     check('narrow card: the reset button gives way before the dates are cut short, and returns on a wide card',
       wide.reset === 1 && wide.whole && narrow.reset === 0 && narrow.whole && back.reset === 1, `${width} px ${JSON.stringify(narrow)}`);
+    const two = await resize(260);
+    const one = await resize(440);
+    const win = await page.evaluate(() => window.__win);
+    check('narrow card: going onto two rows and back fires no window error event', two.rows === 2 && one.rows === 1 && win.length === 0, `${two.rows} rows, then ${one.rows}; ${win.join(' | ')}`);
     await context.close();
   }
   {

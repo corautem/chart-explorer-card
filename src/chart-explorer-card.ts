@@ -2240,7 +2240,8 @@ export class ChartExplorerCard extends LitElement {
           this._requestDraw(true);
         }
       } else {
-        this._checkToolbar();
+        // On the next frame: a toolbar that changes height inside the observer's own pass makes the browser report a ResizeObserver loop.
+        requestAnimationFrame(() => this._checkToolbar());
       }
     }
   }

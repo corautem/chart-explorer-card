@@ -573,17 +573,25 @@ export const cardStyles = css`
   .pos-below .item {
     flex-direction: column-reverse;
   }
+  /* A state's time lines go under its value and name, whichever comes first. */
+  .item .times {
+    padding: 0 2px;
+    text-align: left;
+  }
+  .pos-below .item .times {
+    order: -1;
+  }
   /* The name lines up with its value when one sits above the other, and so do the time lines under a state. */
   .name-center:is(.pos-above, .pos-below) .item {
     align-items: center;
   }
-  .name-center:is(.pos-above, .pos-below) .item button {
+  .name-center:is(.pos-above, .pos-below) .item :is(button, .times) {
     text-align: center;
   }
   .name-right:is(.pos-above, .pos-below) .item {
     align-items: flex-end;
   }
-  .name-right:is(.pos-above, .pos-below) .item button {
+  .name-right:is(.pos-above, .pos-below) .item :is(button, .times) {
     text-align: right;
   }
   .values.below {
@@ -592,11 +600,16 @@ export const cardStyles = css`
   .pos-left .item,
   .pos-right .item {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px;
+    gap: 0 6px;
   }
   .pos-right .item {
     flex-direction: row-reverse;
+  }
+  .pos-left .item .times,
+  .pos-right .item .times {
+    flex-basis: 100%;
   }
   .item .name {
     color: var(--secondary-text-color);
@@ -612,7 +625,7 @@ export const cardStyles = css`
       min-height: 24px;
     }
   }
-  .item.faded .value {
+  .item.faded :is(.value, .times) {
     opacity: 0.45;
   }
   .item.faded .name {

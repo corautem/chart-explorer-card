@@ -2764,9 +2764,7 @@ export class ChartExplorerCard extends LitElement {
             else this._valueAction(row, this._config?.valueTapAction ?? 'more_info');
           }}
         >
-          ${reading.text}${reading.unit ? html`<span class="unit">${reading.unit}</span>` : nothing}${reading.stretch
-            ? html`<span class="stretch">${reading.stretch}</span>`
-            : nothing}${reading.total ? html`<span class="stretch">${reading.total}</span>` : nothing}
+          ${reading.text}${reading.unit ? html`<span class="unit">${reading.unit}</span>` : nothing}
         </button>
         ${named
           ? html`<button
@@ -2778,6 +2776,14 @@ export class ChartExplorerCard extends LitElement {
             >
               ${view.name}
             </button>`
+          : nothing}
+        ${reading.stretch || reading.total
+          ? // Under the value and the name; the value's label already reads them out.
+            html`<div class="times" aria-hidden="true">
+              ${reading.stretch ? html`<span class="stretch">${reading.stretch}</span>` : nothing}${reading.total
+                ? html`<span class="stretch">${reading.total}</span>`
+                : nothing}
+            </div>`
           : nothing}
       </div>
     `;

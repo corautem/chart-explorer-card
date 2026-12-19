@@ -3055,9 +3055,17 @@ try {
         return { first: segments[0]?.duration, last: segments.at(-1)?.duration, any: segments.some((s) => s.duration), dcLabels: [...new Set(dc.map((s) => s.label))] };
       }, card());
       const texts = await page.locator(`${card()} .item`).evaluateAll((els) => els.map((el) => el.textContent.replace(/\s+/g, ' ').trim()));
-      const align = await page.locator(`${card()} .item .value`).evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign));
+      const align = await page.locator(`${card()} .item .times`).evaluateAll((els) => els.map((el) => getComputedStyle(el).textAlign));
+      const layout = await page.locator(`${card()} .item`).evaluateAll((els) =>
+        els
+          .filter((el) => el.querySelector('.times'))
+          .map((el) => {
+            const [value, name, lines] = ['.value', '.name', '.times'].map((s) => el.querySelector(s).getBoundingClientRect());
+            return { value: value.top, name: name.top, under: Math.max(value.bottom, name.bottom), times: lines.top, indent: lines.left - el.getBoundingClientRect().left };
+          }),
+      );
       await context.close();
-      return { items, strip, texts, align, errors };
+      return { items, strip, texts, align, layout, errors };
     };
     const hovered = await times({}, true);
     const status = hovered.items[1] ?? [];
@@ -3068,6 +3076,14 @@ try {
     check('state times: without hover the current state reads since', /^since /.test(idle.items[1]?.[0] ?? ''), (idle.items[1] ?? []).join(' / '));
     const centred = await times({ name_align: 'center' }, false);
     check('state times: the time lines follow name_align', idle.align[1] === 'left' && centred.align[1] === 'center', `${idle.align[1]} / ${centred.align[1]}`);
+    const below = await times({ value_position: 'below' }, false);
+    const beside = await times({ value_position: 'left' }, false);
+    const under = (r) => r.layout.length === 2 && r.layout.every((l) => l.times >= l.under - 1);
+    check(
+      'state times: the time lines sit under the value and the name, whichever way round they are',
+      under(idle) && idle.layout.every((l) => l.value < l.name) && under(below) && below.layout.every((l) => l.name < l.value) && under(beside) && beside.layout.every((l) => Math.abs(l.indent) < 3),
+      JSON.stringify([idle.layout[0], below.layout[0], beside.layout[0]]),
+    );
     {
       // A narrow card wraps the values row, and the time lines change length as the pointer sweeps the chart
       // (without the hold the row jumps between one and three lines); it only grows until the pointer leaves.

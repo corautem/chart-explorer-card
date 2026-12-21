@@ -8,19 +8,26 @@ import { isStateKind, kindSettled, rowKind } from '../rows';
 import { automaticValueKey, drawsHistory, hasKnownTimeKey, itemKeys, listAttributes, numberAttributes, numberKeys } from '../data/attribute';
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
-import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, settingsFound, t, tabChanged } from '../localize';
+import '../lang/editor';
+import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, setLanguage, settingsFound, t, tabChanged } from '../localize';
 import { version } from '../../package.json';
 import { buildDebugReport } from '../debug';
+import { browserEffects, PACK_LIMIT, PACK_TEXT_LIMIT, PACKS, PackError, readPack, setBrowserEffects, type Pack } from '../effects';
 import {
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
   CARD_COLORS,
   cardColor,
-  ENTITY_HELPERS,
+  entityHelp,
+  fieldHelp,
+  fieldLabel,
   GROUPS,
+  groupTitle,
+  localizeSchema,
   sectionSummary,
-  HELPERS,
-  LABELS,
+  sectionTitle,
+  STATE_LIST,
+  VALUES_SECTION,
   TOOLBAR_POSITION_SCHEMA,
   X_AXIS_SCHEMA,
   Y_AXIS_SCHEMA,
@@ -51,6 +58,12 @@ import {
   rangeLabel,
   resetEntity,
   resetAll,
+  applyLook,
+  lookHelp,
+  sameCard,
+  LOOKS,
+  looksSchema,
+  suggestLook,
   resetKeys,
   SHARED_RESETS,
   stateColorSchema,
@@ -71,17 +84,14 @@ import {
   valuesToForm,
 } from './schema';
 
+// Set by the build from the git remote (vite.config.ts); a unit test has none.
+declare const __REPO__: string | undefined;
+const REPO = typeof __REPO__ === 'string' ? __REPO__ : '';
+
 type RangeListKey = 'quick_ranges' | 'presets';
 type Glyph = 'line' | 'bar' | 'timeline' | 'band' | 'values';
 
-const UNITS: [string, string][] = [
-  ['m', 'minutes'],
-  ['h', 'hours'],
-  ['d', 'days'],
-  ['w', 'weeks'],
-  ['mo', 'months'],
-  ['y', 'years'],
-];
+const UNITS = ['m', 'h', 'd', 'w', 'mo', 'y'] as const;
 
 // Material Design Icons paths (Apache-2.0).
 const ICONS = {
@@ -90,8 +100,12 @@ const ICONS = {
   style:
     'M12,22A10,10 0 0,1 2,12A10,10 0 0,1 12,2C17.5,2 22,6 22,11A6,6 0 0,1 16,17H14.2C13.9,17 13.7,17.2 13.7,17.5C13.7,17.6 13.8,17.7 13.8,17.8C14.2,18.3 14.4,18.9 14.4,19.5C14.5,20.9 13.4,22 12,22M12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C12.3,20 12.5,19.8 12.5,19.5C12.5,19.3 12.4,19.2 12.4,19.1C12,18.6 11.8,18.1 11.8,17.5C11.8,16.1 12.9,15 14.3,15H16A4,4 0 0,0 20,11C20,7.1 16.4,4 12,4M6.5,10C7.3,10 8,10.7 8,11.5C8,12.3 7.3,13 6.5,13C5.7,13 5,12.3 5,11.5C5,10.7 5.7,10 6.5,10M9.5,6C10.3,6 11,6.7 11,7.5C11,8.3 10.3,9 9.5,9C8.7,9 8,8.3 8,7.5C8,6.7 8.7,6 9.5,6M14.5,6C15.3,6 16,6.7 16,7.5C16,8.3 15.3,9 14.5,9C13.7,9 13,8.3 13,7.5C13,6.7 13.7,6 14.5,6M17.5,10C18.3,10 19,10.7 19,11.5C19,12.3 18.3,13 17.5,13C16.7,13 16,12.3 16,11.5C16,10.7 16.7,10 17.5,10Z',
   data: 'M12,3C7.58,3 4,4.79 4,7V17C4,19.21 7.59,21 12,21C16.41,21 20,19.21 20,17V7C20,4.79 16.42,3 12,3M18,17C18,17.5 15.87,19 12,19C8.13,19 6,17.5 6,17V14.77C7.61,15.55 9.72,16 12,16C14.28,16 16.39,15.55 18,14.77V17M18,12.45C16.7,13.4 14.42,14 12,14C9.58,14 7.3,13.4 6,12.45V9.64C7.47,10.47 9.61,11 12,11C14.39,11 16.53,10.47 18,9.64V12.45M12,9C8.13,9 6,7.5 6,7C6,6.5 8.13,5 12,5C15.87,5 18,6.5 18,7C18,7.5 15.87,9 12,9Z',
+  effects:
+    'M19,1L17.74,3.74L15,5L17.74,6.26L19,9L20.25,6.26L23,5L20.25,3.74M9,4L6.5,9.5L1,12L6.5,14.5L9,20L11.5,14.5L17,12L11.5,9.5M19,15L17.74,17.74L15,19L17.74,20.26L19,23L20.25,20.26L23,19L20.25,17.74',
   help: 'M15.07,11.25L14.17,12.17C13.45,12.89 13,13.5 13,15H11V14.5C11,13.39 11.45,12.39 12.17,11.67L13.41,10.41C13.78,10.05 14,9.55 14,9C14,7.89 13.1,7 12,7A2,2 0 0,0 10,9H8A4,4 0 0,1 12,5A4,4 0 0,1 16,9C16,9.88 15.64,10.67 15.07,11.25M13,19H11V17H13M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12C22,6.47 17.5,2 12,2Z',
-  helpOff: 'M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
+  helpFocus: 'M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
+  helpOff: 'M2.4,3.8L3.8,2.4L21.6,20.2L20.2,21.6ZM11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
+  pick: 'M12 7a5 5 0 110 10 5 5 0 010-10zm0 2a3 3 0 100 6 3 3 0 000-6zM11 2h2v4h-2zM11 18h2v4h-2zM2 11h4v2H2zM18 11h4v2h-4z',
   magnify:
     'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
   delete: 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z',
@@ -134,12 +148,14 @@ const ENTITY_ROWS = '.entities .row';
 const defaultText = (field: Field, value: unknown) =>
   Array.isArray(value) && !value.length ? t('reset_none') : describe(field, value) || t('reset_blank');
 
-const TABS: { id: TabId; label: string; icon: keyof typeof ICONS }[] = [
-  { id: 'chart', label: t('tab_chart'), icon: 'chart' },
-  { id: 'time', label: t('tab_time'), icon: 'time' },
-  { id: 'style', label: t('tab_style'), icon: 'style' },
-  { id: 'data', label: t('tab_data'), icon: 'data' },
+const TABS: { id: TabId; icon: keyof typeof ICONS }[] = [
+  { id: 'chart', icon: 'chart' },
+  { id: 'time', icon: 'time' },
+  { id: 'style', icon: 'style' },
+  { id: 'data', icon: 'data' },
+  { id: 'effects', icon: 'effects' },
 ];
+const tabLabel = (tab: TabId) => t(`tab_${tab}`);
 
 const GROUP_KEYS = new Map(GROUPS.map((group) => [group.id, groupKeys(group)]));
 
@@ -200,6 +216,9 @@ class ChartExplorerCardEditor extends LitElement {
   private _editing?: number;
   private _ready = false;
   private _drag?: Drag;
+  private _effectsKept?: unknown;
+  private _packText = '';
+  private _packNote?: string;
   private _focusHandle?: { rows: string; index: number };
   /** Range lists open as rows to rearrange, and the last move read out in each. */
   private readonly _ordering = new Set<RangeListKey>();
@@ -207,6 +226,8 @@ class ChartExplorerCardEditor extends LitElement {
   private _focusTab = false;
   /** The config before Reset all, until the next change in the editor. */
   private _undo?: CardConfigInput;
+  /** What the live region says while Undo is offered. */
+  private _undoNote: 'reset_all_done' | 'look_done' = 'reset_all_done';
   private _confirming = false;
   /** What gets focus after the next render: the field a reset put back. */
   private _focusAfter?: string;
@@ -215,13 +236,30 @@ class ChartExplorerCardEditor extends LitElement {
   private _resize?: ResizeObserver;
   private _query = '';
   /** Help text shown; kept in this browser, not in the card config. */
-  private _help = (() => {
+  private _helpMode: 'all' | 'focus' | 'off' = (() => {
     try {
-      return localStorage.getItem('chart-explorer-card-editor-help') !== 'off';
+      const saved = localStorage.getItem('chart-explorer-card-editor-help');
+      return saved === 'off' ? 'off' : saved === 'on' ? 'all' : 'focus';
     } catch {
-      return true;
+      return 'focus' as const;
     }
   })();
+  /** In the focus mode, the setting under the pointer or holding the focus: its help shows under it. */
+  private _active?: string;
+  private _dwell?: number;
+  /** Help under every setting. */
+  private get _help(): boolean {
+    return this._helpMode === 'all';
+  }
+  /** A field's help text is wanted: under every field, or under the one in use.
+   *  shortcut: fields are told apart by name only, so two open forms with a same-named field both show it; key by form if that confuses. */
+  private _wants(name: string): boolean {
+    return this._help || (this._helpMode === 'focus' && this._active === name);
+  }
+  /** Notes above lists are in the page: shown in the all mode, and in the focus mode while their part is in use. */
+  private get _notes(): boolean {
+    return this._helpMode !== 'off';
+  }
   /** Keys the saved config writes, the same call that saves, so counts match the YAML. */
   private _changedKeys = new Set<string>();
   /** Which foldable groups are open. Values to draw start open, as the list is chosen for them; Bars too. */
@@ -260,11 +298,78 @@ class ChartExplorerCardEditor extends LitElement {
       }
     });
     this._resize.observe(this);
+    // Not pointerover or focusin: a move between two settings of one form stays inside the form's shadow root.
+    for (const type of ['pointermove', 'pointerdown', 'keyup']) this.addEventListener(type, this._onPoint);
+    window.addEventListener('chart-explorer-card-picked', this._onPicked);
   }
+
+  /** The pick button: the preview card names the part clicked next, and the editor opens the group that styles it. */
+  private _picking = false;
+
+  private _pick(on: boolean): void {
+    if (on === this._picking) return;
+    this._picking = on;
+    window.dispatchEvent(new CustomEvent('chart-explorer-card-pick', { detail: { on } }));
+    if (on) window.addEventListener('keydown', this._onPickKey, true);
+    else window.removeEventListener('keydown', this._onPickKey, true);
+    this.requestUpdate();
+  }
+
+  private _onPickKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape') return;
+    // Escape ends the pick, not the dialog.
+    event.preventDefault();
+    event.stopPropagation();
+    this._pick(false);
+  };
+
+  private _onPicked = (event: Event): void => {
+    if (!this._picking) return;
+    this._pick(false);
+    const { part } = (event as CustomEvent<{ part: string }>).detail;
+    const entity = /^entity:(\d+)$/.exec(part);
+    if (entity) return this._goToEntity(undefined, Number(entity[1]));
+    const group = GROUPS.find((g) => g.id === part);
+    if (!group) return;
+    this._goTo(group);
+    // The Presets button holds both lists.
+    if (part === 'toolbar-buttons') this._open.add('menu-entries');
+  };
+
+  /** In the focus mode, the setting under the pointer or holding the focus shows its help where the all mode shows it. */
+  private _onPoint = (event: Event): void => {
+    if (this._helpMode !== 'focus') return;
+    const path = event.composedPath().filter((node): node is HTMLElement => node instanceof HTMLElement);
+    const inside = path.slice(0, Math.max(0, path.indexOf(this)));
+    // Home Assistant's form gives each field's element its schema entry.
+    const name = inside.map((el) => (el as { schema?: { name?: unknown } }).schema?.name).find((value): value is string => typeof value === 'string');
+    const notes = [...this.renderRoot.querySelectorAll<HTMLElement>('[data-help-src]')];
+    const near = notes.find((note) => inside.includes(note.parentElement as HTMLElement));
+    clearTimeout(this._dwell);
+    if (name === undefined && !near) return;
+    const show = () => {
+      for (const note of notes) note.hidden = note !== near;
+      if (name !== undefined && name !== this._active) {
+        this._active = name;
+        this.requestUpdate();
+      }
+    };
+    // The pointer waits a moment, so crossing the settings does not open each one's help on the way.
+    if (event.type !== 'pointermove') show();
+    else this._dwell = window.setTimeout(show, 300);
+  };
 
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     this._resize?.disconnect();
+    for (const type of ['pointermove', 'pointerdown', 'keyup']) this.removeEventListener(type, this._onPoint);
+    window.removeEventListener('chart-explorer-card-picked', this._onPicked);
+    this._pick(false);
+  }
+
+  /** The editor speaks the card's language, else Home Assistant's; render follows in the same update. */
+  protected override willUpdate(): void {
+    setLanguage(this._config?.language ?? this.hass?.locale?.language ?? this.hass?.language);
   }
 
   protected override updated(): void {
@@ -301,7 +406,50 @@ class ChartExplorerCardEditor extends LitElement {
   /** Saves the form and entity list as the card config and tells Home Assistant. */
   private _commit(entities: EntityItem[] = this._entities): void {
     if (!this._config) return;
-    this._save(fromForm(this._form, this._config, entities));
+    const config = fromForm(this._form, this._config, entities);
+    // An entity added or taken out under a ready-made chart chosen in this dialog gets what that chart writes on entities.
+    const look = this._look?.out === JSON.stringify(this._config) ? LOOKS.find((item) => item.id === this._look?.id) : undefined;
+    const ids = (list: EntityItem[] = []) => list.map(entityId).join();
+    if (!look?.entities || ids(entities) === ids(this._config.entities)) return this._save(config);
+    const out = applyLook(config, look, entities.map((item) => this.hass?.states[entityId(item)]));
+    this._save(out);
+    this._look = { id: look.id, base: resetAll(out), out: JSON.stringify(out) };
+  }
+
+  /** The list of ready-made charts, shown while the card is plain or holds one of them unchanged. Each is written over the plain card, so one never leaves settings behind for the next. */
+  private _look?: { id: string; base: CardConfigInput; out: string };
+
+  private _renderLooks() {
+    const config = this._config;
+    if (!config) return nothing;
+    const states = (card: CardConfigInput) => (card.entities ?? []).map((item) => this.hass?.states[entityId(item)]);
+    const now = JSON.stringify(config);
+    const plain = resetAll(config);
+    // A chart chosen in this dialog keeps the card from before it: Plain chart then puts back an entity the chart took out.
+    const mine = this._look?.out === now ? this._look : undefined;
+    const chosen = mine?.id ?? (sameCard(plain, config) ? 'none' : LOOKS.find((look) => sameCard(applyLook(plain, look, states(plain)), config))?.id);
+    if (!chosen) return nothing;
+    const look = LOOKS.find((item) => item.id === chosen);
+    return html`<ha-form
+      class="looks"
+      .hass=${this.hass}
+      .data=${{ look: chosen }}
+      .schema=${looksSchema(suggestLook(states(config)), (label) => t('look_suggested', { label }))}
+      .computeLabel=${() => t('looks_title')}
+      .computeHelper=${(field: { name: string }) => (look ? lookHelp(look) : this._wants(field.name) ? t('looks_help') : undefined)}
+      @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
+        event.stopPropagation();
+        const id = String(event.detail.value.look ?? 'none');
+        if (id === chosen) return;
+        const base = mine?.base ?? plain;
+        const next = LOOKS.find((item) => item.id === id);
+        const out = next ? applyLook(base, next, states(base)) : base;
+        if (!mine || !this._undo) this._undo = config;
+        this._save(out);
+        this._look = { id, base, out: JSON.stringify(out) };
+        this._undoNote = 'look_done';
+      }}
+    ></ha-form>`;
   }
 
   /** Reset all at once, or Undo right after it; one button, so focus stays on it. */
@@ -311,6 +459,7 @@ class ChartExplorerCardEditor extends LitElement {
     const before = this._config;
     this._save(this._undo ?? resetAll(before));
     this._undo = this._undo ? undefined : before;
+    this._undoNote = 'reset_all_done';
     // The reset can change the height above; keep the button in sight.
     void this.updateComplete.then(() => {
       const button = this.renderRoot.querySelector<HTMLElement>('.reset-all');
@@ -333,12 +482,15 @@ class ChartExplorerCardEditor extends LitElement {
   }
 
   private _toggleHelp(): void {
-    this._help = !this._help;
+    this._helpMode = this._helpMode === 'focus' ? 'all' : this._helpMode === 'all' ? 'off' : 'focus';
     try {
-      localStorage.setItem('chart-explorer-card-editor-help', this._help ? 'on' : 'off');
+      localStorage.setItem('chart-explorer-card-editor-help', this._helpMode === 'all' ? 'on' : this._helpMode);
     } catch {
       // storage blocked: the choice lasts until the editor closes
     }
+    // The notes were shown or hidden by hand while the help followed the pointer.
+    this._active = undefined;
+    for (const note of this.renderRoot.querySelectorAll<HTMLElement>('[data-help-src]')) note.hidden = !this._help;
     this.requestUpdate();
   }
 
@@ -366,21 +518,27 @@ class ChartExplorerCardEditor extends LitElement {
     this._commit();
   }
 
-  private _label = (schema: { name: string }) => LABELS[schema.name] ?? schema.name;
+  private _label = (schema: { name: string }) => fieldLabel(schema.name) ?? schema.name;
 
   /** The helper text, led by the default when the saved config sets another value. */
   private _helper = (schema: Field) => {
     if (schema.name === 'fade_rescale' && this._form.y_axis_zero) return t('fade_rescale_off');
     if (schema.name === 'state_times_placement' && this._form.state_times_placement === 'tooltip' && !this._form.tooltip) return t('state_times_tooltip_off');
-    const help = this._help ? HELPERS[schema.name] : undefined;
-    const base = BASE_FORM[schema.name];
-    if (!this._changedKeys.has(schema.name) || base === undefined) return help;
+    const type = String(this._form.chart_type ?? 'line');
+    const help = this._wants(schema.name) ? fieldHelp(schema.name === 'chart_type' ? `chart_type_${type === 'donut' ? 'pie' : type}` : schema.name) : undefined;
+    const base = schema.name === 'y_axis_units' ? this._autoUnits() : BASE_FORM[schema.name];
+    // Chart type leads with no default: the pictures show it, and what is drawn also follows each entity's kind.
+    if (!this._changedKeys.has(schema.name) || base === undefined || schema.name === 'chart_type') return help;
     return defaultLead(describe(schema, base), help);
   };
 
   private _onSettings = (event: CustomEvent<{ value: FormData }>): void => {
     event.stopPropagation();
     const next = { ...this._form, ...event.detail.value };
+    // Saved only while it differs from what the number of scales implies.
+    if (next.y_axis_units === this._autoUnits()) next.y_axis_units = undefined;
+    // An effect cannot start again before it has ended.
+    if (Number(next.effects_every) < Number(next.effects_duration)) next.effects_every = next.effects_duration;
     const shown = this._shownColors();
     for (const key of CARD_COLORS) {
       const rgb = event.detail.value[key];
@@ -399,10 +557,11 @@ class ChartExplorerCardEditor extends LitElement {
   /** What a card setting goes back to, as its field shows it. */
   private _defaultText(field: Field): string {
     if (field.name === 'toolbar_color') return t('reset_card_background');
+    if (field.name === 'y_axis_units') return defaultText(field, this._autoUnits());
     return defaultText(field, field.name === 'animation' ? !this._form.lightweight : BASE_FORM[field.name]);
   }
 
-  private _settingsForm(schema: unknown[], data: FormData = this._form) {
+  private _settingsForm(schema: unknown[], data: FormData = this._shown()) {
     return this._fields(schema, (field) => {
       const key = field.name;
       const form = html`<ha-form
@@ -412,7 +571,7 @@ class ChartExplorerCardEditor extends LitElement {
         .schema=${[field]}
         .disabled=${key === 'fade_rescale' && !!this._form.y_axis_zero}
         .computeLabel=${this._label}
-        .computeHelper=${this._helper}
+        .computeHelper=${(field: Field) => this._helper(field)}
         @value-changed=${this._onSettings}
       ></ha-form>`;
       if (!this._changedKeys.has(key) || NO_RESET.includes(key)) return this._gutter(form);
@@ -423,7 +582,7 @@ class ChartExplorerCardEditor extends LitElement {
   /** One ha-form per field, so each has its own gutter; fields in a grid row sit side by side. */
   private _fields(schema: unknown[], cell: (field: Field) => unknown) {
     const row = (item: Field) => (item.type === 'grid' ? html`<div class="pair">${(item.schema ?? []).map(cell)}</div>` : cell(item));
-    return html`<div class="fields">${(schema as Field[]).map(row)}</div>`;
+    return html`<div class="fields">${(localizeSchema(schema) as Field[]).map(row)}</div>`;
   }
 
   /** A setting behind a gutter on its starting side, which holds the reset button while the setting differs from its default. */
@@ -455,9 +614,9 @@ class ChartExplorerCardEditor extends LitElement {
 
   protected override render() {
     if (!this._config) return nothing;
-    if (!this._ready) return html`<div class="note">Loading…</div>`;
+    if (!this._ready) return html`<div class="note">${t('loading')}</div>`;
     if (!customElements.get('ha-form')) {
-      return html`<div class="note">This editor needs Home Assistant's form elements. Use the code editor instead.</div>`;
+      return html`<div class="note">${t('needs_forms')}</div>`;
     }
     this._changedKeys = new Set(Object.keys(fromForm(this._form, this._config, this._entities)));
     const searching = this._query.trim().length >= 2;
@@ -484,17 +643,20 @@ class ChartExplorerCardEditor extends LitElement {
           }}
         />
       </div>
+      <button class="help-toggle pick" aria-pressed=${this._picking ? 'true' : 'false'} aria-label=${t('pick')} title=${t('pick')} @click=${() => this._pick(!this._picking)}>
+        ${icon('pick')}
+      </button>
       <button
         class="help-toggle"
-        aria-pressed=${this._help ? 'true' : 'false'}
-        aria-label=${t('help_text')}
-        title=${t('help_text')}
+        aria-pressed=${this._help ? 'true' : this._notes ? 'mixed' : 'false'}
+        aria-label=${t(`help_${this._helpMode}`)}
+        title=${t(`help_${this._helpMode}`)}
         @click=${() => this._toggleHelp()}
       >
-        ${icon(this._help ? 'help' : 'helpOff')}
+        ${icon(this._help ? 'help' : this._notes ? 'helpFocus' : 'helpOff')}
       </button>
       </div>
-      <div class="tabs" role="tablist" aria-label="Settings">
+      <div class="tabs" role="tablist" aria-label=${t('settings_tabs')}>
         ${TABS.map((tab, index) => {
           const selected = this._tab === tab.id && !searching;
           const count = GROUPS.filter((g) => g.tab === tab.id).reduce((sum, g) => sum + this._changed(GROUP_KEYS.get(g.id)).length, 0);
@@ -503,7 +665,7 @@ class ChartExplorerCardEditor extends LitElement {
             id="tab-${tab.id}"
             aria-selected=${selected ? 'true' : 'false'}
             aria-controls="panel"
-            aria-label=${count ? tabChanged(tab.label, count) : nothing}
+            aria-label=${count ? tabChanged(tabLabel(tab.id), count) : nothing}
             tabindex=${this._tab === tab.id ? '0' : '-1'}
             @click=${() => {
               this._query = '';
@@ -511,13 +673,14 @@ class ChartExplorerCardEditor extends LitElement {
             }}
             @keydown=${(event: KeyboardEvent) => this._tabKey(event, index)}
           >
-            ${icon(tab.icon)}<span>${tab.label}</span>${count
+            ${icon(tab.icon)}<span>${tabLabel(tab.id)}</span>${count
               ? html`<span class="tab-count" aria-hidden="true">${count}</span>`
               : nothing}
           </button>`;
         })}
       </div>
-      <div class="live" role="status">${searching ? this._foundText() : this._undo ? t('reset_all_done') : ''}</div>
+      <div class="live" role="status">${searching ? this._foundText() : this._picking ? t('pick_hint') : this._undo ? t(this._undoNote) : ''}</div>
+      ${!searching ? this._renderLooks() : nothing}
       <div class="panel" id="panel" @focusin=${this._onFocusIn} role=${searching ? nothing : 'tabpanel'} aria-labelledby=${searching ? nothing : `tab-${this._tab}`}>
         ${searching ? this._renderSearch() : this._renderTab()}
       </div>
@@ -557,24 +720,209 @@ class ChartExplorerCardEditor extends LitElement {
       (group) => html`${group.id === 'title' ? this._renderEntityList() : nothing}${this._renderGroup(group)}`,
     );
     // After an update the browser can keep running the old file until it reloads; this says which one it runs.
+    if (this._tab === 'effects') return html`${this._renderEffectsToggle()}${this._renderEffectsList()}${groups}${this._renderEffectsPaste()}${this._renderEffectsTest()}${this._renderEffectsSwitch()}`;
     return this._tab === 'data' ? html`${groups}${this._renderDebug()}` : groups;
+  }
+
+  /** On or off for this card; off is a value of the effects option, so the options below it disappear with it. */
+  private _renderEffectsToggle() {
+    const flip = (event: CustomEvent<{ value: FormData }>) => {
+      event.stopPropagation();
+      // The ticked list comes back when the switch is turned on again in this dialog.
+      if (!event.detail.value.effects_on) this._effectsKept = this._form.effects;
+      this._patch({ effects: event.detail.value.effects_on ? (this._effectsKept ?? BASE_FORM.effects) : 'off' });
+    };
+    return this._gutter(
+      html`<ha-form
+        data-key="effects_on"
+        .hass=${this.hass}
+        .data=${{ effects_on: this._form.effects !== 'off' }}
+        .schema=${[{ name: 'effects_on', selector: { boolean: {} } }]}
+        .computeLabel=${() => t('effects_on')}
+        @value-changed=${flip}
+      ></ha-form>`,
+    );
+  }
+
+  /** The card's pasted effects that pass the check, every effect it can play, and the ticked ids in their order. */
+  private _effectsParts() {
+    const pasted = (Array.isArray(this._form.effects_packs) ? this._form.effects_packs : []).flatMap((item) => {
+      try {
+        return [readPack(item)];
+      } catch {
+        return [];
+      }
+    });
+    const all = [...PACKS, ...pasted];
+    const ids = (Array.isArray(this._form.effects) ? this._form.effects : []).filter((id): id is string => all.some((pack) => pack.id === id));
+    return { pasted, all, ids };
+  }
+
+  /** The effects with a tick each; the ticked ones lead, in the order they play, with drag handles. */
+  private _renderEffectsList() {
+    if (this._form.effects === 'off') return nothing;
+    const { pasted, all, ids } = this._effectsParts();
+    const rows = '.effects-list .order-row';
+    // Nothing ticked is off, which the switch above shows.
+    const save = (next: string[], packs = pasted) => this._patch({ effects: next.length ? next : 'off', effects_packs: packs });
+    const move = (from: number, to: number) => {
+      const next = [...ids];
+      next.splice(to, 0, ...next.splice(from, 1));
+      save(next);
+    };
+    const language = this._config?.language ?? this.hass?.locale?.language;
+    const date = (monthDay: string) => {
+      const [month, day] = monthDay.split('-').map(Number);
+      // 2000 is a leap year, so 29 February reads right.
+      return new Date(2000, month - 1, day).toLocaleDateString(language, { day: 'numeric', month: 'short' });
+    };
+    const days = (pack: Pack) => pack.dates?.map((entry) => entry.split('/').map(date).join(' – ')).join(', ') ?? t('effects_every_day');
+    const row = (pack: Pack, index: number) => {
+      const on = index >= 0 ? this._handleEvents(index, rows, ids.length, move) : undefined;
+      const builtIn = PACKS.includes(pack);
+      const name = !builtIn ? pack.name : pack.id === 'santa' ? t('effect_santa') : t('effect_fireworks');
+      return html`<div
+        class="row effect-row ${on ? 'order-row' : ''} ${on && this._drag?.rows === rows && this._drag.from === index ? 'lifted' : ''}"
+        data-effect=${builtIn ? pack.id : 'pasted'}
+        style=${on ? this._rowShift(index, rows) : ''}
+      >
+        ${on && ids.length > 1
+          ? html`<span
+              class="handle"
+              role="button"
+              tabindex="0"
+              title=${t('drag_reorder')}
+              aria-label=${moveName(name)}
+              @pointerdown=${on.down}
+              @pointermove=${on.move}
+              @pointerup=${on.up}
+              @pointercancel=${on.up}
+              @keydown=${on.key}
+            >
+              ${icon('drag')}
+            </span>`
+          : html`<span></span>`}
+        <label class="effect-name">
+          <input type="checkbox" .checked=${index >= 0} @change=${() => save(index >= 0 ? ids.filter((id) => id !== pack.id) : [...ids, pack.id])} />
+          <span class="row-name">${name}</span>
+          <span class="row-id">${days(pack)}${pack.author ? ` · ${pack.author}` : ''}</span>
+        </label>
+        ${builtIn
+          ? html`<span></span>`
+          : html`<button
+              class="icon"
+              title=${t('remove')}
+              aria-label=${t('remove_name', { name })}
+              @click=${() =>
+                save(
+                  ids.filter((id) => id !== pack.id),
+                  pasted.filter((other) => other !== pack),
+                )}
+            >
+              ${icon('delete')}
+            </button>`}
+      </div>`;
+    };
+    // Back to Santa and fireworks, ticked in that order; pasted effects stay in the list, unticked.
+    const reset = this._changedKeys.has('effects') ? () => this._reset(SHARED_RESETS.effects, '.effects-list input') : undefined;
+    return html`<div class="effects-list order ${this._drag?.rows === rows ? 'dragging' : ''}">
+      <p class="version">${t('effects_list')}</p>
+      ${this._gutter(
+        html`${ids.map((id, index) => row(all.find((pack) => pack.id === id) as Pack, index))} ${all.filter((pack) => !ids.includes(pack.id)).map((pack) => row(pack, -1))}`,
+        resetName(t('effects_list'), `${t('effect_santa')}, ${t('effect_fireworks')}`),
+        reset,
+      )}
+    </div>`;
+  }
+
+  /** Adds a pasted effect to this card, after the same check the card runs on its config. */
+  private _addPack(): void {
+    const { pasted, ids } = this._effectsParts();
+    let pack: Pack;
+    try {
+      if (this._packText.length > PACK_TEXT_LIMIT) throw new PackError('effect');
+      pack = readPack(JSON.parse(this._packText));
+    } catch (error) {
+      this._packNote = error instanceof PackError ? t('effects_pack_bad', { where: error.where }) : t('effects_pack_not_json');
+      this.requestUpdate();
+      return;
+    }
+    // The same id again replaces the effect, which is how a newer text of it comes in.
+    const others = pasted.filter((other) => other.id !== pack.id);
+    if (others.length >= PACK_LIMIT) this._packNote = t('effects_pack_full', { max: PACK_LIMIT });
+    else {
+      this._packNote = t('effects_pack_added', { name: pack.name });
+      this._packText = '';
+      this._patch({ effects_packs: [...others, pack], effects: [...ids.filter((id) => id !== pack.id), pack.id] });
+    }
+    this.requestUpdate();
+  }
+
+  /** The box for an effect's text, and where to find more. The text is checked as data and never run (readPack). */
+  private _renderEffectsPaste() {
+    if (this._form.effects === 'off') return nothing;
+    return html`<div class="effect-paste">
+      <label class="version" for="effect-pack">${t('effects_paste_label')}</label>
+      <textarea
+        id="effect-pack"
+        rows="4"
+        spellcheck="false"
+        autocomplete="off"
+        .value=${this._packText}
+        @input=${(event: Event) => {
+          this._packText = (event.target as HTMLTextAreaElement).value;
+        }}
+      ></textarea>
+      <div class="version-row">
+        <p class="version effect-pack-note" role="status">${this._packNote ?? ''}</p>
+        <button class="debug-report effects-add" @click=${() => this._addPack()}>${t('effects_add')}</button>
+      </div>
+      <p class="version">
+        ${t('effects_hint')} ${REPO ? html`<a href=${`${REPO}/discussions/categories/effects`} target="_blank" rel="noopener noreferrer">${t('effects_hint_link')}</a>` : nothing}
+      </p>
+    </div>`;
+  }
+
+  /** Plays the effect on the preview at once; the card's side listens for the event (effects.ts). */
+  private _renderEffectsTest() {
+    if (this._form.effects === 'off') return nothing;
+    return html`<div class="version-row">
+      <p class="version">${t('effects_test_text')}</p>
+      <button class="debug-report effects-test" @click=${() => window.dispatchEvent(new CustomEvent('chart-explorer-card-effects-test'))}>${t('effects_test')}</button>
+    </div>`;
+  }
+
+  /** The way back from the card note's Turn off in this browser, shown only while that holds; each card has its own switch above. */
+  private _renderEffectsSwitch() {
+    const turnOn = () => {
+      setBrowserEffects('on');
+      window.dispatchEvent(new CustomEvent('chart-explorer-card-effects'));
+      this.requestUpdate();
+    };
+    return html`${browserEffects() === 'off'
+        ? html`<div class="version-row">
+            <p class="version">${t('effects_browser_off')}</p>
+            <button class="debug-report effects-on" @click=${turnOn}>${t('effects_browser_on')}</button>
+          </div>`
+        : nothing}
+      ${matchMedia('(prefers-reduced-motion: reduce)').matches ? html`<p class="version effects-still" role="status">${t('effects_reduced_motion')}</p>` : nothing}`;
   }
 
   /** The version line, and the debug report: the first press shows it, Copy then copies exactly the text shown. */
   private _renderDebug() {
     const report = this._debugReport;
     return html`<div class="version-row">
-        <p class="version">Chart Explorer Card ${version}</p>
-        ${report === undefined ? html`<button class="debug-report" @click=${() => this._showDebug()}>Copy debug report</button>` : nothing}
+        <p class="version">${t('version_line', { version })}</p>
+        ${report === undefined ? html`<button class="debug-report" @click=${() => this._showDebug()}>${t('debug_show')}</button>` : nothing}
       </div>
       ${report === undefined
         ? nothing
         : html`<div class="debug">
-            <textarea class="debug-text" readonly rows="12" spellcheck="false" aria-label="Debug report" .value=${report}></textarea>
-            <p class="note">Entity IDs, names, titles and other free text are replaced; option values such as colours, ranges and units stay. Read the report before you share it.</p>
+            <textarea class="debug-text" readonly rows="12" spellcheck="false" aria-label=${t('debug_report')} .value=${report}></textarea>
+            <p class="note">${t('debug_note')}</p>
             <div class="debug-actions">
-              <button class="debug-copy" @click=${() => void this._copyDebug()}>Copy</button>
-              <button class="debug-close" @click=${() => this._closeDebug()}>Close</button>
+              <button class="debug-copy" @click=${() => void this._copyDebug()}>${t('debug_copy')}</button>
+              <button class="debug-close" @click=${() => this._closeDebug()}>${t('debug_close')}</button>
             </div>
             <p class="note debug-status" role="status">${this._debugStatus}</p>
           </div>`}`;
@@ -587,6 +935,7 @@ class ChartExplorerCardEditor extends LitElement {
       config: this._config,
       userAgent: navigator.userAgent,
       deviceZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      effects: `browser switch ${browserEffects() ?? 'not answered'}, device asks for reduced motion: ${matchMedia('(prefers-reduced-motion: reduce)').matches ? 'yes' : 'no'}`,
     });
     this._debugStatus = '';
     this._focusAfter = '.debug-copy';
@@ -610,7 +959,7 @@ class ChartExplorerCardEditor extends LitElement {
         copied = false;
       }
     }
-    this._debugStatus = copied ? 'Debug report copied.' : 'This browser blocks copying here. The text is selected: press Ctrl+C, or Cmd+C on a Mac.';
+    this._debugStatus = copied ? t('debug_copied') : t('debug_blocked');
     this.requestUpdate();
   }
 
@@ -648,7 +997,7 @@ class ChartExplorerCardEditor extends LitElement {
     // Switched-off custom entries stay through a reset, so they alone do not offer one.
     const resettable = this._changed(keys).some((key) => !key.startsWith('unused_'));
     const reset = resettable ? () => this._reset(keys, `#head-${group.id}`) : undefined;
-    return this._group(group.id, group.title, () => this._groupContent(group), group.summary?.(this._form), this._changed(keys).length, reset);
+    return this._group(group.id, groupTitle(group), () => this._groupContent(group), group.summary?.(this._shown()), this._changed(keys).length, reset);
   }
 
   /** The form with the colour picker's value as RGB, the colour in use when none is set. */
@@ -680,7 +1029,7 @@ class ChartExplorerCardEditor extends LitElement {
       case 'reference-lines':
         return this._renderReferenceLines();
       case 'data':
-        return html`${this._help ? html`<p class="note">${t('data_note')}</p>` : nothing}
+        return html`${this._notes ? html`<p class="note" data-help-src ?hidden=${!this._help}>${t('data_note')}</p>` : nothing}
           ${form()}`;
       default:
         return form();
@@ -706,6 +1055,19 @@ class ChartExplorerCardEditor extends LitElement {
     return scales;
   }
 
+  /** Whether the card writes the units with `y_axis_units` unset: two shown scales carry a unit, as the card counts them. */
+  private _autoUnits(): boolean {
+    const scales = this._scales();
+    const entries = this._scaleEntries();
+    const sides = scaleSides(scales.map((s) => s.id), (id) => entries.find((e) => e.id === id)?.side);
+    return scales.filter((s, i) => s.unit && sides[i] !== 'none').length >= 2;
+  }
+
+  /** The form as its fields show it: an unset `y_axis_units` shows what the card does. */
+  private _shown(): FormData {
+    return { ...this._form, y_axis_units: this._form.y_axis_units ?? this._autoUnits() };
+  }
+
   /** The scales as select options; a scale an entity named itself shows that name beside its unit. */
   private _scaleOptions(): [string, string][] {
     return this._scales().map((s): [string, string] => [s.id, !s.unit ? s.id : /^(left|right|unit:)/.test(s.id) ? s.unit : `${s.unit} (${s.id})`]);
@@ -715,7 +1077,7 @@ class ChartExplorerCardEditor extends LitElement {
   private _renderReferenceLines() {
     const lines = Array.isArray(this._form.reference_lines) ? (this._form.reference_lines as ReferenceLineInput[]) : [];
     const automatic = readTheme(this, this._dark).secondaryText;
-    const schema = referenceSchema(this._scaleOptions());
+    const schema = localizeSchema(referenceSchema(this._scaleOptions()));
     const set = (next: ReferenceLineInput[]) => this._patch({ reference_lines: next });
     return html`${lines.map(
       (line, index) => html`<div class="ref-line" data-line=${index}>
@@ -723,8 +1085,8 @@ class ChartExplorerCardEditor extends LitElement {
           .hass=${this.hass}
           .data=${referenceToForm(line, automatic)}
           .schema=${schema}
-          .computeLabel=${(field: { name: string }) => LABELS[`reference_${field.name}`] ?? field.name}
-          .computeHelper=${(field: { name: string }) => (this._help ? HELPERS[`reference_${field.name}`] : undefined)}
+          .computeLabel=${(field: { name: string }) => fieldLabel(`reference_${field.name}`) ?? field.name}
+          .computeHelper=${(field: { name: string }) => (this._wants(field.name) ? fieldHelp(`reference_${field.name}`) : undefined)}
           @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
             event.stopPropagation();
             // A cleared number box gives no number: the line keeps its value.
@@ -732,13 +1094,13 @@ class ChartExplorerCardEditor extends LitElement {
             set(lines.map((was, i) => (i === index ? referenceFromForm({ ...event.detail.value, value }, was, automatic) : was)));
           }}
         ></ha-form>
-        <button class="icon remove-reference" title="Remove" aria-label="Remove reference line ${index + 1}" @click=${() => set(lines.filter((_, i) => i !== index))}>
+        <button class="icon remove-reference" title=${t('remove')} aria-label=${t('remove_reference', { n: index + 1 })} @click=${() => set(lines.filter((_, i) => i !== index))}>
           ${icon('delete')}
         </button>
       </div>`,
     )}
     <div class="add-state">
-      <button class="add-reference" @click=${() => set([...lines, { value: 0 }])}>Add a reference line</button>
+      <button class="add-reference" @click=${() => set([...lines, { value: 0 }])}>${t('add_reference')}</button>
     </div>`;
   }
 
@@ -763,7 +1125,7 @@ class ChartExplorerCardEditor extends LitElement {
           .data=${data}
           .schema=${[field]}
           .computeLabel=${this._label}
-          .computeHelper=${index === 0 ? this._helper : undefined}
+          .computeHelper=${index === 0 ? (field: Field) => this._helper(field) : undefined}
           @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
             event.stopPropagation();
             const value = event.detail.value[field.name];
@@ -776,7 +1138,7 @@ class ChartExplorerCardEditor extends LitElement {
         const set = key === 'unit' ? data.scale_unit !== byDefault : key === 'type' ? entry.scale === 'log' : entry[key] !== undefined;
         if (!set) return this._gutter(form);
         const reset = () => (key === 'unit' ? this._setSide(side, byDefault) : holder && this._setScale(holder, key === 'type' ? 'scale' : key, undefined));
-        return this._gutter(form, resetName(`${title} ${this._label(field)}`, t('reset_automatic')), reset);
+        return this._gutter(form, resetName(t('side_field', { side: title, field: this._label(field) }), t('reset_automatic')), reset);
       };
       const note = side === noteSide ? html`<p class="note field-note">${t('log_hidden_note')}</p>` : nothing;
       return html`<h4>${title}</h4>${this._fields(scaleSchema(options, holder !== undefined, logScaleAllowed(this._form)), cell)}${note}`;
@@ -864,12 +1226,12 @@ class ChartExplorerCardEditor extends LitElement {
     const off = f.toolbar_position === 'off';
     const part = (key: string, cls: string, content: unknown) => {
       const shown = f[key] !== false;
-      const label = LABELS[key];
+      const label = fieldLabel(key) ?? key;
       return html`<button
         class="part ${cls}"
         aria-pressed=${shown ? 'true' : 'false'}
         aria-label=${label}
-        title=${`${label}: ${shown ? t('shown') : t('hidden')}`}
+        title=${t('label_value', { label, value: shown ? t('shown') : t('hidden') })}
         aria-disabled=${off ? 'true' : 'false'}
         @click=${() => !off && this._patch({ [key]: !shown })}
       >
@@ -895,7 +1257,7 @@ class ChartExplorerCardEditor extends LitElement {
           ${icon('right')}
         </button>
         ${part('show_reset_button', 'icon-part', icon('restart'))}
-        ${part('show_range_label', 'label', html`<span>${LABELS.show_range_label}</span>`)}
+        ${part('show_range_label', 'label', html`<span>${fieldLabel('show_range_label')}</span>`)}
         ${part('show_presets_menu', 'presets', html`<span>${rangeLabel(String(f.default_range))}</span>${icon('menuDown')}`)}
         ${part('show_download', 'icon-part', icon('download'))}
       </div>`, resetName(t('toolbar_parts'), t('reset_all_shown')), reset)}
@@ -916,13 +1278,13 @@ class ChartExplorerCardEditor extends LitElement {
     this.requestUpdate();
   }
 
-  /** An entity setting opens the first entity's page, with the section that holds it unfolded. */
-  private _goToEntity(section?: string): void {
+  /** An entity setting opens the first entity's page, with the section that holds it unfolded; a picked value opens its own entity's. */
+  private _goToEntity(section?: string, index = 0): void {
     this._query = '';
     this._tab = 'chart';
-    this._editing = 0;
+    this._editing = index < this._entities.length ? index : 0;
     if (section) this._open.add(section);
-    this._focusAfter = section ? `#head-${section}` : 'button[aria-label="All entities"]';
+    this._focusAfter = section ? `#head-${section}` : '.edit-head .back';
     this.requestUpdate();
   }
 
@@ -942,20 +1304,19 @@ class ChartExplorerCardEditor extends LitElement {
 
   private _renderSearch() {
     const hits = this._hits();
-    const tabName = (tab: TabId) => TABS.find((t) => t.id === tab)?.label;
     return html`
       ${hits.map((hit) =>
         hit.group
           ? html`<div class="hit">
               <button class="crumb" @click=${() => this._goTo(hit.group as Group)}>
-                ${tabName(hit.group.tab)} › ${hit.group.title} · <code>${hit.field.name}</code>
+                ${tabLabel(hit.group.tab)} › ${groupTitle(hit.group)} · <code>${hit.field.name}</code>
               </button>
               ${hit.when ? html`<div class="when">${hit.when}</div>` : nothing}
               ${hit.pointer ? html`<div class="pointer">${this._label(hit.field)}</div>` : this._settingsForm([hit.field], this._colourData())}
             </div>`
           : html`<div class="hit">
               <button class="crumb" ?disabled=${!this._entities.length} @click=${() => this._goToEntity(hit.entity?.section?.id)}>
-                ${t('entity_page')}${hit.entity?.section ? ` › ${hit.entity.section.title}` : ''} · <code>${hit.field.name}</code>
+                ${t('entity_page')}${hit.entity?.section ? ` › ${sectionTitle(hit.entity.section)}` : ''} · <code>${hit.field.name}</code>
               </button>
               ${hit.when ? html`<div class="when">${hit.when}</div>` : nothing}
               <div class="pointer">${this._label(hit.field)}</div>
@@ -1089,7 +1450,7 @@ class ChartExplorerCardEditor extends LitElement {
    */
   private _renderRangeList(key: RangeListKey) {
     const { defaults, selected, custom } = this._lists(key);
-    const title = key === 'quick_ranges' ? 'Quick ranges' : 'Menu entries';
+    const title = groupTitle(GROUPS.find((group) => group.id === (key === 'quick_ranges' ? 'toolbar-buttons' : 'menu-entries'))!);
     const reset = this._changedKeys.has(key) ? () => this._reset(SHARED_RESETS[key], `.range-list[data-list="${key}"] .toggle-main`) : undefined;
     const chip = (id: string, isCustom: boolean) => {
       const on = selected.includes(id);
@@ -1112,8 +1473,8 @@ class ChartExplorerCardEditor extends LitElement {
     };
     return html`
       <div class="range-list" data-list=${key}>
-        ${this._help
-          ? html`<div class="list-help beside">
+        ${this._notes
+          ? html`<div class="list-help beside" data-help-src ?hidden=${!this._help}>
               ${key === 'quick_ranges' ? t('list_help_quick') : t('list_help_menu')}
               ${t('list_help_custom')}
             </div>`
@@ -1126,20 +1487,20 @@ class ChartExplorerCardEditor extends LitElement {
         ${this._renderOrder(key, selected)}
         <div class="add-range beside">
           ${key === 'presets'
-            ? html`<select class="direction" aria-label="Past or next">
-                <option value="past">Past</option>
-                <option value="next">Next</option>
+            ? html`<select class="direction" aria-label=${t('past_or_next')}>
+                <option value="past">${t('past')}</option>
+                <option value="next">${t('next_lengths')}</option>
               </select>`
-            : html`<span class="past">Past</span>`}
-          <input class="amount" type="number" min="1" step="1" placeholder="45" aria-label="Length" />
-          <select class="unit" aria-label="Unit">
-            ${UNITS.map(([value, label]) => html`<option value=${value} ?selected=${value === 'm'}>${label}</option>`)}
+            : html`<span class="past">${t('past')}</span>`}
+          <input class="amount" type="number" min="1" step="1" placeholder="45" aria-label=${t('length_box')} />
+          <select class="unit" aria-label=${t('unit')}>
+            ${UNITS.map((value) => html`<option value=${value} ?selected=${value === 'm'}>${t(`unit_${value}`)}</option>`)}
           </select>
-          <button class="add-length" @click=${(event: Event) => this._addLength(key, event)}>Add length</button>
+          <button class="add-length" @click=${(event: Event) => this._addLength(key, event)}>${t('add_length')}</button>
         </div>
         <div class="add-range add-span beside">
-          <input class="span-text" type="text" placeholder="-12h+60h or today+72h" aria-label="Span to add" />
-          <button class="add-span-button" @click=${(event: Event) => this._addSpan(key, event)}>Add span</button>
+          <input class="span-text" type="text" placeholder=${t('span_example')} aria-label=${t('span_to_add')} />
+          <button class="add-span-button" @click=${(event: Event) => this._addSpan(key, event)}>${t('add_span')}</button>
         </div>
       </div>
     `;
@@ -1292,22 +1653,22 @@ class ChartExplorerCardEditor extends LitElement {
     const theme = readTheme(this, this._dark);
     return html`
       <div class="block">
-        <h3>Entities</h3>
+        <h3>${t('entities')}</h3>
         <div class="add">
           <ha-form
             .hass=${this.hass}
             .data=${{ entity: '' }}
             .schema=${ADD_ENTITY_SCHEMA}
-            .computeLabel=${() => 'Add an entity'}
+            .computeLabel=${() => t('add_entity')}
             @value-changed=${this._onAdd}
           ></ha-form>
         </div>
         <div class="entities ${this._drag?.rows === ENTITY_ROWS ? 'dragging' : ''}">
           ${entities.length
             ? entities.map((item, index) => this._renderEntityRow(item, index, theme))
-            : html`<div class="note">No entities yet. Search for one above.</div>`}
+            : html`<div class="note">${t('no_entities')}</div>`}
         </div>
-        ${entities.length > 1 && this._help ? html`<p class="note">Drag the handle to reorder, or focus it and use the arrow keys.</p>` : nothing}
+        ${entities.length > 1 && this._notes ? html`<p class="note" data-help-src ?hidden=${!this._help}>${t('entities_drag_help')}</p>` : nothing}
       </div>
     `;
   }
@@ -1330,8 +1691,8 @@ class ChartExplorerCardEditor extends LitElement {
           class="handle"
           role="button"
           tabindex="0"
-          title="Drag to reorder"
-          aria-label="Reorder ${name}"
+          title=${t('drag_reorder')}
+          aria-label=${t('reorder_name', { name })}
           @pointerdown=${on.down}
           @pointermove=${on.move}
           @pointerup=${on.up}
@@ -1345,13 +1706,13 @@ class ChartExplorerCardEditor extends LitElement {
             ? glyph(kind, this._inkColor(item, index, theme))
             : html`<span class="swatch" style=${`background:${e?.color ?? seriesColor(index, this._dark).color}`}></span>`}
         </span>
-        <button class="row-text" title="Edit ${name}" @click=${() => this._edit(index)}>
+        <button class="row-text" title=${t('edit_name', { name })} @click=${() => this._edit(index)}>
           <span class="row-name">${name}</span>
           <span class="row-id">${id}</span>
           ${chips.length ? html`<span class="row-chips">${chips.map(([text, cls]) => html`<span class="row-chip ${cls}">${text}</span>`)}</span>` : nothing}
         </button>
         <span class="row-value">${this._reading(id)}</span>
-        <button class="icon" title="Remove" aria-label="Remove ${name}" @click=${() => this._remove(index)}>${icon('delete')}</button>
+        <button class="icon" title=${t('remove')} aria-label=${t('remove_name', { name })} @click=${() => this._remove(index)}>${icon('delete')}</button>
         <span class="chevron" aria-hidden="true" @click=${() => this._edit(index)}>${icon('right')}</span>
       </div>
     `;
@@ -1362,7 +1723,7 @@ class ChartExplorerCardEditor extends LitElement {
     const base = entityToForm(entityId(item), seriesColor(index, this._dark).color, this._lineWidth);
     // Changed fields lead with their default, as on the card settings.
     const helper = (field: Field) => {
-      const help = this._help ? (ENTITY_HELPERS[field.name] ?? HELPERS[field.name]) : undefined;
+      const help = this._wants(field.name) ? entityHelp(field.name) : undefined;
       const value = base[field.name];
       if (field.name === 'entity' || !(field.name in saved) || value === undefined || Array.isArray(value)) return help;
       return defaultLead(describe(field, value), help);
@@ -1400,15 +1761,15 @@ class ChartExplorerCardEditor extends LitElement {
       entities[index] = setThresholds(item, next);
       this._commit(entities);
     };
-    const rows = html`<h4>${LABELS.color_thresholds}</h4>
-      ${this._help ? html`<p class="note">${ENTITY_HELPERS.color_thresholds}</p>` : nothing}
+    const rows = html`<h4>${fieldLabel('color_thresholds')}</h4>
+      ${this._notes ? html`<p class="note" data-help-src ?hidden=${!this._help}>${entityHelp('color_thresholds')}</p>` : nothing}
       ${steps.map(
         (step, i) => html`<div class="ref-line" data-threshold=${i}>
           <ha-form
             .hass=${this.hass}
             .data=${thresholdToForm(step)}
             .schema=${schema}
-            .computeLabel=${(field: { name: string }) => LABELS[`threshold_${field.name}`] ?? field.name}
+            .computeLabel=${(field: { name: string }) => fieldLabel(`threshold_${field.name}`) ?? field.name}
             @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
               event.stopPropagation();
               // A cleared number box gives no number: the threshold keeps its value.
@@ -1416,16 +1777,16 @@ class ChartExplorerCardEditor extends LitElement {
               set(steps.map((was, k) => (k === i ? thresholdFromForm({ ...event.detail.value, value }, was) : was)));
             }}
           ></ha-form>
-          <button class="icon remove-threshold" title="Remove" aria-label="Remove colour threshold ${i + 1}" @click=${() => set(steps.filter((_, k) => k !== i))}>
+          <button class="icon remove-threshold" title=${t('remove')} aria-label=${t('remove_threshold', { n: i + 1 })} @click=${() => set(steps.filter((_, k) => k !== i))}>
             ${icon('delete')}
           </button>
         </div>`,
       )}
       <div class="add-state">
-        <button class="add-threshold" @click=${() => set([...steps, { value: 0, color: '#e53935' }])}>Add a colour threshold</button>
+        <button class="add-threshold" @click=${() => set([...steps, { value: 0, color: '#e53935' }])}>${t('add_threshold')}</button>
       </div>`;
     const list = entitySets(item, 'color_thresholds')
-      ? this._gutter(rows, resetName(LABELS.color_thresholds, t('reset_none')), () => this._resetEntity(index, ['color_thresholds'], '.add-threshold'))
+      ? this._gutter(rows, resetName(fieldLabel('color_thresholds') ?? '', t('reset_none')), () => this._resetEntity(index, ['color_thresholds'], '.add-threshold'))
       : this._gutter(rows);
     if (!steps.length) return list;
     // The blend means something only with thresholds; it sits under the list with its own reset.
@@ -1434,8 +1795,8 @@ class ChartExplorerCardEditor extends LitElement {
       .hass=${this.hass}
       .data=${{ color_thresholds_blend: typeof item === 'string' ? 0 : (item.color_thresholds_blend ?? 0) }}
       .schema=${thresholdBlendSchema()}
-      .computeLabel=${(field: { name: string }) => LABELS[field.name] ?? field.name}
-      .computeHelper=${(field: { name: string }) => (this._help ? ENTITY_HELPERS[field.name] : undefined)}
+      .computeLabel=${this._label}
+      .computeHelper=${(field: { name: string }) => (this._wants(field.name) ? entityHelp(field.name) : undefined)}
       @value-changed=${(event: CustomEvent<{ value: FormData }>) => {
         event.stopPropagation();
         const value = Number(event.detail.value.color_thresholds_blend);
@@ -1445,7 +1806,7 @@ class ChartExplorerCardEditor extends LitElement {
       }}
     ></ha-form>`;
     const reset = entitySets(item, 'color_thresholds_blend')
-      ? this._gutter(blend, resetName(LABELS.color_thresholds_blend, '0 %'), () => this._resetEntity(index, ['color_thresholds_blend'], formAt('color_thresholds_blend')))
+      ? this._gutter(blend, resetName(fieldLabel('color_thresholds_blend') ?? '', '0 %'), () => this._resetEntity(index, ['color_thresholds_blend'], formAt('color_thresholds_blend')))
       : this._gutter(blend);
     return html`${list}${reset}`;
   }
@@ -1499,8 +1860,8 @@ class ChartExplorerCardEditor extends LitElement {
       return html`<button
         class="icon"
         ?disabled=${other === undefined}
-        aria-label=${other === undefined ? label : `${label}: ${this._displayName(other)}`}
-        title=${other === undefined ? label : `${label}: ${this._displayName(other)}`}
+        aria-label=${other === undefined ? label : t('label_value', { label, value: this._displayName(other) })}
+        title=${other === undefined ? label : t('label_value', { label, value: this._displayName(other) })}
         @click=${() => this._edit(to)}
       >
         ${icon(dir)}
@@ -1509,7 +1870,7 @@ class ChartExplorerCardEditor extends LitElement {
     const glyphKind: Glyph = typeof item !== 'string' && item.show_in_chart === false ? 'values' : kind;
     return html`
       <div class="edit-head">
-        <button class="icon" aria-label="All entities" title="All entities" @click=${this._closeEditor}>${icon('back')}</button>
+        <button class="icon back" aria-label=${t('all_entities')} title=${t('all_entities')} @click=${this._closeEditor}>${icon('back')}</button>
         <span class="badge">${glyph(glyphKind, this._inkColor(item, index))}</span>
         <div class="edit-text">
           <div class="edit-title">${name}</div>
@@ -1523,7 +1884,7 @@ class ChartExplorerCardEditor extends LitElement {
           const keys = fieldsOf(section.schema).map((field) => field.name).filter((key) => entitySets(item, key));
           return this._group(
             section.id,
-            section.title,
+            sectionTitle(section),
             () => this._entityForm(section.schema, data, item, index),
             sectionSummary(section, data),
             keys.length,
@@ -1534,7 +1895,7 @@ class ChartExplorerCardEditor extends LitElement {
         ${isStateKind(kind) ? this._renderStateColors(item, index, states) : nothing}
       </div>
       <div class="edit-actions">
-        <button class="danger" @click=${() => this._remove(index)}>${icon('delete')}<span>Remove this entity</span></button>
+        <button class="danger" @click=${() => this._remove(index)}>${icon('delete')}<span>${t('remove_entity')}</span></button>
       </div>
     `;
   }
@@ -1640,38 +2001,35 @@ class ChartExplorerCardEditor extends LitElement {
     const friendly = this.hass?.states[e.entity]?.attributes.friendly_name;
     const defaultName = (key: string) => (values.length <= 1 ? (e.name ?? String(friendly ?? e.entity)) : key);
     const helper = (schema: { name: string }) => {
-      if (!this._help) return undefined;
+      if (!this._wants(schema.name)) return undefined;
       const [field, key] = schema.name.split(/:(.*)/s);
-      if (field === 'name') return `Leave empty for "${defaultName(key)}".`;
-      if (field === 'opacity') return form[`fill:${key}`] === 'zero' ? 'Leave empty for a fill that fades downwards.' : 'Leave empty for 18 %.';
+      if (field === 'name') return t('values_name_help', { name: defaultName(key) });
+      if (field === 'opacity') return form[`fill:${key}`] === 'zero' ? t('values_fade_help') : t('values_opacity_help');
       return undefined;
     };
     const content = keys.length
       ? html`
-          ${this._help
-            ? html`<p class="list-help beside">
-                Each number in the list's items can be drawn as a line of its own. To shade a range, such as from pv_estimate10 to
-                pv_estimate90, fill one value up to the other and set its line type to None.
-              </p>`
+          ${this._notes
+            ? html`<p class="list-help beside" data-help-src ?hidden=${!this._help}>${t('values_help')}</p>`
             : nothing}
           ${this._gutter(
             html`<ha-form
             data-key="attribute-values"
             .hass=${this.hass}
             .data=${form}
-            .schema=${attributeValuesSchema(keys, form)}
+            .schema=${localizeSchema(attributeValuesSchema(keys, form))}
             .computeLabel=${(schema: { name: string }) => valueFieldLabel(schema.name)}
             .computeHelper=${helper}
             @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onAttributeValues(event, index, keys, raw)}
           ></ha-form>`,
-            resetName('Values to draw', t('reset_automatic')),
+            resetName(sectionTitle(VALUES_SECTION), t('reset_automatic')),
             entitySets(item, 'attribute_values') ? () => this._resetEntity(index, SHARED_RESETS['attribute-values'], formAt('attribute-values')) : undefined,
           )}
         `
-      : html`<p class="list-help">The list's items hold no numbers right now.</p>`;
+      : html`<p class="list-help">${t('values_none')}</p>`;
     const changed = entitySets(item, 'attribute_values');
     const reset = () => this._resetEntity(index, SHARED_RESETS['attribute-values'], '#head-attribute-values');
-    return this._group('attribute-values', 'Values to draw', () => content, undefined, changed ? 1 : 0, changed ? reset : undefined);
+    return this._group(VALUES_SECTION.id, sectionTitle(VALUES_SECTION), () => content, undefined, changed ? 1 : 0, changed ? reset : undefined);
   }
 
   private _onAttributeValues(event: CustomEvent<{ value: FormData }>, index: number, keys: string[], raw: unknown): void {
@@ -1705,19 +2063,14 @@ class ChartExplorerCardEditor extends LitElement {
       data[`name:${state}`] = names[state] ?? '';
     }
     const label = (schema: { name: string }) => {
-      if (schema.name.startsWith('name:')) return `${this._stateName(id, schema.name.slice('name:'.length))} shown as`;
+      if (schema.name.startsWith('name:')) return t('state_shown_as', { state: this._stateName(id, schema.name.slice('name:'.length)) });
       const state = schema.name.slice('state:'.length);
       const name = this._stateName(id, state);
-      return isMissingState(state) && !overrides[state] ? `${name} (striped)` : name;
+      return isMissingState(state) && !overrides[state] ? t('state_striped', { state: name }) : name;
     };
     const content = html`
-      ${this._help
-        ? html`<p class="list-help beside">
-            Each state keeps its colour. Quiet states such as off and standby are grey until you pick a colour; other states
-            get one from their name. Listed first are the entity's own states if it has a list, then the states recorded in
-            the last 30 days, A to Z, then Unavailable and Unknown. A name typed beside a state shows instead of Home Assistant's
-            name on this card; leave it empty to keep Home Assistant's.
-          </p>`
+      ${this._notes
+        ? html`<p class="list-help beside" data-help-src ?hidden=${!this._help}>${t('state_colors_help')}</p>`
         : nothing}
       ${this._gutter(
         html`<ha-form
@@ -1728,16 +2081,16 @@ class ChartExplorerCardEditor extends LitElement {
           .computeLabel=${label}
           @value-changed=${(event: CustomEvent<{ value: FormData }>) => this._onStateColors(event, index, states)}
         ></ha-form>`,
-        resetName('State colours and names', t('reset_automatic_colours')),
+        resetName(sectionTitle(STATE_LIST), t('reset_automatic_colours')),
         count ? () => this._resetEntity(index, SHARED_RESETS['state-colors'], formAt('state-colors')) : undefined,
       )}
       <div class="add-state beside">
-        <input type="text" aria-label="State to add" placeholder="Another state, as recorded (such as defrost)" />
-        <button @click=${(event: Event) => this._addState(id, event)}>Add</button>
+        <input type="text" aria-label=${t('state_to_add')} placeholder=${t('state_example')} />
+        <button @click=${(event: Event) => this._addState(id, event)}>${t('add_state')}</button>
       </div>
     `;
     const reset = () => this._resetEntity(index, SHARED_RESETS['state-colors'], '#head-state-colors');
-    return this._group('state-colors', 'State colours and names', () => content, undefined, count, count ? reset : undefined);
+    return this._group(STATE_LIST.id, sectionTitle(STATE_LIST), () => content, undefined, count, count ? reset : undefined);
   }
 
   /** Saves only the colours that differ from the automatic ones. */
@@ -1801,6 +2154,10 @@ class ChartExplorerCardEditor extends LitElement {
     }
 
     /* Search, with the help button beside it */
+    .looks {
+      display: block;
+      margin-bottom: var(--ha-space-3, 12px);
+    }
     .search-row {
       display: flex;
       gap: 8px;
@@ -1839,6 +2196,44 @@ class ChartExplorerCardEditor extends LitElement {
     .row.order-row {
       grid-template-columns: 32px minmax(0, 1fr);
       min-height: 44px;
+    }
+    .row.effect-row {
+      grid-template-columns: 32px minmax(0, 1fr) 40px;
+      min-height: 44px;
+    }
+    .effect-name {
+      display: flex;
+      align-items: baseline;
+      gap: var(--ha-space-2, 8px);
+      min-width: 0;
+      cursor: pointer;
+    }
+    .effect-name input {
+      flex: none;
+      width: 18px;
+      height: 18px;
+      margin: 0 var(--ha-space-1, 4px) 0 0;
+      align-self: center;
+      accent-color: var(--primary-color);
+    }
+    .effect-paste textarea {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 88px;
+      margin: var(--ha-space-1, 4px) 0;
+      padding: var(--ha-space-2, 8px);
+      resize: vertical;
+      font: 12px/1.4 var(--ha-font-family-code, monospace);
+      color: var(--primary-text-color);
+      background: var(--card-background-color, transparent);
+      border: 1px solid var(--divider-color);
+      border-radius: var(--ha-border-radius-md, 8px);
+    }
+    .effect-paste a {
+      color: var(--primary-color);
+    }
+    [hidden] {
+      display: none !important;
     }
     .help-toggle {
       width: 40px;
@@ -1929,7 +2324,8 @@ class ChartExplorerCardEditor extends LitElement {
       container-type: inline-size;
     }
     .tabs [role='tab'] {
-      flex: 1 1 0;
+      /* By content: five equal shares cut the longer names. */
+      flex: 1 1 auto;
       min-width: 0;
       height: 36px;
       display: inline-flex;
@@ -1981,7 +2377,7 @@ class ChartExplorerCardEditor extends LitElement {
         display: none;
       }
       .tabs [role='tab'] {
-        padding: 0 8px;
+        padding: 0 6px;
         gap: var(--ha-space-1, 4px);
       }
     }

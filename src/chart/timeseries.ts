@@ -446,7 +446,7 @@ export function focusPatch(input: PlotInput): { series: Record<string, unknown>[
       const opacity = strength(input, s.key, s.faded);
       series.push({
         id: s.key,
-        z: input.focus === s.key ? 3 : s.faded ? 1 : 2,
+        z: input.focus === s.key ? 3 : s.faded ? 1 : s.key.endsWith('@before') ? 1.5 : 2,
         lineStyle: { opacity: s.lineStyle === 'none' ? 0 : opacity },
         itemStyle: { opacity },
         // A line without an area must not get one.
@@ -836,7 +836,8 @@ function lineSeries(s: PlotSeries, input: PlotInput): Record<string, unknown> {
     connectNulls: false,
     stack: s.stack,
     silent: true,
-    z: input.focus === s.key ? 3 : s.faded ? 1 : 2,
+    // The copy from the window before stays under the current lines.
+    z: input.focus === s.key ? 3 : s.faded ? 1 : s.key.endsWith('@before') ? 1.5 : 2,
     animation: input.animation,
     lineStyle: {
       color: s.color,

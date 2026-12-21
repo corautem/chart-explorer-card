@@ -1,11 +1,16 @@
 import '../src/chart-explorer-card';
 import type { CardConfigInput } from '../src/config';
+import { englishStrings } from '../src/editor/schema';
+import { EDITOR } from '../src/editor/strings';
+import { addStrings, CARD } from '../src/localize';
 import type { HomeAssistant } from '../src/ha-types';
 import { addLoadEntities, addLoadListEntity, addLoadStateEntities, createHass, tickHass } from './fake-hass';
 
 // Query parameters: theme=dark, width=390, delay=ms, fail=1, only=N, live=seconds, lang=en-US
 const params = new URLSearchParams(location.search);
 const dark = params.get('theme') === 'dark';
+// lang=xx: every string of the card and the editor in brackets, so a check can find text that misses the translations.
+if (params.get('lang') === 'xx') addStrings({ xx: Object.fromEntries(Object.entries({ ...CARD, ...EDITOR, ...englishStrings() }).map(([key, value]) => [key, `⟦${value}⟧`])) });
 document.body.className = dark ? 'dark' : 'light';
 if (params.get('width')) document.body.style.setProperty('--slot-width', `${params.get('width')}px`);
 
@@ -295,6 +300,8 @@ if (params.get('editor')) {
   saved.style.cssText = 'font-size:11px;white-space:pre-wrap';
   // The starting config, so checks can compare against it before any change.
   saved.textContent = JSON.stringify(CONFIGS[(Number(only) || 1) - 1], null, 2);
+  // Home Assistant marks the card in the edit dialog the same way.
+  if (cards[0]) (cards[0] as unknown as { preview: boolean }).preview = true;
   editor.addEventListener('config-changed', (event) => {
     const config = (event as CustomEvent<{ config: CardConfigInput }>).detail.config;
     cards[0]?.setConfig(config);

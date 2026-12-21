@@ -293,7 +293,9 @@ entities:
 - [Chart types](docs/chart-types.md): a picture and an example for each chart type, reference lines and markers, forecasts and other lists from attributes, entities with states, bands and state colours.
 - [Using the card](docs/usage.md): the toolbar, the values row, moving and zooming.
 - [Options](docs/options.md): every card and entity option, and the visual editor's tabs.
+- [Effects](docs/effects.md): adding a seasonal effect to a card, and the format for writing one.
 - [Data and export](docs/data-and-export.md): where the data comes from, and what the CSV and PNG contain.
+- [Translating](docs/translating.md): the languages the card comes in, and how to correct a translation or add a language.
 - [Development](docs/development.md): building and testing the card.
 
 ## Support

@@ -96,11 +96,12 @@ When a chart loads the wrong data or none at all, a debug report shows what the 
 The report holds:
 
 - the card's version, the Home Assistant version, and the browser's name, major version and operating system family;
-- the device's time zone and Home Assistant's time zone;
+- the device's time zone and Home Assistant's, each as its offsets from UTC in January and July, such as `UTC+00:00 in January, UTC+01:00 in July`; the zone's name, which carries a city, is left out;
+- the seasonal effects: whether they are on in this browser, whether the device is set to reduce motion, and what they last did on the page, such as waiting for another card or playing;
 - the card configuration, with entity IDs, names, titles and other free text replaced; option values such as chart types, colours, time ranges and units stay as they are;
 - for each load since the page opened: the `data_source`, the resolution, the window's length in hours, how many requests went to Home Assistant and of which kind, the time taken, and for each entity the number of rows, its unit, device class and state class;
 - errors, with names and IDs replaced in the same way and every number shown as `#`, since a number in an error can be a reading or a network address.
 
-It leaves out the entities' readings, and every entity ID, name, title, attribute name and state name, any web address, the full browser identification string and the device model. Entity IDs become their domain and a number, such as `sensor.e1`, and the same entity keeps the same number throughout the report. Other text becomes `text1`, `text2` and so on.
+It leaves out the entities' readings, and every entity ID, name, title, attribute name and state name, any web address, the names of the time zones, the full browser identification string and the device model. Entity IDs become their domain and a number, such as `sensor.e1`, and the same entity keeps the same number throughout the report. Other text becomes `text1`, `text2` and so on.
 
 The card keeps the last 300 events in the browser's memory only. Nothing is sent anywhere, and reloading the page clears them.

@@ -190,8 +190,12 @@ describe('debug report', () => {
     expect(report).toContain('Card version: 0.9.3');
     expect(report).toContain('Home Assistant version: 2026.12.0');
     expect(report).toContain('Browser: Chrome 131 on Windows');
-    expect(report).toContain('Device time zone: Europe/London');
-    expect(report).toContain('Home Assistant time zone: Europe/London');
+    // Offsets only: a zone's name carries a city.
+    expect(report).toContain('Device time zone: UTC+00:00 in January, UTC+01:00 in July');
+    expect(report).toContain('Home Assistant time zone: same as the device');
+    expect(report).not.toMatch(/time zone: [A-Za-z]+\//);
+    expect(report).toContain('Effects: unknown');
+    expect(report).toContain('Effects on this page: nothing yet');
     expect(report).toMatch(/load: data_source auto, resolution raw, 24 h window, 2 requests/);
     expect(report).toMatch(/sensor\.e\d+: history 5 rows; unit kW; device class power; state class measurement/);
   });

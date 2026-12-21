@@ -70,7 +70,29 @@ const FORM_CSS = `
 class FakeHaForm extends HTMLElement {
   hass?: { states: Record<string, unknown>; themes?: { darkMode?: boolean } };
   computeLabel?: (s: Schema) => string;
-  computeHelper?: (s: Schema) => string | undefined;
+  private helper?: (s: Schema) => string | undefined;
+  // As in Home Assistant's form, a new helper function redraws the help texts and leaves the inputs, and the focus, alone.
+  set computeHelper(fn: ((s: Schema) => string | undefined) | undefined) {
+    this.helper = fn;
+    for (const wrap of this.body?.querySelectorAll<HTMLElement>('.field') ?? []) this.help(wrap);
+  }
+  get computeHelper() {
+    return this.helper;
+  }
+
+  private help(wrap: HTMLElement) {
+    const s = (wrap as unknown as { schema: Schema }).schema;
+    const text = this.helper?.(s);
+    let small = wrap.querySelector<HTMLElement>(':scope > small.help');
+    if (!text) return small?.remove();
+    if (!small) {
+      small = document.createElement('small');
+      small.className = 'help';
+      small.dataset.helper = s.name;
+      wrap.append(small);
+    }
+    small.textContent = text;
+  }
   private fields: Schema[] = [];
   private queued = false;
   private current: Record<string, unknown> = {};
@@ -79,15 +101,18 @@ class FakeHaForm extends HTMLElement {
   private body?: HTMLElement;
 
   set schema(value: Schema[]) {
+    const same = JSON.stringify(value ?? []) === JSON.stringify(this.fields);
     this.fields = value ?? [];
-    this.queue();
+    if (!same) this.queue();
   }
   get schema() {
     return this.fields;
   }
   set data(value: Record<string, unknown>) {
+    // The same values again keep the inputs, as Home Assistant's form does; a rebuild would drop the focus.
+    const same = JSON.stringify(value ?? {}) === JSON.stringify(this.current);
     this.current = value ?? {};
-    this.queue();
+    if (!same) this.queue();
   }
   get data() {
     return this.current;
@@ -140,6 +165,8 @@ class FakeHaForm extends HTMLElement {
     const value = this.current[s.name];
     const wrap = document.createElement('div');
     wrap.className = 'field';
+    // As Home Assistant's form does for each field's element.
+    (wrap as unknown as { schema: Schema }).schema = s;
     const lab = document.createElement('span');
     lab.className = 'lab';
     lab.textContent = label;
@@ -293,14 +320,7 @@ class FakeHaForm extends HTMLElement {
       wrap.append(box);
     }
     input.dataset.field = s.name;
-    const help = this.computeHelper?.(s);
-    if (help) {
-      const small = document.createElement('small');
-      small.className = 'help';
-      small.dataset.helper = s.name;
-      small.textContent = help;
-      wrap.append(small);
-    }
+    this.help(wrap);
     return wrap;
   }
 }

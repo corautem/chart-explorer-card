@@ -24,6 +24,16 @@ const browser = await chromium.launch({
 
 async function open(query = '', viewport = { width: 820, height: 1000 }, extra = {}) {
   const context = await browser.newContext({ viewport, acceptDownloads: true, deviceScaleFactor: 1, locale: 'en-GB', ...extra });
+  // The checks read the help under every setting; a page opened with help=default starts as a new user's editor does.
+  if (!query.includes('help=default')) {
+    await context.addInitScript(() => {
+      if (sessionStorage.getItem('__help')) return;
+      sessionStorage.setItem('__help', '1');
+      localStorage.setItem('chart-explorer-card-editor-help', 'on');
+    });
+  }
+  // Seasonal effects would draw over the pictures on their four days; the effects checks name the setting in their query.
+  if (!query.includes('effects')) await context.addInitScript(() => localStorage.setItem('chart-explorer-card-effects', 'off'));
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -371,6 +381,8 @@ try {
     check('narrow card: the menu stays inside the card', menuBox.y >= cardBox.y - 1, `menu top ${Math.round(menuBox.y)}, card top ${Math.round(cardBox.y)}`);
     check('narrow card: quick ranges stay at the top of the menu', chips && chips.y >= menuBox.y);
     check('narrow card: the entry list scrolls', scrolls);
+    const cue = await page.locator(`${card()} .menu-list`).evaluate((el) => getComputedStyle(el).backgroundAttachment);
+    check('narrow card: the entry list shades the edge with more entries beyond it', cue === 'local, local, scroll, scroll', cue);
     await page.screenshot({ path: `${OUT}/narrow-bottom-menu.png` });
     await page.screenshot({ path: `${OUT}/bottom-toolbar-menu.png` });
     await context.close();
@@ -465,6 +477,78 @@ try {
         bar: el.closest('.toolbar').scrollWidth <= el.closest('.toolbar').clientWidth + 1,
       }));
       check(`toolbar at 240 px (${position}): each date of the range label is whole, on its own line, inside the bar`, !m.cut && m.lines.every((n) => n === 1) && m.bar, JSON.stringify(m));
+      await context.close();
+    }
+  }
+  {
+    // compare: each line again from the window before, out of the values row and the CSV.
+    const read = async (extra) => {
+      const set = encodeURIComponent(JSON.stringify({ default_range: 'today', ...extra }));
+      const { page, context } = await open(`?only=1&live=0&set=${set}`);
+      await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card());
+      await page.waitForTimeout(600);
+      const out = await page.evaluate(async (sel) => {
+        const el = document.querySelector(sel);
+        const lines = el._chart.getOption().series.filter((s) => s.type === 'line' && /^\d+:[^:]+$/.test(String(s.id)));
+        // Home Assistant's order on a dashboard: the config first, hass afterwards.
+        const fresh = document.createElement(el.localName);
+        fresh.setConfig({ type: 'custom:chart-explorer-card', entities: ['sensor.demo_flow_temperature'], default_range: 'today', compare: true });
+        document.body.append(fresh);
+        fresh.hass = el._hass;
+        await new Promise((done) => setTimeout(done, 300));
+        const late = fresh._config.entities.filter((row) => row.before).length;
+        fresh.remove();
+        return {
+          late,
+          under: lines.every((s) => (s.z < 2) === String(s.id).endsWith('@before')),
+          lines: lines.length,
+          before: lines.filter((s) => String(s.id).endsWith('@before') && s.data.length > 2).length,
+          values: el.shadowRoot.querySelectorAll('.item .value').length,
+          columns: el._csvText(el._config, el._window).split('\n')[0].split(',').length,
+        };
+      }, card());
+      if (extra.compare && !extra.chart_type) await page.screenshot({ path: `${OUT}/compare.png` });
+      await context.close();
+      return out;
+    };
+    const plain = await read({});
+    const both = await read({ compare: true });
+    check('compare: every line is drawn again from the day before', plain.before === 0 && both.before > 0 && both.lines === plain.lines + both.before, `${plain.lines} lines, then ${both.lines}`);
+    check('compare: the earlier lines stay out of the values row and the CSV', both.values === plain.values && both.columns === plain.columns, `${both.values} values, ${both.columns} columns`);
+    check('compare: the earlier lines are drawn under the current ones', both.under);
+    check('compare: a card given its config before hass gets its copies', both.late === 1, String(both.late));
+    const pie = await read({ compare: true, chart_type: 'area' });
+    check('compare: an area chart gets no copies', pie.before === 0);
+  }
+  {
+    // envelope: the dev page's Power sensor switches often; drawn as a band it has a shaded range and far fewer line points.
+    const points = async (extra) => {
+      const set = encodeURIComponent(JSON.stringify({ default_range: '7d', entities: [{ entity: 'sensor.demo_heat_pump_power', ...extra }] }));
+      const { page, context } = await open(`?only=1&live=0&set=${set}`);
+      await page.waitForFunction((sel) => document.querySelector(sel)?._data && !document.querySelector(sel)._loading, card());
+      await page.waitForTimeout(600);
+      const out = await page.evaluate((sel) => {
+        const series = document.querySelector(sel)._chart.getOption().series;
+        return { line: series.find((s) => s.type === 'line' && !String(s.id).startsWith('__'))?.data.length ?? 0, range: series.filter((s) => String(s.id).endsWith(':range')).length };
+      }, card());
+      if (extra.envelope) await page.screenshot({ path: `${OUT}/envelope.png` });
+      await context.close();
+      return out;
+    };
+    const plain = await points({});
+    const band = await points({ envelope: true });
+    check('envelope: a crowded line gets a band and fewer line points', plain.range === 0 && band.range === 1 && band.line > 0 && band.line < plain.line / 2, `${plain.line} points, then ${band.line}`);
+  }
+  {
+    // A calendar window has longer dates than a rolling one: at widths where they no longer fit beside the buttons, the label takes its own row.
+    for (const width of [388, 380, 372]) {
+      const { page, context } = await open(`?only=1&live=0&width=${width}`, { width: width + 40, height: 900 });
+      await page.waitForTimeout(1000);
+      await page.locator(`${card()} .with-icon`).click();
+      await page.locator(`${card()} .menu-list button`, { hasText: 'This week' }).first().click();
+      await page.waitForTimeout(500);
+      const cut = await page.locator(`${card()} .toolbar .label`).evaluate((el) => [...el.children].some((s) => s.scrollWidth > s.clientWidth + 1));
+      check(`toolbar at ${width} px with This week: the dates are whole`, !cut);
       await context.close();
     }
   }
@@ -1030,7 +1114,10 @@ try {
       return page.evaluate(([sel, k]) => document.querySelector(sel)._chart.getOption()[k], [card(), key]);
     };
 
-    check('editor shows four tabs', (await page.locator(`${ed} .tabs button`).count()) === 4);
+    // The first editor page of a run: the dev server is still compiling the editor's modules.
+    await page.locator(`${ed} .tabs button`).first().waitFor();
+    const tabCount = await page.locator(`${ed} .tabs button`).count();
+    check('editor shows five tabs', tabCount === 5, String(tabCount));
     const chartHelp = (await page.locator(`${ed} [data-helper="chart_type"]`).textContent()) ?? '';
     check('the Chart type helper says each entity can be drawn its own way', /each entity can be drawn its own way, under Draw as/.test(chartHelp), chartHelp);
     const search = page.locator(`${ed} .search input`);
@@ -1314,7 +1401,7 @@ try {
     await page.locator(`${ed} [data-field="x_axis_grid"]`).selectOption('solid');
     await page.waitForTimeout(400);
     check('vertical grid lines for the time axis', (await option('xAxis'))[0].splitLine.show === true);
-    await page.locator(`${ed} [data-field="y_axis_units"]`).click();
+    // Two scales: the units show without the setting.
     await seeCard();
     const units = await page.evaluate((sel) => {
       const root = document.querySelector(sel).shadowRoot;
@@ -1331,6 +1418,14 @@ try {
     check('the left unit is centred over its numbers', leftUnit && Math.abs(leftUnit.centre - (4 + leftUnit.plotLeft - 8) / 2) < 2,
       leftUnit ? `centre ${leftUnit.centre.toFixed(1)}, column ${(4).toFixed(0)}-${(leftUnit.plotLeft - 8).toFixed(0)}` : 'none');
     await page.screenshot({ path: `${OUT}/editor-visual.png`, fullPage: true });
+    check('units with two scales: nothing saved for them', (await saved()).y_axis_units === undefined);
+    await page.locator(`${ed} [data-field="y_axis_units"]`).click();
+    await seeCard();
+    check('units switched off on two scales: saved as false and gone from the chart',
+      (await saved()).y_axis_units === false && (await page.locator(`${card()} .axis-unit`).count()) === 0);
+    await page.locator(`${ed} [data-field="y_axis_units"]`).click();
+    await seeCard();
+    check('units switched back on: the setting leaves the config', (await saved()).y_axis_units === undefined && (await page.locator(`${card()} .axis-unit`).count()) === 2);
 
     // The card's line width, which an entity's own width overrides.
     await group('chart');
@@ -1423,6 +1518,254 @@ try {
     check('and focuses the first entry', (await active()) === 'range-list' || /toggle-main/.test(String(await page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.className, ed))));
     check('no page errors in the editor resets', errors.length === 0, errors.join(' | '));
     await context.close();
+  }
+
+  // ---- Seasonal effects: a visit on the canvas under the chart, the note, the browser switch, reduced motion ----
+  {
+    const santa = `?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ effects: ['santa'], effects_on_days: false }))}`;
+    // Painted pixels on the effects canvas.
+    const painted = (page) => page.locator(card()).evaluate((el) => {
+      const canvas = el.shadowRoot.querySelector('canvas.effects');
+      if (!canvas?.width) return 0;
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let n = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i]) n++;
+      return n;
+    });
+    const stored = (page) => page.evaluate(() => localStorage.getItem('chart-explorer-card-effects'));
+    const { page, context, errors } = await open(santa);
+    const note = page.locator(`${card()} .effects-note`);
+    await note.waitFor({ timeout: 8000 }).catch(() => {});
+    let seen = 0;
+    for (let i = 0; i < 40 && seen <= 50; i++) {
+      await page.waitForTimeout(200);
+      seen = await painted(page);
+    }
+    check('effects: a forced Santa draws on the canvas under the chart', seen > 50, `${seen} px`);
+    check('effects: the first visit shows the note with its two buttons', (await note.locator('button').count()) === 2);
+    check('effects: the canvas sits before the chart and takes no pointer', await page.locator(card()).evaluate((el) => {
+      const canvas = el.shadowRoot.querySelector('canvas.effects');
+      return canvas.nextElementSibling?.classList.contains('chart') && getComputedStyle(canvas).pointerEvents === 'none' && canvas.getAttribute('aria-hidden') === 'true';
+    }));
+    await page.screenshot({ path: `${OUT}/effects-santa.png` });
+    await note.locator('button').last().click();
+    await page.waitForTimeout(300);
+    check('effects: Turn off in this browser stores the choice, wipes the canvas and removes the note', (await stored(page)) === 'off' && (await painted(page)) === 0 && (await note.count()) === 0, `${await stored(page)}, ${await painted(page)} px`);
+    check('effects: a visit logs no error', errors.length === 0, errors.join(' | '));
+    await context.close();
+
+    // A sensor that changes several times a second keeps a redraw pending; visits must not wait for it (0.10.2 test build).
+    const busy = await open(santa);
+    await busy.page.locator(card()).evaluate((el) => setInterval(() => el._requestDraw(), 200));
+    let busyPx = 0;
+    for (let i = 0; i < 50 && busyPx <= 50; i++) {
+      await busy.page.waitForTimeout(200);
+      busyPx = await painted(busy.page);
+    }
+    check('effects: a visit plays on a card whose redraw is always pending', busyPx > 50, `${busyPx} px`);
+    await busy.context.close();
+
+    const still = await open(santa, undefined, { reducedMotion: 'reduce' });
+    await still.page.waitForTimeout(3500);
+    check('effects: nothing plays on a device set to reduce motion', (await painted(still.page)) === 0 && (await still.page.locator(`${card()} .effects-note`).count()) === 0);
+    await still.context.close();
+
+    // The setting left at its default, on the device's date; "effects" in the query keeps open() from turning them off.
+    for (const [day, plays] of [['2026-12-24', true], ['2026-12-23', false], ['2027-01-01', true]]) {
+      const context = await browser.newContext({ viewport: { width: 820, height: 1000 }, deviceScaleFactor: 1, locale: 'en-GB' });
+      const dated = await context.newPage();
+      await dated.clock.setFixedTime(new Date(`${day}T12:00:00`));
+      await dated.goto(`${base}?only=1&live=0&effects=default`);
+      let px = 0;
+      for (let i = 0; i < 30 && px <= 50; i++) {
+        await dated.waitForTimeout(200);
+        px = await painted(dated);
+      }
+      check(`effects: with no setting, ${plays ? 'a visit plays' : 'nothing plays'} on ${day}`, plays ? px > 50 : px === 0, `${px} px`);
+      await context.close();
+    }
+
+    // Presents stay behind on a line chart once the sled has gone, and a longer duration plays pass after pass.
+    const state = (p, n = 0) => p.locator('chart-explorer-card').nth(n).evaluate((el) => ({ started: Number.isFinite(el._effects?._started), playing: el._effects?._frame !== undefined }));
+    const gifts = await open(santa);
+    let done = false;
+    for (let i = 0; i < 300 && !done; i++) {
+      await gifts.page.waitForTimeout(200);
+      const s = await state(gifts.page);
+      done = s.started && !s.playing;
+    }
+    const left = await painted(gifts.page);
+    check('effects: Santa leaves presents behind on a line chart', done && left > 50, `${left} px after the visit`);
+    await gifts.context.close();
+    const longer = await open(`?only=1&live=0&set=${encodeURIComponent(JSON.stringify({ effects: ['santa'], effects_on_days: false, effects_duration: 1, effects_every: 1 }))}`);
+    await longer.page.waitForTimeout(35_000);
+    check('effects: with a duration of a minute the effect is still playing after 35 seconds', (await state(longer.page)).playing);
+    await longer.context.close();
+
+    // Two charts on one page take turns (0.10.2 test build: one card kept winning).
+    const pair = await open(`?live=0&set=${encodeURIComponent(JSON.stringify({ effects: ['santa'], effects_on_days: false, effects_every: 0.25 }))}`, { width: 1400, height: 1600 });
+    const cardsNow = () => pair.page.locator('chart-explorer-card').evaluateAll((els) => els.map((el) => ({ started: Number.isFinite(el._effects?._started), playing: el._effects?._frame !== undefined, can: Boolean(el._effects?.canTest()) })));
+    let turns = [];
+    let together = false;
+    // Samples each card has played without a break; an effect another card cut short would end after a few.
+    const runs = [];
+    let shortest = Infinity;
+    for (let i = 0; i < 300 && turns.filter(Boolean).length < 2; i++) {
+      await pair.page.waitForTimeout(200);
+      const all = await cardsNow();
+      turns = all.map((s) => s.started);
+      together ||= all.filter((s) => s.playing).length > 1;
+      all.forEach((s, n) => {
+        if (s.playing) runs[n] = (runs[n] ?? 0) + 1;
+        else if (runs[n]) {
+          shortest = Math.min(shortest, runs[n]);
+          runs[n] = 0;
+        }
+      });
+    }
+    check('effects: two charts on one page both play, one at a time and to the end', turns.filter(Boolean).length >= 2 && !together && shortest >= 15, `${turns.filter(Boolean).length} of ${turns.length} played, together: ${together}, shortest ${shortest * 0.2} s`);
+    // Play now goes to the newest chart that can play, and ends the effect of the one playing.
+    let before = [];
+    for (let i = 0; i < 150 && !before.some((s) => s.playing); i++) {
+      await pair.page.waitForTimeout(200);
+      before = await cardsNow();
+    }
+    const newest = before.map((s) => s.can).lastIndexOf(true);
+    const wasPlaying = before.findIndex((s) => s.playing);
+    await pair.page.evaluate(() => window.dispatchEvent(new CustomEvent('chart-explorer-card-effects-test')));
+    await pair.page.waitForTimeout(300);
+    const after = await cardsNow();
+    check('effects: Play now takes over on the newest chart', wasPlaying >= 0 && after.filter((s) => s.playing).length === 1 && after.findIndex((s) => s.playing) === newest, `was ${wasPlaying}, newest ${newest}, now ${after.findIndex((s) => s.playing)}`);
+    await pair.context.close();
+
+    // open() turns effects off for the browser, which is the state the Effects tab offers the way back from.
+    const editor = await open('?editor=1&only=1&live=0', { width: 1400, height: 1000 });
+    const ed = 'chart-explorer-card-editor';
+    await editor.page.locator(`${ed} .tabs button`, { hasText: 'Effects' }).click();
+    await editor.page.waitForTimeout(300);
+    check('effects: the Effects tab lists Santa and fireworks, both ticked, with handles', (await editor.page.locator(`${ed} .effect-row.order-row input:checked`).count()) === 2 && (await editor.page.locator(`${ed} .effect-row .handle`).count()) === 2);
+    check('effects: the paste box has its hint with one link, to the Effects category', (await editor.page.locator(`${ed} .effect-paste a`).evaluateAll((els) => els.length === 1 && els[0].href.startsWith('https://github.com/') && els[0].href.endsWith('/discussions/categories/effects') && els[0].rel.includes('noopener'))));
+    await editor.page.screenshot({ path: `${OUT}/editor-effects.png` });
+    await editor.page.locator(`${ed} .effects-on`).click();
+    await editor.page.waitForTimeout(200);
+    check('effects: Turn on in the Effects tab lifts the browser switch and leaves', (await stored(editor.page)) === 'on' && (await editor.page.locator(`${ed} .effects-on`).count()) === 0);
+    check('effects: the Effects tab has no browser line while effects are on', (await editor.page.locator(`${ed} .effects-off`).count()) === 0 && !(await editor.page.locator(ed).evaluate((el) => el.shadowRoot.textContent.includes('in this browser'))));
+    await editor.context.close();
+
+    // The path a user takes: choose an effect in the editor and watch the card.
+    const pick = await open('?editor=1&only=1&live=0&effects=default', { width: 1400, height: 1000 });
+    const savedEffects = async () => JSON.parse((await pick.page.locator('#saved-config').textContent()) || '{}');
+    await pick.page.locator(`${ed} .tabs button`, { hasText: 'Effects' }).click();
+    await pick.page.locator(`${ed} [data-effect="fireworks"] input`).click();
+    await pick.page.locator(`${ed} [data-field="effects_on_days"]`).click();
+    let pickPx = 0;
+    for (let i = 0; i < 40 && pickPx <= 50; i++) {
+      await pick.page.waitForTimeout(200);
+      pickPx = await painted(pick.page);
+    }
+    const picked = await savedEffects();
+    check('effects: Santa alone, every day, chosen in the editor plays on the card', pickPx > 50 && JSON.stringify(picked.effects) === '["santa"]' && picked.effects_on_days === false && (await pick.page.locator(`${ed} .effect-row .handle`).count()) === 0, `${pickPx} px, ${JSON.stringify(picked.effects)}`);
+    const slide = (name, value) => pick.page.locator(`${ed} [data-field="${name}"]`).evaluate((el, v) => { el.value = String(v); el.dispatchEvent(new Event('change')); }, value);
+    check('effects: duration, time between starts and speed are sliders', (await pick.page.locator(`${ed} [data-field="effects_duration"], ${ed} [data-field="effects_every"], ${ed} [data-field="effects_speed"]`).evaluateAll((els) => els.filter((el) => el.type === 'range').length)) === 3);
+    await slide('effects_duration', 7);
+    await pick.page.waitForTimeout(400);
+    const long = await savedEffects();
+    check('effects: a duration above the time between starts raises it', long.effects_duration === 7 && long.effects_every === 7 && (await pick.page.locator(`${ed} [data-field="effects_every"]`).getAttribute('min')) === '7', JSON.stringify(long));
+    await slide('effects_duration', 0.25);
+    await slide('effects_speed', 150);
+    await pick.page.waitForTimeout(400);
+    check('effects: speed is saved', (await savedEffects()).effects_speed === 150);
+    // Play now starts over: the canvas is wiped and painted again, though the time between starts has not passed.
+    await pick.page.locator(card()).evaluate((el) => el._effects.stop());
+    await pick.page.waitForTimeout(200);
+    const beforeTest = await painted(pick.page);
+    await pick.page.locator(`${ed} .effects-test`).click();
+    let testPx = 0;
+    for (let i = 0; i < 30 && testPx <= 50; i++) {
+      await pick.page.waitForTimeout(200);
+      testPx = await painted(pick.page);
+    }
+    check('effects: Play now plays on the preview at once', beforeTest === 0 && testPx > 50, `${beforeTest} px, then ${testPx} px`);
+    // A pasted effect: refused with the field that does not fit, then added, ticked and listed by its name.
+    const rain = { chart_explorer_effect: 1, id: 'gold-rain', name: 'Gold & rain', kind: 'bursts', colors: ['#fdd835', '#fff'] };
+    const paste = async (text) => {
+      await pick.page.locator(`${ed} #effect-pack`).fill(text);
+      await pick.page.locator(`${ed} .effects-add`).click();
+      await pick.page.waitForTimeout(300);
+      return pick.page.locator(`${ed} .effect-pack-note`).textContent();
+    };
+    const badNote = await paste(JSON.stringify({ ...rain, colors: ['url(https://example.com/x)'] }));
+    const textNote = await paste('<script>alert(1)</script>');
+    check('effects: a pasted text that breaks the format is refused and nothing is saved', /colors\[0\]/.test(badNote) && /not the text of an effect/.test(textNote) && !('effects_packs' in (await savedEffects())), `${badNote} / ${textNote}`);
+    const addedNote = await paste(JSON.stringify({ ...rain, extra: 1 }).replace(',"extra":1', ''));
+    const added = await savedEffects();
+    check('effects: a pasted effect is added, ticked last and listed by its name', /Gold & rain/.test(addedNote) && JSON.stringify(added.effects) === '["santa","gold-rain"]' && added.effects_packs?.length === 1 && (await pick.page.locator(`${ed} [data-effect="pasted"] .row-name`).textContent()) === 'Gold & rain' && (await pick.page.locator(`${ed} #effect-pack`).inputValue()) === '', `${addedNote} ${JSON.stringify(added.effects)}`);
+    await pick.page.screenshot({ path: `${OUT}/editor-effects-list.png` });
+    await pick.page.locator(`${ed} [data-effect="pasted"] .handle`).focus();
+    await pick.page.keyboard.press('ArrowUp');
+    await pick.page.waitForTimeout(400);
+    check('effects: the arrow keys on a handle change the order the effects play in', JSON.stringify((await savedEffects()).effects) === '["gold-rain","santa"]', JSON.stringify((await savedEffects()).effects));
+    {
+      const first = pick.page.locator(`${ed} .effect-row.order-row .handle`).first();
+      await first.scrollIntoViewIfNeeded();
+      const hb = await first.boundingBox();
+      const rowHeight = (await pick.page.locator(`${ed} .effect-row`).first().boundingBox()).height;
+      await pick.page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+      await pick.page.mouse.down();
+      await pick.page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 + rowHeight * 0.6, { steps: 6 });
+      await pick.page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2 + rowHeight * 1.2, { steps: 6 });
+      await pick.page.mouse.up();
+      await pick.page.waitForTimeout(400);
+      check('effects: dragging a handle changes the order too', JSON.stringify((await savedEffects()).effects) === '["santa","gold-rain"]', JSON.stringify((await savedEffects()).effects));
+      await pick.page.locator(`${ed} [data-effect="pasted"] .handle`).focus();
+      await pick.page.keyboard.press('ArrowUp');
+      await pick.page.waitForTimeout(400);
+    }
+    await pick.page.locator(`${ed} [data-field="effects_random"]`).click();
+    await pick.page.waitForTimeout(300);
+    check('effects: random order is saved', (await savedEffects()).effects_random === true);
+    await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
+    await pick.page.waitForTimeout(400);
+    check('effects: the switch saves off, wipes the canvas and hides the other settings', (await savedEffects()).effects === 'off' && (await painted(pick.page)) === 0 && (await pick.page.locator(`${ed} .effects-list, ${ed} .effect-paste`).count()) === 0);
+    await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
+    await pick.page.waitForTimeout(400);
+    check('effects: the switch turned on again brings the ticked list back', JSON.stringify((await savedEffects()).effects) === '["gold-rain","santa"]' && (await pick.page.locator(`${ed} .effects-list`).count()) === 1, JSON.stringify((await savedEffects()).effects));
+    // The pasted effect plays: bursts go on the canvas over the chart.
+    let front = false;
+    for (let i = 0; i < 60 && !front; i++) {
+      // The test page scrolls as a whole, and a card scrolled out of view plays nothing: stay at the top, and press without scrolling to the button.
+      await pick.page.evaluate(() => scrollTo(0, 0));
+      await pick.page.waitForTimeout(100);
+      await pick.page.locator(`${ed} .effects-test`).dispatchEvent('click');
+      await pick.page.waitForTimeout(500);
+      front = await pick.page.locator(card()).evaluate((el) => el.shadowRoot.querySelector('canvas.effects').classList.contains('front') && el._effects?._frame !== undefined);
+    }
+    // A burst rises for a moment before anything of it shows.
+    for (let i = 0; i < 10 && front && !(await painted(pick.page)); i++) await pick.page.waitForTimeout(200);
+    check('effects: the pasted effect plays, over the chart', front && (await painted(pick.page)) > 0, `${await painted(pick.page)} px`);
+    await pick.page.locator(`${ed} [data-effect="pasted"] button.icon`).click();
+    await pick.page.waitForTimeout(300);
+    const removed = await savedEffects();
+    check('effects: removing a pasted effect takes it out of the list and the card', JSON.stringify(removed.effects) === '["santa"]' && !('effects_packs' in removed) && (await pick.page.locator(`${ed} .effect-row`).count()) === 2, JSON.stringify(removed.effects));
+    await pick.page.locator(`${ed} .effects-list .field-reset`).click();
+    await pick.page.waitForTimeout(300);
+    check('effects: the list reset ticks Santa and fireworks again and then goes', !('effects' in (await savedEffects())) && (await pick.page.locator(`${ed} .effect-row.order-row`).count()) === 2 && (await pick.page.locator(`${ed} .effects-list .field-reset`).count()) === 0);
+    await pick.page.locator(`${ed} [data-field="effects_on_days"]`).click();
+    await pick.page.locator(`${ed} [data-field="effects_random"]`).click();
+    await pick.page.waitForTimeout(400);
+    const plain = await savedEffects();
+    check('effects: the default list, days and order leave nothing in the config', !['effects', 'effects_on_days', 'effects_random', 'effects_packs'].some((key) => key in plain), JSON.stringify(plain));
+    await pick.page.locator(`${ed} [data-effect="santa"] input`).click();
+    await pick.page.locator(`${ed} [data-effect="fireworks"] input`).click();
+    await pick.page.waitForTimeout(400);
+    check('effects: with nothing ticked the card is off', (await savedEffects()).effects === 'off' && (await pick.page.locator(`${ed} .effects-list`).count()) === 0);
+    await pick.page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
+    await pick.page.locator(`${ed} .debug-report`).first().click();
+    await pick.page.waitForTimeout(400);
+    const reportText = await pick.page.locator(`${ed} .debug-text`).inputValue();
+    check('effects: the debug report says what the effects did and names no time zone', /Effects on this page: [^\n]*playing santa/.test(reportText) && /playing a pasted effect/.test(reportText) && !/gold/i.test(reportText) && /Effects: browser switch/.test(reportText) && /Device time zone: UTC/.test(reportText), reportText.match(/Effects[^\n]*/g)?.join(' / '));
+    check('effects: the editor path logs no error', pick.errors.length === 0, pick.errors.join(' | '));
+    await pick.context.close();
   }
 
   // ---- F15: no ResizeObserver loop error at 360 px ----
@@ -1905,7 +2248,7 @@ try {
     const tabs = page.locator(`${ed} .tabs button`);
     const active = () => page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.className, ed);
     const counts = [];
-    for (const name of ['Chart', 'Time', 'Style']) {
+    for (const name of ['Chart', 'Time', 'Style', 'Effects']) {
       await tabs.filter({ hasText: name }).click();
       counts.push(await page.locator(`${ed} .reset-all`).count());
     }
@@ -2168,19 +2511,31 @@ try {
   // ---- F20: the Help text button ----
   {
     const ed = 'chart-explorer-card-editor';
-    const q = '?editor=1&only=1&live=0&delay=50';
+    const q = '?editor=1&only=1&live=0&delay=50&help=default';
     const { page, context, errors } = await open(q, { width: 360, height: 1200 });
     await page.waitForTimeout(1200);
     let fired = 0;
     await page.exposeFunction('__cfg', () => fired++);
     await page.evaluate((sel) => document.querySelector(sel).addEventListener('config-changed', () => window.__cfg()), ed);
-    const btn = page.locator(`${ed} .help-toggle`);
+    const btn = page.locator(`${ed} .help-toggle:not(.pick)`);
     const helpers = () => page.locator(`${ed} [data-helper]`).evaluateAll((els) => els.map((e) => e.textContent.trim()));
-    const startsPressed = (await btn.getAttribute('aria-pressed')) === 'true' && (await helpers()).some((h) => /each entity can be drawn its own way/.test(h));
-    check('Help text starts pressed with the helpers shown', startsPressed);
+    const helpOf = async (field) => (await page.locator(`${ed} [data-helper="${field}"]`).allInnerTexts()).join(' ');
+    check('Help text starts with no helper under the settings',
+      (await btn.getAttribute('aria-pressed')) === 'mixed' && (await helpers()).every((h) => h.startsWith('Default:')));
+    await page.locator(`${ed} [data-field="chart_type"]`).first().hover();
+    await page.waitForTimeout(600);
+    check('pointing at a setting shows its help under it, and no other', /each entity can be drawn its own way/.test(await helpOf('chart_type')) && (await helpers()).filter((h) => !h.startsWith('Default:')).length === 1, (await helpOf('chart_type')).slice(0, 80));
+    await page.locator(`${ed} [data-field="title"]`).first().focus();
+    await page.keyboard.press('Shift');
+    await page.waitForTimeout(300);
+    check('the help follows the keyboard focus', (await helpers()).every((h) => h.startsWith('Default:')), (await helpers()).join(' | ').slice(0, 80));
     await btn.click();
     await page.waitForTimeout(300);
-    check('a press hides every helper but the Default: leads', (await btn.getAttribute('aria-pressed')) === 'false' && (await helpers()).every((h) => h.startsWith('Default:')));
+    check('a press puts the help under every setting',
+      (await btn.getAttribute('aria-pressed')) === 'true' && (await helpers()).some((h) => /each entity can be drawn its own way/.test(h)));
+    await btn.click();
+    await page.waitForTimeout(300);
+    check('a second press hides every helper but the Default: leads', (await btn.getAttribute('aria-pressed')) === 'false' && (await helpers()).every((h) => h.startsWith('Default:')));
     await page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
     await page.waitForTimeout(200);
     check('and the Data note', (await page.locator(`${ed} .panel .note`).count()) === 0);
@@ -2190,9 +2545,183 @@ try {
     check('after a reload the text stays hidden', (await btn.getAttribute('aria-pressed')) === 'false');
     await btn.click();
     await page.waitForTimeout(300);
-    check('a second press brings it back', (await btn.getAttribute('aria-pressed')) === 'true' && (await helpers()).some((h) => /each entity can be drawn its own way/.test(h)));
+    check('a third press brings back the help for the setting in use', (await btn.getAttribute('aria-pressed')) === 'mixed');
+    await page.locator(`${ed} .tabs button`, { hasText: 'Style' }).click();
+    await page.locator(`${ed} .group[data-group="space"] .group-head`).click();
+    await page.waitForTimeout(200);
+    // From one setting to the next inside one form: the browser reports no pointerover or focusin outside the form for these.
+    const inputs = page.locator(`${ed} input[data-field]:visible`);
+    const plain = async () => (await helpers()).map((h) => h.replace(/^Default: [^.]*\. ?/, '')).filter(Boolean);
+    await inputs.nth(0).hover();
+    await page.waitForTimeout(600);
+    const first = await plain();
+    await inputs.nth(2).hover();
+    await page.waitForTimeout(600);
+    const second = await plain();
+    check('the help moves with the pointer from one setting to the next', first.length === 1 && second.length === 1 && first[0] !== second[0], `${first.join(' | ').slice(0, 50)} -> ${second.join(' | ').slice(0, 50)}`);
+    await inputs.nth(0).focus();
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(300);
+    const tabbed = await plain();
+    check('and with the Tab key', tabbed.length === 1 && tabbed[0] !== second[0] && tabbed[0] !== first[0], tabbed.join(' | ').slice(0, 60));
+    await page.screenshot({ path: `${OUT}/editor-help-strip.png` });
     check('Help text fires no config-changed', fired === 0, String(fired));
     check('no page errors with Help text', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
+  // ---- Ready-made looks: offered while the card is at its defaults ----
+  {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context, errors } = await open('?editor=1&only=1&live=0&delay=50');
+    await page.waitForTimeout(1200);
+    const saved = () => page.evaluate(() => JSON.parse(document.querySelector('#saved-config').textContent));
+    const bare = { type: 'custom:chart-explorer-card', entities: ['sensor.demo_flow_temperature', 'sensor.demo_return_temperature'] };
+    const start = await page.locator(`${ed} .looks`).count();
+    await page.evaluate(([sel, config]) => document.querySelector(sel).setConfig(config), [ed, bare]);
+    await page.waitForTimeout(400);
+    const looks = page.locator(`${ed} .looks`);
+    const list = looks.locator('select');
+    const choose = async (label) => {
+      await list.selectOption({ label });
+      await page.waitForTimeout(500);
+    };
+    check('looks: offered for a card with nothing set, not for one with settings', (await looks.count()) === 1 && (await list.inputValue()) === 'none', `${start} before`);
+    await choose('Energy per day');
+    const after = await saved();
+    check('looks: Energy per day writes bars for this week and keeps the entities', after.chart_type === 'bar' && after.default_range === 'this_week' && isDeepStrictEqual(after.entities, bare.entities), JSON.stringify(after));
+    const note = (await looks.locator('[data-helper="look"]').textContent().catch(() => '')) ?? '';
+    check('looks: the list stays on the chosen chart and explains it', (await list.inputValue()) === 'bars' && note.startsWith('One bar per day'), note);
+    await page.screenshot({ path: `${OUT}/editor-looks.png` });
+    await choose('Ratio per day (COP)');
+    const ratio = await saved();
+    check('looks: the ratio divides the first entity by the second', ratio.period === 'day' && isDeepStrictEqual(ratio.entities, [{ entity: bare.entities[0], divide_by: bare.entities[1] }]), JSON.stringify(ratio));
+    await choose('Today against yesterday');
+    const compared = await saved();
+    check('looks: another chart leaves nothing of the one before', isDeepStrictEqual(compared, { ...bare, default_range: 'today', compare: true }), JSON.stringify(compared));
+    await choose('Plain chart');
+    check('looks: Plain chart puts the bare card back', isDeepStrictEqual(await saved(), bare) && (await list.inputValue()) === 'none', JSON.stringify(await saved()));
+    // A dialog opened again on a card that holds a ready-made chart shows which one.
+    await page.evaluate(([sel, config]) => document.querySelector(sel).setConfig(config), [ed, { ...bare, default_range: 'today', compare: true }]);
+    await page.waitForTimeout(400);
+    check('looks: a card that holds a ready-made chart shows it in the list', (await list.inputValue()) === 'compare');
+    await page.evaluate(([sel, config]) => document.querySelector(sel).setConfig(config), [ed, { ...bare, default_range: 'today', compare: true, tooltip: true }]);
+    await page.waitForTimeout(400);
+    check('looks: the list gives way once another setting is changed', (await looks.count()) === 0);
+    await page.evaluate(([sel, config]) => document.querySelector(sel).setConfig(config), [ed, bare]);
+    await page.waitForTimeout(400);
+    await choose('Energy per day');
+    await page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
+    await page.waitForTimeout(200);
+    await page.locator(`${ed} .reset-all`, { hasText: 'Undo' }).click();
+    await page.waitForTimeout(500);
+    check('looks: Undo puts the bare card back, with the list', isDeepStrictEqual(await saved(), bare) && (await list.inputValue()) === 'none', JSON.stringify(await saved()));
+
+    // Chosen before its sensor is in the list: the forecast still reaches the sensor added afterwards.
+    const setCard = async (config) => {
+      await page.evaluate(([sel, c]) => document.querySelector(sel).setConfig(c), [ed, config]);
+      await page.waitForTimeout(400);
+    };
+    await setCard({ type: 'custom:chart-explorer-card', entities: ['sensor.demo_solar_power'] });
+    await list.selectOption('forecast');
+    await page.waitForTimeout(400);
+    // Home Assistant's dialog hands each saved config back to the editor; the dev page does not, so do it here.
+    await setCard(JSON.parse(JSON.stringify(await saved())));
+    await page.evaluate((sel) => document.querySelector(sel)._onAdd(new CustomEvent('value-changed', { detail: { value: { entity: 'sensor.demo_pv_forecast' } } })), ed);
+    await page.waitForTimeout(1500);
+    const forecast = await saved();
+    check('looks: the forecast draws a sensor added afterwards from its list', forecast.default_range === 'today+72h' && (await list.inputValue()) === 'forecast'
+      && isDeepStrictEqual(forecast.entities, ['sensor.demo_solar_power', { entity: 'sensor.demo_pv_forecast', attribute: { name: 'results', values: [{ key: 'value', line_style: 'dashed' }] } }])
+      && (await page.locator(`${ed} .reset-all`, { hasText: 'Undo' }).count()) === 1, JSON.stringify(forecast));
+    const drawn = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      const ahead = el._chart.getOption().series.filter((s) => Array.isArray(s.data) && s.data.some((p) => Array.isArray(p) && p[0] > Date.now() && Number.isFinite(p[1]))).length;
+      return { ahead, message: el.shadowRoot.querySelector('.message')?.textContent ?? '' };
+    }, card());
+    check('looks: the forecast chart has points after now and no error', drawn.ahead >= 1 && drawn.message === '', JSON.stringify(drawn));
+    await page.screenshot({ path: `${OUT}/editor-looks-forecast.png` });
+    await setCard({ type: 'custom:chart-explorer-card', entities: ['sensor.demo_flow_temperature', 'binary_sensor.demo_heating'] });
+    const offered = await list.locator('option[value="status"]').textContent();
+    await list.selectOption('status');
+    await page.waitForTimeout(1200);
+    const shaded = await saved();
+    const shadeMessage = await page.evaluate((sel) => document.querySelector(sel).shadowRoot.querySelector('.message')?.textContent ?? '', card());
+    check('looks: on/off beside numbers is suggested and drawn as a band', offered.includes('suggested') && isDeepStrictEqual(shaded.entities, ['sensor.demo_flow_temperature', { entity: 'binary_sensor.demo_heating', type: 'band' }]) && shadeMessage === '', JSON.stringify({ offered, shaded, shadeMessage }));
+    await setCard(bare);
+    await list.selectOption('compare');
+    await page.waitForTimeout(1200);
+
+    // ---- The pick button: a click in the preview opens the group that styles that part ----
+    const pick = page.locator(`${ed} .pick`);
+    const heads = () => page.evaluate((sel) => document.querySelector(sel).shadowRoot.activeElement?.id ?? '', ed);
+    await pick.click();
+    check('pick: the preview card is marked', (await page.locator(`${card()}[picking]`).count()) === 1 && (await pick.getAttribute('aria-pressed')) === 'true');
+    await page.locator(`${card()} .toolbar-wrap`).click();
+    await page.waitForTimeout(400);
+    const tab = await page.locator(`${ed} .tabs [aria-selected="true"]`).textContent();
+    check('pick: a click on the toolbar opens the Time tab and ends the pick', tab.includes('Time') && (await page.locator(`${card()}[picking]`).count()) === 0 && (await pick.getAttribute('aria-pressed')) === 'false', tab.trim());
+    await pick.click();
+    const box = await page.locator(`${card()} .chart`).boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+    await page.waitForTimeout(400);
+    check('pick: a click in the plot opens Style, Chart', (await heads()) === 'head-chart', await heads());
+    await pick.click();
+    // Focus on the group's title scrolled the page: bring the card back and measure again.
+    await page.locator(`${card()} .chart`).scrollIntoViewIfNeeded();
+    const moved = await page.locator(`${card()} .chart`).boundingBox();
+    // Just inside the canvas, on the side that holds the scale's labels.
+    const side = await page.evaluate((sel) => {
+      const chart = document.querySelector(sel)._chart;
+      return [3, chart.getWidth() - 3].find((x) => !chart.containPixel({ gridIndex: 0 }, [x, chart.getHeight() / 3])) ?? 1;
+    }, card());
+    await page.mouse.click(moved.x + side, moved.y + moved.height / 3);
+    await page.waitForTimeout(400);
+    check('pick: a click on a scale opens Style, Scales', (await heads()) === 'head-scales', await heads());
+    await pick.click();
+    await page.keyboard.press('Escape');
+    check('pick: Escape cancels', (await page.locator(`${card()}[picking]`).count()) === 0);
+    const before = JSON.stringify(await saved());
+    await page.mouse.click(moved.x + moved.width / 2, moved.y + moved.height / 3);
+    check('pick: picking saved nothing', JSON.stringify(await saved()) === before);
+    // A button or a value with settings of its own opens those.
+    const picked = async (sel) => {
+      await page.locator(`${ed} .pick`).scrollIntoViewIfNeeded();
+      await pick.click();
+      await page.locator(`${card()} ${sel}`).first().click();
+      await page.waitForTimeout(400);
+      return page.evaluate((s) => {
+        const el = document.querySelector(s);
+        return { tab: el._tab, editing: el._editing, open: [...el._open], focus: el.shadowRoot.activeElement?.id ?? '' };
+      }, ed);
+    };
+    const onValue = await picked('.values .item:nth-child(2)');
+    check('pick: a value opens its own entity', onValue.tab === 'chart' && onValue.editing === 1, JSON.stringify(onValue));
+    const onDate = await picked('.toolbar .label');
+    check('pick: the dates open the Time tab, where the starting window is', onDate.tab === 'time' && onDate.editing === undefined, JSON.stringify(onDate));
+    const onPresets = await picked('.toolbar .with-icon');
+    check('pick: the Presets button opens Quick ranges and Menu entries, not its menu',
+      onPresets.focus === 'head-toolbar-buttons' && onPresets.open.includes('menu-entries') && (await page.locator(`${card()} .menu`).count()) === 0, JSON.stringify(onPresets));
+    const onDownload = await picked('.toolbar [data-pick="csv"]');
+    check('pick: the download button opens CSV export', onDownload.focus === 'head-csv', JSON.stringify(onDownload));
+    // The copies compare draws do not shift which entity a value belongs to.
+    const withCopies = await picked('.values .item:nth-child(2)');
+    check('pick: with compare on, the second value still opens the second entity', (await saved()).compare === true && withCopies.editing === 1, JSON.stringify(withCopies));
+    check('no page errors with looks and pick', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
+  // The list of ready-made charts at phone width in two long-worded languages, for the eye.
+  for (const lang of ['de', 'pl']) {
+    const ed = 'chart-explorer-card-editor';
+    const { page, context } = await open(`?editor=1&only=1&live=0&delay=50&width=390&lang=${lang}`);
+    await page.waitForTimeout(1200);
+    await page.evaluate((sel) => document.querySelector(sel).setConfig({ type: 'custom:chart-explorer-card', entities: ['sensor.demo_flow_temperature', 'sensor.demo_return_temperature'] }), ed);
+    await page.waitForTimeout(400);
+    await page.locator(`${ed} .looks select`).selectOption('ratio');
+    await page.waitForTimeout(600);
+    const wide = await page.evaluate((sel) => { const el = document.querySelector(sel).shadowRoot.querySelector('.looks'); return el.scrollWidth > el.clientWidth + 1; }, ed);
+    check(`looks: the list fits a phone in ${lang}`, !wide);
+    await page.screenshot({ path: `${OUT}/editor-looks-${lang}.png` });
     await context.close();
   }
 
@@ -2915,23 +3444,30 @@ try {
       const el = document.querySelector(sel);
       const row = el._config.entities[0];
       const w = el._window;
-      el._cursor = Math.round((w.start + Math.min(w.end, Date.now())) / 2);
-      const view = el._view(row);
-      const text = el._reading(view).text;
-      // The 2-hour time-weighted mean of the raw readings before the cursor, worked out here.
       const s = el._series(row);
-      let area = 0;
-      let weight = 0;
-      for (let i = 0; i < s.t.length; i++) {
-        const from = Math.max(s.t[i], el._cursor - 2 * 3600e3);
-        const to = Math.min(s.t[i + 1] ?? el._cursor, el._cursor);
-        if (to > from && Number.isFinite(s.v[i])) {
-          area += s.v[i] * (to - from);
-          weight += to - from;
+      const view = el._view(row);
+      // The 2-hour time-weighted mean of the raw readings before the cursor, worked out here.
+      const mean = (cursor) => {
+        let area = 0;
+        let weight = 0;
+        for (let i = 0; i < s.t.length; i++) {
+          const from = Math.max(s.t[i], cursor - 2 * 3600e3);
+          const to = Math.min(s.t[i + 1] ?? cursor, cursor);
+          if (to > from && Number.isFinite(s.v[i])) {
+            area += s.v[i] * (to - from);
+            weight += to - from;
+          }
         }
-      }
-      const expected = area / weight;
-      const rawValue = s.v[s.t.findLastIndex((t) => t <= el._cursor)];
+        return area / weight;
+      };
+      const rawAt = (cursor) => s.v[s.t.findLastIndex((t) => t <= cursor)];
+      // From the middle of the window back an hour at a time, to a moment where the average and the reading differ:
+      // the demo sensor has a gap at 03:00 and is flat near its daily turning points.
+      const middle = Math.round((w.start + Math.min(w.end, Date.now())) / 2);
+      el._cursor = [0, 1, 2, 3, 4, 5].map((hours) => middle - hours * 3600e3).find((cursor) => Math.abs(mean(cursor) - rawAt(cursor)) > 0.1) ?? middle;
+      const text = el._reading(view).text;
+      const expected = mean(el._cursor);
+      const rawValue = rawAt(el._cursor);
       const tip = el._textAt(view, el._cursor);
       el._cursor = undefined;
       const now = el._reading(view).text;

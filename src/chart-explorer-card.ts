@@ -18,7 +18,7 @@ import {
   type TimeWindow,
 } from './time/range';
 import { addUnits, followsCalendar, slides, startOfUnit } from './time/range';
-import { shownTime, shownTimes, sourceWindow } from './time/shift';
+import { beforeShift, shownTime, shownTimes, sourceWindow } from './time/shift';
 import { zonesDiffer } from './time/zone';
 import { heatHourAt, heatHours, localHourStart, mergeHourPeriods, type HeatHour, type HeatPeriod } from './data/heat';
 import { resolveWeekStart } from './time/week';
@@ -29,7 +29,7 @@ import { attributeKey } from './data/history';
 import { ratioPeriods, runningRatio, windowRatio, type RatioPart, type RatioPeriods } from './data/ratio';
 import { inCommonUnits, scaleId, scaleSides, unitFactor } from './units';
 import { chooseResolution } from './data/resolution';
-import { type Averaged, type Points, appendPoint, averageAt, averageTail, decimate, extendAverage, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
+import { type Averaged, type Points, appendPoint, averageAt, averageTail, decimate, envelope, extendAverage, holdValues, indexAtOrBefore, stateAt, trimBefore, valueAt } from './data/series';
 import type { BucketPeriod, LoadedData, Resolution, Series } from './data/types';
 import { init, type EChartsType } from './chart/echarts';
 import {
@@ -53,12 +53,14 @@ import { isMissingState, isOnState, isQuietState, stateColor } from './chart/sta
 import { mainState, periodStates, stateDurations, stateTotal, stretchAt, timelineSegments } from './chart/timeline';
 import { inkOn, readableColor, readTheme, seriesColor, shadeColor, withAlpha, type Theme } from './chart/theme';
 import { InteractionController, type InteractionHost } from './chart/interaction';
+import { browserEffects, EffectsController, readScene, setBrowserEffects, type EffectsHost } from './effects';
 import { isStateKind, kindSettled, rowKind, type RowKind } from './rows';
 import { buildCsv, buildPieCsv, type CsvColumn, type CsvSlice } from './export/csv';
 import { saveFile } from './export/download';
 import { exportFileName } from './export/filename';
 import { chartPng } from './export/png';
-import { buttonLabel, durationName, menuLabel, presetName, stretchLabel, t, totalLabel, type StringKey } from './localize';
+import { ConfigError, localizer, type StringKey } from './localize';
+import './lang/card';
 import { icon } from './ui/icons';
 import { cardStyles } from './ui/styles';
 import { version as VERSION } from '../package.json';
@@ -150,6 +152,15 @@ export class ChartExplorerCard extends LitElement {
   private _dataKey?: string;
   private _hass?: HomeAssistant;
   private _spec?: RangeSpec;
+  /** Home Assistant sets this on the card in the edit dialog's preview. Only that card answers the editor's pick button. */
+  public preview = false;
+  private _picking = false;
+  /** The config as written; `_config` adds the rows that `compare` draws from the window before. */
+  private _base?: CardConfig;
+  private _before?: { shift: number; calendar: boolean };
+  /** The card's `language` option; unset follows Home Assistant. */
+  private _language?: string;
+  private _l = localizer();
   private _window?: TimeWindow;
   private _zoomLevels: ZoomLevel[] = [];
   /** The window shown while a drag or pinch is under way. */
@@ -198,6 +209,10 @@ export class ChartExplorerCard extends LitElement {
 
   private _chart?: EChartsType;
   private _gestures?: InteractionController;
+  private _effects?: EffectsController;
+  /** The note about seasonal effects, shown with a visit until this browser has answered it. */
+  private _effectsNote = false;
+  private _effectsNoteTimer?: number;
   private _resizeObserver?: ResizeObserver;
   private _observedToolbar?: Element;
   private _intersection?: IntersectionObserver;
@@ -256,23 +271,41 @@ export class ChartExplorerCard extends LitElement {
   // ---- Home Assistant card API ----
 
   public setConfig(input: CardConfigInput): void {
-    const config = normalizeConfig(input);
+    let base: CardConfig;
+    try {
+      base = normalizeConfig(input);
+    } catch (err) {
+      // Home Assistant shows the message on its error card, so it is put in the reader's language here.
+      const language = typeof input?.language === 'string' ? input.language : (this._hass?.language ?? document.documentElement.lang);
+      throw err instanceof ConfigError ? new Error(localizer(language).error(err)) : err;
+    }
+    this._language = base.language;
+    if (this._hass) this._syncLocale(this._hass);
+    else this._l = localizer(base.language ?? document.documentElement.lang);
     const unknown = unknownKeys(input);
     if (unknown.length) console.warn(`chart-explorer-card: ignored unknown options: ${unknown.join(', ')}`);
     const previous = this._config;
     // What decides the data to load: which entities, and the data settings.
     const dataKey = JSON.stringify([
-      [...new Set(config.entities.map((row) => row.entity))].sort(),
-      config.data,
-      config.chartType,
-      config.period,
-      config.entities.map((row) => row.type),
-      config.entities.map((row) => (row.attribute ? [row.attribute.name, row.attribute.value !== undefined] : '')),
-      config.entities.map((row) => (row.ratio ? [...row.ratio.add, ...row.ratio.divideBy] : [])),
-      config.entities.map((row) => [row.timeShift ?? 0, row.timeShiftCalendar, row.showInChart]),
+      [...new Set(base.entities.map((row) => row.entity))].sort(),
+      base.data,
+      base.chartType,
+      base.period,
+      base.entities.map((row) => row.type),
+      base.entities.map((row) => (row.attribute ? [row.attribute.name, row.attribute.value !== undefined] : '')),
+      base.entities.map((row) => (row.ratio ? [...row.ratio.add, ...row.ratio.divideBy] : [])),
+      base.entities.map((row) => [row.timeShift ?? 0, row.timeShiftCalendar, row.showInChart]),
+      base.compare,
+      base.stacked,
     ]);
     const sameData = previous !== undefined && dataKey === this._dataKey;
+    const config = this._withBefore(base, sameData ? this._before : beforeShift(base.defaultRange));
     this._config = config;
+    // A newly chosen effect plays at once, so the editor's preview shows it.
+    if (previous && (['effects', 'effectsOnDays', 'effectsRandom', 'effectsEvery', 'effectsDuration', 'effectsSpeed'] as const).some((key) => JSON.stringify(previous[key]) !== JSON.stringify(config[key]))) {
+      this._effects?.stop();
+      this._effects?.arm(true, true);
+    }
     this._dataKey = dataKey;
     if (!config.lineFocus) this._focus = undefined;
     this.style.setProperty('--cec-radius', `${config.cornerRadius}px`);
@@ -387,6 +420,8 @@ export class ChartExplorerCard extends LitElement {
     super.connectedCallback();
     clearTimeout(this._releaseTimer);
     document.addEventListener('visibilitychange', this._onVisibility);
+    window.addEventListener('chart-explorer-card-pick', this._onPickMode);
+    window.addEventListener('chart-explorer-card-effects', this._onEffectsOn);
     this._startMinuteTimer();
     if (this._config && this._hass && this._window && !this._data) this._scheduleLoad(0);
     this.requestUpdate();
@@ -395,6 +430,9 @@ export class ChartExplorerCard extends LitElement {
   override disconnectedCallback(): void {
     super.disconnectedCallback();
     document.removeEventListener('visibilitychange', this._onVisibility);
+    window.removeEventListener('chart-explorer-card-pick', this._onPickMode);
+    window.removeEventListener('chart-explorer-card-effects', this._onEffectsOn);
+    this._setPicking(false);
     this._closeMenu();
     this._teardownChart();
     this._stopMinuteTimer();
@@ -506,6 +544,11 @@ export class ChartExplorerCard extends LitElement {
     });
     chart.getZr().on('globalout', () => this._setCursor(undefined));
     this._gestures = new InteractionController(surface, selection, this._gestureHost);
+    const sky = this.renderRoot.querySelector<HTMLCanvasElement>('.effects');
+    if (sky) {
+      this._effects = new EffectsController(sky, this._effectsHost);
+      this._effects.arm();
+    }
     this._resizeObserver = new ResizeObserver((entries) => this._onResize(entries));
     this._resizeObserver.observe(container);
     this._observeToolbar();
@@ -530,6 +573,9 @@ export class ChartExplorerCard extends LitElement {
     this._observedToolbar = undefined;
     this._gestures?.destroy();
     this._gestures = undefined;
+    this._effects?.destroy();
+    this._effects = undefined;
+    clearTimeout(this._effectsNoteTimer);
     this._resizeObserver?.disconnect();
     this._resizeObserver = undefined;
     this._intersection?.disconnect();
@@ -543,10 +589,12 @@ export class ChartExplorerCard extends LitElement {
 
   private _syncLocale(hass: HomeAssistant): void {
     const locale = hass.locale ?? { language: hass.language ?? 'en' };
-    const key = `${locale.language}|${locale.time_format}|${locale.number_format}|${locale.first_weekday}`;
+    const language = this._language ?? locale.language;
+    const key = `${language}|${locale.time_format}|${locale.number_format}|${locale.first_weekday}`;
     if (key === this._localeKey) return;
     this._localeKey = key;
-    this._times = new TimeFormatter(locale.language, locale.time_format);
+    this._l = localizer(language);
+    this._times = new TimeFormatter(language, locale.time_format);
     this._numbers = new NumberFormatter(locale);
     this._stateLabels.clear();
     const weekStart = resolveWeekStart(locale.first_weekday);
@@ -611,11 +659,110 @@ export class ChartExplorerCard extends LitElement {
     }
   }
 
+  // ---- The editor's pick button ----
+
+  /** The editor turned effects on or off for this browser. */
+  private _onEffectsOn = (): void => (browserEffects() === 'off' ? this._effects?.stop() : this._effects?.arm(true));
+
+  private _onPickMode = (event: Event): void => this._setPicking(Boolean((event as CustomEvent<{ on?: boolean }>).detail?.on) && this.preview);
+
+  /** While the editor picks, a click names the part it lands on instead of panning, fading or opening a menu. */
+  private _setPicking(on: boolean): void {
+    if (on === this._picking) return;
+    this._picking = on;
+    this.toggleAttribute('picking', on);
+    for (const type of ['click', 'pointerdown', 'mousedown', 'touchstart']) {
+      if (on) this.addEventListener(type, this._onPick, true);
+      else this.removeEventListener(type, this._onPick, true);
+    }
+  }
+
+  private _onPick = (event: Event): void => {
+    event.stopPropagation();
+    if (event.type !== 'click') return;
+    event.preventDefault();
+    window.dispatchEvent(new CustomEvent('chart-explorer-card-picked', { detail: { part: this._partAt(event as MouseEvent) } }));
+  };
+
+  /** The part of the card under a click: an editor group's id, or `entity:<index>` for a value. */
+  private _partAt(event: MouseEvent): string {
+    const path = event.composedPath().filter((node): node is Element => node instanceof Element);
+    // A button or value that has settings of its own names their group, or its entity.
+    const marked = path.find((el) => el.hasAttribute('data-pick'));
+    if (marked) return marked.getAttribute('data-pick') as string;
+    for (const [name, part] of [['title', 'title'], ['toolbar-wrap', 'toolbar'], ['values', 'values'], ['axis-unit', 'scales']]) {
+      if (path.some((el) => el.classList.contains(name))) return part;
+    }
+    const chart = this._chart;
+    const box = this.renderRoot.querySelector('.chart')?.getBoundingClientRect();
+    if (!chart || !box || !this._isTimeChart()) return 'chart';
+    const x = event.clientX - box.left;
+    const y = event.clientY - box.top;
+    if (chart.containPixel({ gridIndex: 0 }, [x, y])) return 'chart';
+    if (chart.containPixel({ gridIndex: 0 }, [chart.getWidth() / 2, y])) return 'scales';
+    if (y < plotBottom(chart)) return 'chart';
+    return this._config?.entities.some((row) => row.showInChart && this._kind(row) === 'timeline') && y > plotBottom(chart) + 24 ? 'timeline' : 'axes';
+  }
+
   // ---- Choosing the window and loading data ----
+
+  /**
+   * With `compare` on, the config plus each line and bar again from the window
+   * before: thinner, greyer copies that are ordinary time-shifted rows, so they
+   * load, update and draw the way `time_shift` rows do. They stay out of the
+   * values row and the CSV. Stacked bars and areas would add the copies to the
+   * pile, and pies and heatmaps show one window, so those get none.
+   */
+  private _withBefore(base: CardConfig, before: { shift: number; calendar: boolean } | undefined): CardConfig {
+    this._base = base;
+    this._before = before;
+    if (!base.compare || !before || (base.chartType !== 'line' && base.chartType !== 'bar')) return base;
+    const copies = base.entities.flatMap((row): EntityConfig[] => {
+      if (row.timeShift || row.attribute || row.ratio || !row.showInChart) return [];
+      // shortcut: a sensor that is unavailable when the window is picked gets no copy until the next window, judge by its history if that is missed.
+      const state = this._hass?.states[row.entity];
+      const kind = rowKind(row.type, base.chartType, state);
+      if (!kindSettled(row.type, state) || (kind !== 'line' && kind !== 'bar') || (kind === 'bar' && base.stacked)) return [];
+      return [
+        {
+          ...row,
+          key: `${row.key}@before`,
+          before: true,
+          type: kind,
+          timeShift: before.shift,
+          timeShiftCalendar: before.calendar || undefined,
+          shade: 1.5,
+          baseColor: row.color,
+          color: undefined,
+          width: row.width * 0.75,
+          fill: false,
+          showRange: false,
+          envelope: false,
+          showExtrema: false,
+          colorThresholds: undefined,
+          showInHeader: false,
+        },
+      ];
+    });
+    return copies.length ? { ...base, entities: [...base.entities, ...copies] } : base;
+  }
 
   private _applySpec(spec: RangeSpec, clearZoom: boolean, delay = 300): void {
     if (!this._config) return;
     this._spec = spec;
+    // A zoom or pan keeps comparing with the window before the one picked, so it loads nothing new.
+    if (this._base?.compare && spec !== this._gestureSpec) {
+      const rows = (config: CardConfig) => JSON.stringify(config.entities.filter((row) => row.before).map((row) => [row.key, row.timeShift, row.timeShiftCalendar]));
+      const next = this._withBefore(this._base, beforeShift(spec));
+      if (rows(next) !== rows(this._config)) {
+        this._cache.clear();
+        this._seriesMemo.clear();
+        this._averageMemo.clear();
+        this._bucketMemo.clear();
+        this._version++;
+      }
+      this._config = next;
+    }
     this._preview = undefined;
     if (clearZoom) {
       this._zoomLevels = [];
@@ -877,6 +1024,7 @@ export class ChartExplorerCard extends LitElement {
   private _setLoading(on: boolean): void {
     if (on === this._loading) return;
     this._loading = on;
+    // shortcut: a visit under way is not stopped by a load, so for its last seconds it can follow the lines as they were; stop it here if that shows.
     this._slow = false;
     clearTimeout(this._slowTimer);
     if (on) {
@@ -924,7 +1072,7 @@ export class ChartExplorerCard extends LitElement {
     const from = fromDatetimeLocal(this._inputValue('#from'));
     const to = fromDatetimeLocal(this._inputValue('#to'));
     if (from === undefined || to === undefined || from >= to) {
-      this._customError = t('invalid_range');
+      this._customError = this._l.t('invalid_range');
       this.requestUpdate();
       return;
     }
@@ -976,6 +1124,40 @@ export class ChartExplorerCard extends LitElement {
     if (event.key === 'Escape') this._closeMenu();
   };
 
+  private readonly _effectsHost: EffectsHost = {
+    packs: () => this._config?.effects ?? [],
+    onDays: () => this._config?.effectsOnDays ?? true,
+    random: () => this._config?.effectsRandom ?? false,
+    every: () => this._config?.effectsEvery ?? 5,
+    duration: () => this._config?.effectsDuration ?? 0.25,
+    speed: () => this._config?.effectsSpeed ?? 100,
+    visible: () => this._canDraw(),
+    // Not held back by a pending redraw: a sensor that changes every second keeps one pending all the time.
+    ready: () => this._canDraw() && !this._loading && !this._preview && Boolean(this._chart && this._data),
+    scene: () => readScene(this._chart as EChartsType, this._drawn?.bars),
+    started: () => {
+      clearTimeout(this._effectsNoteTimer);
+      if (browserEffects() !== undefined) return;
+      this._effectsNote = true;
+      this.requestUpdate();
+    },
+    // The note outlasts the visit, for a reader who looked up late.
+    ended: () => {
+      this._effectsNoteTimer = window.setTimeout(() => {
+        this._effectsNote = false;
+        this.requestUpdate();
+      }, 10_000);
+    },
+  };
+
+  /** Keep: the note stays away. Off: no card in this browser plays effects until the editor's Effects tab turns them on. */
+  private _answerEffects(value: 'on' | 'off'): void {
+    setBrowserEffects(value);
+    this._effectsNote = false;
+    if (value === 'off') this._effects?.stop();
+    this.requestUpdate();
+  }
+
   private readonly _gestureHost: InteractionHost = {
     chart: () => this._chart,
     axis: () => {
@@ -990,6 +1172,7 @@ export class ChartExplorerCard extends LitElement {
       // Redrawn every frame from the data on hand; data for parts not loaded yet
       // is fetched while the gesture goes on.
       this._preview = w;
+      this._effects?.stop();
       this._requestFrame();
       this._ensureCoverage(w);
       this.requestUpdate();
@@ -1028,9 +1211,10 @@ export class ChartExplorerCard extends LitElement {
   private _view(row: EntityConfig): RowView {
     const state = this._hass?.states[row.entity];
     const palette = seriesColor(row.index, this._dark);
+    const name = row.name ?? state?.attributes.friendly_name ?? row.entity;
     return {
       row,
-      name: row.name ?? state?.attributes.friendly_name ?? row.entity,
+      name: row.before ? this._l.beforeName(name) : name,
       // An entity's second and later values start from its colour, moved towards grey.
       color: row.color ?? (row.shade ? shadeColor(row.baseColor ?? palette.color, row.shade) : palette.color),
       dashed: row.color || row.shade !== undefined ? false : palette.dashed,
@@ -1246,8 +1430,8 @@ export class ChartExplorerCard extends LitElement {
     const problem = this._ratio(row)?.problem;
     if (!problem) return undefined;
     return problem.reason === 'not_found'
-      ? `${problem.id} was not found.`
-      : `${problem.id} is a measurement, not a meter: a ratio needs meters with a running total, such as kWh.`;
+      ? this._l.t('ratio_not_found', { id: problem.id })
+      : this._l.t('ratio_not_meter', { id: problem.id });
   }
 
   /** A state as the entity's state_names or Home Assistant shows it, such as "Standby" or "Open". */
@@ -1323,7 +1507,7 @@ export class ChartExplorerCard extends LitElement {
         return { text: this._stateLabel(row, state), numeric: false, color: this._stateTextColor(row, state), stretch: this._stretchText(row, at, 'values'), total: this._totalText(row, at, 'values') };
       }
       const state = this._hass?.states[row.entity];
-      if (!state) return { text: 'n/a', numeric: false, title: t('not_found') };
+      if (!state) return { text: 'n/a', numeric: false, title: this._l.t('not_found') };
       return {
         text: this._stateLabel(row, state.state),
         numeric: false,
@@ -1342,7 +1526,7 @@ export class ChartExplorerCard extends LitElement {
       const ratio = this._ratio(row);
       const w = this._window;
       const value = ratio && w ? windowRatio(ratio, w.start, Math.min(w.end, Date.now())) * (row.multiply ?? 1) : NaN;
-      return { ...this._numberReading(view, value), title: t('ratio_shown') };
+      return { ...this._numberReading(view, value), title: this._l.t('ratio_shown') };
     }
     if (this._attributeHistory(row)) {
       // A single-number attribute: its value now, or its recorded value at the cursor.
@@ -1374,14 +1558,14 @@ export class ChartExplorerCard extends LitElement {
       // A meter's bars add up: the row shows the total of the bars on screen.
       if (buckets && !buckets.meanType) {
         const total = buckets.v.reduce((sum, value) => (Number.isFinite(value) ? sum + value : sum), 0);
-        return { ...this._numberReading(view, total), title: t('total_shown') };
+        return { ...this._numberReading(view, total), title: this._l.t('total_shown') };
       }
     }
     if (cursor !== undefined) return this._numberReading(view, future ? NaN : this._lineValue(row, cursor));
     // A shifted row shows what is drawn at the present: the value from its shift ago.
     if (row.timeShift && row.showInChart) return { ...this._numberReading(view, valueAt(this._series(row), Date.now())), title: this._title(row) };
     const state = this._hass?.states[row.entity];
-    if (!state) return { text: 'n/a', numeric: false, title: t('not_found') };
+    if (!state) return { text: 'n/a', numeric: false, title: this._l.t('not_found') };
     const title = this._title(row);
     const value = stateToNumber(state.state) * (row.multiply ?? 1);
     if (Number.isNaN(value)) {
@@ -1404,7 +1588,7 @@ export class ChartExplorerCard extends LitElement {
     const ratioProblem = row.ratio && this._ratioProblem(row);
     if (ratioProblem) return ratioProblem;
     const problem = this._data?.entities.get(row.entity)?.error as StringKey | undefined;
-    return problem ? t(problem) : t('more_info');
+    return problem ? this._l.t(problem) : this._l.t('more_info');
   }
 
   private _moreInfo(row: EntityConfig): void {
@@ -1414,8 +1598,11 @@ export class ChartExplorerCard extends LitElement {
   }
 
   private _toggleFade(row: EntityConfig): void {
-    if (this._faded.has(row.key)) this._faded.delete(row.key);
-    else this._faded.add(row.key);
+    // The copy from the window before fades with its row.
+    for (const key of [row.key, `${row.key}@before`]) {
+      if (this._faded.has(key)) this._faded.delete(key);
+      else this._faded.add(key);
+    }
     this.requestUpdate();
     this._requestDraw(true);
   }
@@ -1528,7 +1715,7 @@ export class ChartExplorerCard extends LitElement {
     this._drawn = input;
     if (input.timeline && input.hasMain) this._alignStrips(chart, input);
     this._applyThresholds(chart, input);
-    this._placeUnits(chart, config, input);
+    this._placeUnits(chart, input);
   }
 
   /**
@@ -1576,9 +1763,9 @@ export class ChartExplorerCard extends LitElement {
    * so the widest number starts at the card's inner edge, which gives the
    * column's width without reading ECharts' internals.
    */
-  private _placeUnits(chart: EChartsType, config: CardConfig, input: PlotInput): void {
+  private _placeUnits(chart: EChartsType, input: PlotInput): void {
     const labels: ChartExplorerCard['_unitLabels'] = [];
-    if (config.yAxis.units && config.yAxis.show && input.hasMain) {
+    if (input.yAxis.units && input.yAxis.show && input.hasMain) {
       const left = Number(chart.convertToPixel({ xAxisIndex: 0 }, input.axisStart));
       const right = Number(chart.convertToPixel({ xAxisIndex: 0 }, input.axisEnd));
       const width = chart.getWidth();
@@ -1627,11 +1814,13 @@ export class ChartExplorerCard extends LitElement {
           band = { low: other.v, high: list.v, opacity: row.fillOpacity ?? 0.18 };
         }
       } else if (this._data && !stacked) {
-        data = decimate(this._lineSeries(row), w.start, w.end, columns, row.showRange);
+        // A crowded line becomes a band from lowest to highest with the average through it; a step line keeps its exact steps.
+        const crowded = row.envelope && row.curve !== 'step' ? envelope(this._lineSeries(row), w.start, w.end, Math.round(columns / 3)) : undefined;
+        data = crowded ?? decimate(this._lineSeries(row), w.start, w.end, columns, row.showRange);
         // A moving average is straight between its points, so only held values get the flat hold.
         if (row.curve !== 'step' && !this._averaged(row)) data = holdValues(data, 2 * pixel, rawFrom(row, this._data));
         // Raw history and meters have no min and max, so they get no band.
-        if (row.showRange && data.min && data.max) band = { low: data.min, high: data.max, opacity: row.fillOpacity ?? 0.18 };
+        if ((row.showRange || crowded) && data.min && data.max) band = { low: data.min, high: data.max, opacity: row.fillOpacity ?? 0.18 };
       }
       // History reaches the present; a shifted row reaches the present moved by its shift.
       if (!stacked && !this._attributeList(row) && !row.ratio) {
@@ -1735,7 +1924,7 @@ export class ChartExplorerCard extends LitElement {
             // A part cut off by the start or a past end of the axis has no known length.
             duration:
               config.timeline.durations && segment.start > Math.max(axis.start, this._series(row).t[0]) && (segment.end < until || reachesNow(row))
-                ? durationName(segment.end - segment.start)
+                ? this._l.durationName(segment.end - segment.start)
                 : undefined,
           }))
         : [],
@@ -1775,7 +1964,8 @@ export class ChartExplorerCard extends LitElement {
       animation: this._animate() && !this._preview,
       showNowLine: config.showNowLine,
       xAxis: config.xAxis,
-      yAxis: config.yAxis,
+      // Unset, the units show once two scales carry one: the numbers alone no longer say which is which.
+      yAxis: { ...config.yAxis, units: config.yAxis.units ?? axes.filter((a) => a.show && a.unit).length >= 2 },
       splitNumber: Math.max(2, Math.round(width / 110)),
       cornerRadius: config.cornerRadius,
       axisTime: (ms) => this._times.axisLabel(ms, length),
@@ -2130,7 +2320,7 @@ export class ChartExplorerCard extends LitElement {
     const time = (at: number) => this._times.momentLabel(at, day, length);
     if (ms === undefined) {
       if (!Number.isFinite(since)) return undefined;
-      return stretchLabel(show, { start: time(since), end: '', length: now - since, startOpen: false, endOpen: false, ongoing: true });
+      return this._l.stretchLabel(show, { start: time(since), end: '', length: now - since, startOpen: false, endOpen: false, ongoing: true });
     }
     const series = this._series(row);
     const stretch = stretchAt(series, ms);
@@ -2139,7 +2329,7 @@ export class ChartExplorerCard extends LitElement {
     const known = ongoing && stretch.first && live?.state === stateAt(series, ms) && since <= stretch.start;
     const start = known ? since : stretch.start;
     const end = stretch.end ?? (ongoing ? latest : Math.min(this._window?.end ?? latest, latest));
-    return stretchLabel(show, {
+    return this._l.stretchLabel(show, {
       start: time(start),
       end: time(end),
       length: end - start,
@@ -2171,7 +2361,7 @@ export class ChartExplorerCard extends LitElement {
     let total = cache.get(key);
     if (!total) cache.set(key, (total = stateTotal(series, this._window.start, end, match)));
     const names = chosen ?? (band ? total.seen : []);
-    return totalLabel(total.time, totals === 'time_count' ? total.count : undefined, names.map((s) => this._stateLabel(row, s)).join(', ') || undefined);
+    return this._l.totalLabel(total.time, totals === 'time_count' ? total.count : undefined, names.map((s) => this._stateLabel(row, s)).join(', ') || undefined);
   }
 
   /** The tooltip's colour key: the state's colour for timelines and bands, otherwise the entity colour. */
@@ -2232,12 +2422,14 @@ export class ChartExplorerCard extends LitElement {
     for (const entry of entries) {
       if ((entry.target as HTMLElement).classList.contains('chart')) {
         this._chart?.resize();
+        this._effects?.stop(true);
         // A height change moves the y-axis without a full draw, and the color_thresholds gradient is in pixels.
         if (this._chart && this._drawn) this._applyThresholds(this._chart, this._drawn);
         const width = entry.contentRect.width;
         if (Math.abs(width - this._chartWidth) > this._chartWidth * 0.1) {
           this._chartWidth = width;
-          this._requestDraw(true);
+          // On the next frame, as the toolbar check below: a draw that moves the unit labels starts a render, and that render may change the toolbar's height.
+          requestAnimationFrame(() => this._requestDraw(true));
         }
       } else {
         // On the next frame: a toolbar that changes height inside the observer's own pass makes the browser report a ResizeObserver loop.
@@ -2249,10 +2441,10 @@ export class ChartExplorerCard extends LitElement {
   /**
    * Keeps the toolbar on one row. When it does not fit, the label first goes
    * onto two lines, then the menu button names the window briefly ("24h"
-   * instead of "Past 24 hours"), then the reset button goes and the label may
-   * be cut short. Each step remembers the width it needed, to step back. If
-   * the cut label would get less than 9 em, it moves to a row of its own
-   * under the buttons instead.
+   * instead of "Past 24 hours"), then the reset button goes and the label takes
+   * the room left. Each step remembers the width it needed, to step back. If
+   * that room is under 9 em or cuts a date, the label moves to a row of its
+   * own under the buttons instead.
    */
   private _checkToolbar(): void {
     const bar = this.renderRoot.querySelector<HTMLElement>('.toolbar');
@@ -2275,10 +2467,12 @@ export class ChartExplorerCard extends LitElement {
     }
   }
 
-  /** How many pixels the cut label lacks to reach 9 em. */
+  /** How many pixels the label lacks to reach 9 em and to show its longest date whole. */
   private _labelShortBy(bar: HTMLElement): number {
     const label = bar.querySelector<HTMLElement>('.label');
-    return label ? 9 * parseFloat(getComputedStyle(label).fontSize) - label.clientWidth : 0;
+    if (!label) return 0;
+    const cut = Math.max(0, ...[...label.children].map((line) => line.scrollWidth - line.clientWidth));
+    return Math.max(9 * parseFloat(getComputedStyle(label).fontSize) - label.clientWidth, cut);
   }
 
   // ---- Visibility and the minute clock ----
@@ -2378,7 +2572,7 @@ export class ChartExplorerCard extends LitElement {
     } catch (err) {
       console.error('chart-explorer-card: CSV export failed', err);
       debugError('CSV export', err);
-      this._notice = `${t('export_failed')} ${errorText(err)}`;
+      this._notice = `${this._l.t('export_failed')} ${errorText(err)}`;
       this.requestUpdate();
     }
   };
@@ -2418,7 +2612,7 @@ export class ChartExplorerCard extends LitElement {
     const rows =
       config.chartType === 'heatmap'
         ? [this._heatRow()].filter((row): row is EntityConfig => Boolean(row))
-        : config.entities.filter((row) => row.showInChart && !this._faded.has(row.key));
+        : config.entities.filter((row) => row.showInChart && !row.before && !this._faded.has(row.key));
     const columns: CsvColumn[] = rows.map((row): CsvColumn => {
       const view = this._view(row);
       if (row.attribute) {
@@ -2492,7 +2686,7 @@ export class ChartExplorerCard extends LitElement {
         total: this._pieTotal && {
           text: this._pieTotal.text,
           unit: this._pieTotal.unit,
-          label: t('total'),
+          label: this._l.t('total'),
           x: (this._pieTotal.x / 100) * chart.getWidth(),
           y: (this._pieTotal.y / 100) * chart.getHeight(),
           size: this._pieTotal.size,
@@ -2503,7 +2697,7 @@ export class ChartExplorerCard extends LitElement {
     } catch (err) {
       console.error('chart-explorer-card: PNG export failed', err);
       debugError('PNG export', err);
-      this._notice = `${t('export_failed')} ${errorText(err)}`;
+      this._notice = `${this._l.t('export_failed')} ${errorText(err)}`;
       this.requestUpdate();
     }
   };
@@ -2530,10 +2724,18 @@ export class ChartExplorerCard extends LitElement {
         ${bottom ? nothing : toolbar} ${below ? nothing : values}
         <div class="chart-wrap drag-${config.dragAction}">
           ${this._loading || this._gestureLoading
-            ? html`<div class="loading-bar" role="progressbar" aria-label=${t('loading')}></div>`
+            ? html`<div class="loading-bar" role="progressbar" aria-label=${this._l.t('loading')}></div>`
             : nothing}
+          <canvas class="effects" aria-hidden="true"></canvas>
           <div class="chart ${this._loading && this._data ? 'dim' : ''}" role="img" aria-label=${this._chartLabel(config)}></div>
           <div class="selection"></div>
+          ${this._effectsNote
+            ? html`<div class="effects-note" role="status" @pointerdown=${(event: Event) => event.stopPropagation()}>
+                <span>${this._l.t('effects_note')}</span>
+                <button @click=${() => this._answerEffects('on')}>${this._l.t('effects_keep')}</button>
+                <button @click=${() => this._answerEffects('off')}>${this._l.t('effects_turn_off')}</button>
+              </div>`
+            : nothing}
           ${this._unitLabels.map(
             (unit) => html`<span
               class="axis-unit"
@@ -2549,7 +2751,7 @@ export class ChartExplorerCard extends LitElement {
                 class="pie-total"
                 style=${`left:${this._pieTotal.x}%;top:${this._pieTotal.y}%;--total-size:${this._pieTotal.size}px`}
               >
-                <b>${this._pieTotal.text}<small>${this._pieTotal.unit}</small></b><span>${t('total')}</span>
+                <b>${this._pieTotal.text}<small>${this._pieTotal.unit}</small></b><span>${this._l.t('total')}</span>
               </div>`
             : nothing}
           ${this._renderTooltip(config)} ${this._renderMessage()}
@@ -2605,36 +2807,36 @@ export class ChartExplorerCard extends LitElement {
       this._isActive(item),
     );
     const activePreset = spec ? presetOf(spec) : undefined;
-    const itemName = level >= 2 ? buttonLabel : menuLabel;
-    const menuText = activeMenuItem ? itemName(activeMenuItem) : activePreset ? presetName(activePreset) : t('presets');
+    const itemName = level >= 2 ? this._l.buttonLabel : this._l.menuLabel;
+    const menuText = activeMenuItem ? itemName(activeMenuItem) : activePreset ? this._l.presetName(activePreset) : this._l.t('presets');
     const classes = `toolbar${level >= 1 ? ' stacked' : ''}${level === 3 ? ' shrink' : ''}${level >= 4 ? ' wrap' : ''}${config.toolbarBackground ? '' : ' no-track'}`;
     return html`
       <div class="toolbar-wrap">
         <div class=${classes} style=${this._toolbarStyle(config)}>
           ${show.arrows
-            ? html`<button class="icon-button" title=${t('previous')} aria-label=${t('previous')} @click=${() => this._step(-1)}>
+            ? html`<button class="icon-button" title=${this._l.t('previous')} aria-label=${this._l.t('previous')} @click=${() => this._step(-1)}>
                 ${icon('chevronLeft')}
               </button>`
             : nothing}
           ${show.now
             ? html`<button
                 class="now ${w && containsNow(w, Date.now() - MINUTE) ? 'live' : ''}"
-                title=${t('now_hint')}
+                title=${this._l.t('now_hint')}
                 @click=${this._goNow}
               >
-                ${t('now')}
+                ${this._l.t('now')}
               </button>`
             : nothing}
           ${show.arrows
-            ? html`<button class="icon-button" title=${t('next')} aria-label=${t('next')} @click=${() => this._step(1)}>
+            ? html`<button class="icon-button" title=${this._l.t('next')} aria-label=${this._l.t('next')} @click=${() => this._step(1)}>
                 ${icon('chevronRight')}
               </button>`
             : nothing}
           ${reset
             ? html`<button
                 class="icon-button"
-                title=${t('reset_hint')}
-                aria-label=${t('reset_hint')}
+                title=${this._l.t('reset_hint')}
+                aria-label=${this._l.t('reset_hint')}
                 aria-disabled=${this._atStart() ? 'true' : 'false'}
                 @click=${this._resetWindow}
               >
@@ -2642,13 +2844,14 @@ export class ChartExplorerCard extends LitElement {
               </button>`
             : nothing}
           ${config.showRangeLabel
-            ? html`<button class="label" title=${t('edit_range')} @click=${() => this._toggleMenu('custom')}>
+            ? html`<button class="label" data-pick="start" title=${this._l.t('edit_range')} @click=${() => this._toggleMenu('custom')}>
                 <span>${from} -</span> <span>${to}</span>
               </button>`
             : html`<span class="label placeholder" aria-hidden="true"><span>${from} -</span> <span>${to}</span></span>`}
           ${show.presets
             ? html`<button
                 class="with-icon ${activeMenuItem || activePreset ? 'active' : ''}"
+                data-pick="toolbar-buttons"
                 aria-expanded=${this._menu === 'presets' ? 'true' : 'false'}
                 @click=${() => this._toggleMenu('presets')}
               >
@@ -2658,8 +2861,9 @@ export class ChartExplorerCard extends LitElement {
           ${show.download
             ? html`<button
                 class="icon-button"
-                title=${t('download')}
-                aria-label=${t('download')}
+                data-pick="csv"
+                title=${this._l.t('download')}
+                aria-label=${this._l.t('download')}
                 ?disabled=${!this._data}
                 aria-expanded=${this._menu === 'export' ? 'true' : 'false'}
                 @click=${() => this._toggleMenu('export')}
@@ -2683,7 +2887,7 @@ export class ChartExplorerCard extends LitElement {
       aria-pressed=${active ? 'true' : 'false'}
       @click=${() => this._applySpec(rangeItemSpec(item), true)}
     >
-      ${active ? icon('check') : nothing}${buttonLabel(item)}
+      ${active ? icon('check') : nothing}${this._l.buttonLabel(item)}
     </button>`;
   }
 
@@ -2692,11 +2896,11 @@ export class ChartExplorerCard extends LitElement {
       <div class="menu">
         ${config.toolbar.quickRanges && config.quickRanges.length
           ? html`<div class="menu-top">
-              <div class="section">${t('quick_ranges')}</div>
-              <div class="chips" role="group" aria-label=${t('quick_ranges')}>${config.quickRanges.map((item) => this._renderButton(item))}</div>
+              <div class="section">${this._l.t('quick_ranges')}</div>
+              <div class="chips" role="group" aria-label=${this._l.t('quick_ranges')}>${config.quickRanges.map((item) => this._renderButton(item))}</div>
             </div>`
           : nothing}
-        <div class="menu-list" role="group" aria-label=${t('presets')}>
+        <div class="menu-list" role="group" aria-label=${this._l.t('presets')}>
           ${config.presets.map(
             (item) => {
               const active = this._isActive(item);
@@ -2705,13 +2909,13 @@ export class ChartExplorerCard extends LitElement {
                 class=${active ? 'active' : ''}
                 @click=${() => this._applySpec(rangeItemSpec(item), true)}
               >
-                ${menuLabel(item)}${active ? icon('check') : nothing}
+                ${this._l.menuLabel(item)}${active ? icon('check') : nothing}
               </button>`;
             },
           )}
         </div>
         <div class="menu-bottom">
-          <button @click=${() => this._toggleMenu('custom')}>${t('custom')}</button>
+          <button @click=${() => this._toggleMenu('custom')}>${this._l.t('custom')}</button>
         </div>
       </div>
     `;
@@ -2720,21 +2924,21 @@ export class ChartExplorerCard extends LitElement {
   private _renderExportMenu() {
     return html`
       <div class="menu">
-        <button @click=${this._exportCsv}>${t('download_csv')}</button>
-        <button @click=${this._exportPng}>${t('download_png')}</button>
+        <button @click=${this._exportCsv}>${this._l.t('download_csv')}</button>
+        <button @click=${this._exportPng}>${this._l.t('download_png')}</button>
       </div>
     `;
   }
 
   private _renderCustom() {
     return html`
-      <div class="popover" role="dialog" aria-label=${t('custom_range')}>
-        <label>${t('from')}<input id="from" type="datetime-local" .value=${this._customFrom} /></label>
-        <label>${t('to')}<input id="to" type="datetime-local" .value=${this._customTo} /></label>
+      <div class="popover" role="dialog" aria-label=${this._l.t('custom_range')}>
+        <label>${this._l.t('from')}<input id="from" type="datetime-local" .value=${this._customFrom} /></label>
+        <label>${this._l.t('to')}<input id="to" type="datetime-local" .value=${this._customTo} /></label>
         ${this._customError ? html`<div class="error">${this._customError}</div>` : nothing}
         <div class="actions">
-          <button @click=${() => this._closeMenu()}>${t('cancel')}</button>
-          <button class="active" @click=${this._applyCustom}>${t('apply')}</button>
+          <button @click=${() => this._closeMenu()}>${this._l.t('cancel')}</button>
+          <button class="active" @click=${this._applyCustom}>${this._l.t('apply')}</button>
         </div>
       </div>
     `;
@@ -2757,7 +2961,7 @@ export class ChartExplorerCard extends LitElement {
     const reading = this._reading(view);
     // Without its name, the value's hover text says whose value it is; the screen-reader label always does.
     const named = row.showName && this._config?.showNames !== false;
-    const title = reading.title ?? t('more_info');
+    const title = reading.title ?? this._l.t('more_info');
     const theme = (this._theme ??= readTheme(this, this._dark));
     const valueColor = readableColor(view.color, theme.text, theme.background);
     // Resting on a value picks out its line: a mouse pointer or the keyboard, not a tap; a long tap does too.
@@ -2769,6 +2973,7 @@ export class ChartExplorerCard extends LitElement {
     return html`
       <div
         class="item ${faded ? 'faded' : ''} ${this._focus === row.key ? 'focus' : ''} ${holdable ? 'holdable' : ''}"
+        data-pick=${`entity:${parseInt(row.key, 10)}`}
         style=${`--item-color:${view.color};--value-color:${valueColor}`}
         @pointerenter=${on((e: PointerEvent) => e.pointerType === 'mouse' && this._setFocus(row.key))}
         @pointerleave=${on((e: PointerEvent) => e.pointerType === 'mouse' && !this._pinned && this._setFocus(undefined))}
@@ -2802,8 +3007,8 @@ export class ChartExplorerCard extends LitElement {
         ${named
           ? html`<button
               class="name"
-              title=${t('fade')}
-              aria-label=${`${view.name}: ${t('fade')}`}
+              title=${this._l.t('fade')}
+              aria-label=${`${view.name}: ${this._l.t('fade')}`}
               aria-pressed=${faded ? 'true' : 'false'}
               @click=${() => this._toggleFade(row)}
             >
@@ -2880,16 +3085,16 @@ export class ChartExplorerCard extends LitElement {
     if (this._error) {
       return html`<div class="message">
         ${icon('alert')}
-        <span>${t('load_failed')}</span>
+        <span>${this._l.t('load_failed')}</span>
         <small>${this._error}</small>
-        <button @click=${this._retry}>${t('retry')}</button>
+        <button @click=${this._retry}>${this._l.t('retry')}</button>
       </div>`;
     }
-    if (this._loading && this._slow) return html`<div class="message">${t('loading')}</div>`;
+    if (this._loading && this._slow) return html`<div class="message">${this._l.t('loading')}</div>`;
     if (!this._loading && this._data && !this._hasVisibleData()) {
       // A ratio that cannot be worked out says why, instead of "No data for this range".
       const problem = this._config?.entities.map((row) => (row.ratio ? this._ratioProblem(row) : undefined)).find(Boolean);
-      return html`<div class="message">${icon('chartLine')}<span>${problem ?? t('no_data')}</span></div>`;
+      return html`<div class="message">${icon('chartLine')}<span>${problem ?? this._l.t('no_data')}</span></div>`;
     }
     return nothing;
   }

@@ -169,6 +169,18 @@ entities:
     fill_opacity: 0.25
 ```
 
+## A crowded line as a band
+
+A sensor that switches often has more readings than the chart has room for, and its line turns into a solid block over the others. `envelope: true` on the entity shades each stretch from its lowest to its highest reading and draws the average through it, on raw history as well as statistics. The value under the cursor and the CSV stay the recorded readings. `fill_opacity` sets the shade (0.18 if unset); lines with `curve: step` keep their plain line.
+
+```yaml
+type: custom:chart-explorer-card
+title: Heat pump power
+entities:
+  - entity: sensor.demo_heat_pump_power
+    envelope: true
+```
+
 ## Reference lines, colours by value and markers
 
 ![A flow temperature line, red above a dashed 35 °C target line and blue below it, with its lowest and highest points marked with value and time, and the outdoor temperature as a smooth 3-hour average](images/line-marks.png)

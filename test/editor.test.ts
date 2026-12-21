@@ -45,6 +45,13 @@ describe('editor form data', () => {
     expect(fromForm(toForm(original), original, ['sensor.a'])).toMatchObject({ some_future_option: 'x' });
   });
 
+  it('writes y_axis_units only when the form holds a value, false included', () => {
+    expect(toForm(base).y_axis_units).toBeUndefined();
+    expect(fromForm(toForm(base), base, ['sensor.a']).y_axis_units).toBeUndefined();
+    expect(fromForm({ ...toForm(base), y_axis_units: false }, base, ['sensor.a']).y_axis_units).toBe(false);
+    expect(fromForm({ ...toForm(base), y_axis_units: true }, base, ['sensor.a']).y_axis_units).toBe(true);
+  });
+
   it('writes animation only when it differs from what lightweight mode implies', () => {
     const off = { ...toForm(base), lightweight: false, animation: true };
     expect(fromForm(off, base, ['sensor.a'])).toMatchObject({ lightweight: false });
@@ -530,7 +537,7 @@ describe('editor summaries', () => {
 describe('editor groups', () => {
   type Field = { name: string };
   // Keys a group edits that a card with nothing set leaves out of the form.
-  const UNSET_AT_DEFAULTS = ['title', 'y_axes', 'reference_lines', ...schemas.CARD_COLORS];
+  const UNSET_AT_DEFAULTS = ['title', 'y_axes', 'reference_lines', 'y_axis_units', ...schemas.CARD_COLORS];
   const keys = schemas.GROUPS.flatMap(schemas.groupKeys);
 
   it('puts every setting of the form in exactly one group', () => {
@@ -600,6 +607,8 @@ describe('editor resets', () => {
       toolbar_color: '#123456',
       faded_opacity: 0.5,
       animation: false,
+      effects: ['fireworks', 'gold-rain'],
+      effects_packs: [{ chart_explorer_effect: 1, id: 'gold-rain', name: 'Gold rain', kind: 'bursts', colors: ['#fd0'] }],
     }) as CardConfigInput;
   }
   const entities = ['sensor.a'];
@@ -616,7 +625,8 @@ describe('editor resets', () => {
     const form = toForm(config);
     const before = shown(form, config);
     for (const key of Object.keys(B)) {
-      if (key.startsWith('unused_')) continue;
+      // Switched-off entries and pasted effects stay through a reset.
+      if (key.startsWith('unused_') || key === 'effects_packs') continue;
       const reset = schemas.resetKeys(form, config, [key]);
       const after = shown(reset.form, reset.config);
       const changed = Object.keys(B).filter((k) => !same(before[k], after[k]) && k !== UNUSED[key]);
@@ -668,11 +678,12 @@ describe('editor resets', () => {
       const reset = schemas.resetKeys(form, config, keys);
       const after = fromForm(reset.form, reset.config, entities) as Record<string, unknown>;
       const differ = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter((k) => !same(before[k], after[k]));
-      const allowed = keys.filter((k) => !k.startsWith('unused_'));
-      const unused = keys.filter((k) => k.startsWith('unused_'));
+      const kept = (k: string) => k.startsWith('unused_') || k === 'effects_packs';
+      const allowed = keys.filter((k) => !kept(k));
+      const unused = keys.filter(kept);
       expect(differ.filter((k) => !allowed.includes(k) && !unused.includes(k)), group.id).toEqual([]);
       for (const key of allowed) expect(key in after, `${group.id}: ${key}`).toBe(false);
-      for (const key of unused) expect(after[key], `${group.id}: ${key}`).toEqual(expect.arrayContaining(before[key] as string[]));
+      for (const key of unused) expect(after[key], `${group.id}: ${key}`).toEqual(expect.arrayContaining(before[key] as unknown[]));
     }
     const ranges = (id: string) => schemas.resetKeys(form, config, schemas.groupKeys(schemas.GROUPS.find((g) => g.id === id)!));
     expect((fromForm(ranges('toolbar-buttons').form, config, entities) as any).unused_quick_ranges).toContain('45m');
@@ -737,6 +748,7 @@ describe('editor resets', () => {
       time_shift: '1d',
       average_over: '1h',
       show_range: true,
+      envelope: true,
       show_extrema: true,
       color_thresholds: [{ value: 20, color: '#e53935' }],
       divide_by: 'sensor.b',
@@ -877,5 +889,44 @@ describe('editor scale choice', () => {
     expect(schemas.HELPERS.scale_type).toBeTruthy();
     const hits = schemas.findSettings(schemas.LABELS.scale_type, schemas.BASE_FORM, false);
     expect(hits.some((hit) => hit.field.name === 'scale_type' && hit.group?.id === 'scales' && hit.pointer)).toBe(true);
+  });
+});
+
+describe('ready-made looks', () => {
+  const bare = { type: 'custom:chart-explorer-card', entities: ['sensor.made_up_a', { entity: 'binary_sensor.made_up_b' }] };
+  const list = [{ period_start: '2026-01-01T00:00:00+00:00', estimate: 1.5 }];
+  const states = [{ state: '1.5', attributes: { unit_of_measurement: 'kW', slots: list } }, { state: 'on', attributes: {} }];
+
+  it('every look gives a config the card accepts and the form keeps', async () => {
+    const { LOOKS, applyLook, sameCard, toForm, fromForm, resetAll } = await import('../src/editor/schema');
+    const { normalizeConfig } = await import('../src/config');
+    for (const look of LOOKS) {
+      const config = applyLook(bare, look, states);
+      expect(() => normalizeConfig(config), look.id).not.toThrow();
+      const saved = fromForm(toForm(config), config, config.entities ?? []);
+      for (const [key, value] of Object.entries(look.card)) expect((saved as Record<string, unknown>)[key], look.id + ' ' + key).toEqual(value);
+      expect(resetAll(config), look.id).not.toEqual(config);
+      // The editor finds the chosen look again by writing each one over the plain card.
+      expect(sameCard(applyLook(resetAll(config), look, states.slice(0, config.entities?.length)), config), look.id).toBe(true);
+    }
+  });
+
+  it('writes what each harder chart takes on the entities', async () => {
+    const { LOOKS, applyLook } = await import('../src/editor/schema');
+    const made = (id: string) => applyLook(bare, LOOKS.find((look) => look.id === id)!, states).entities;
+    expect(made('forecast')).toEqual([{ entity: 'sensor.made_up_a', attribute: { name: 'slots', values: [{ key: 'estimate', line_style: 'dashed' }] } }, { entity: 'binary_sensor.made_up_b' }]);
+    expect(made('status')).toEqual(['sensor.made_up_a', { entity: 'binary_sensor.made_up_b', type: 'band' }]);
+    expect(made('ratio')).toEqual([{ entity: 'sensor.made_up_a', divide_by: 'binary_sensor.made_up_b' }]);
+    expect(made('clean')).toEqual([{ entity: 'sensor.made_up_a', fill: true }, { entity: 'binary_sensor.made_up_b', fill: true }]);
+  });
+
+  it('suggests a look from the kind of entities', async () => {
+    const { suggestLook } = await import('../src/editor/schema');
+    const sensor = (attributes: Record<string, unknown>, state = '1.5') => ({ state, attributes: { unit_of_measurement: 'x', ...attributes } });
+    expect(suggestLook([sensor({ device_class: 'energy' }), sensor({ state_class: 'total_increasing' })])).toBe('bars');
+    expect(suggestLook(states)).toBe('forecast');
+    expect(suggestLook([sensor({ device_class: 'temperature' }), states[1]])).toBe('status');
+    expect(suggestLook([sensor({ device_class: 'temperature' }), sensor({ device_class: 'power' })])).toBeUndefined();
+    expect(suggestLook([undefined])).toBeUndefined();
   });
 });

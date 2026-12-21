@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test-all-zones.mjs",
     "test:quick": "vitest run",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "check:lang": "node scripts/lang-check.mjs",
+    "lang": "UPDATE_LANG=1 vitest run test/lang.test.ts"
   },
   "dependencies": {
     "echarts": "6.1.0",

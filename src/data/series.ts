@@ -266,6 +266,47 @@ export function decimate(
 }
 
 /**
+ * A crowded series as one point per stretch of the window: the mean of the
+ * stretch's readings, with its lowest and highest reading as `min` and `max`
+ * for a band behind the line. Undefined when the readings average under two
+ * a stretch, where the plain line reads well. Like `decimate`, keeps the last
+ * point before `start` and the first after `end`.
+ */
+export function envelope(series: Series, start: number, end: number, stretches: number): Required<Points> | undefined {
+  const { t, v } = series;
+  const from = Math.max(0, indexAtOrBefore(t, start));
+  const to = Math.min(t.length, indexAtOrBefore(t, end) + 2);
+  if (end <= start || stretches < 1 || to - from <= stretches * 2) return undefined;
+  const out: Required<Points> = { t: [], v: [], min: [], max: [] };
+  const width = (end - start) / stretches;
+  let i = from;
+  while (i < to) {
+    const stretchEnd = start + (Math.floor((t[i] - start) / width) + 1) * width;
+    let count = 0;
+    let sum = 0;
+    let time = 0;
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    const first = i;
+    for (; i < to && t[i] < stretchEnd; i++) {
+      if (Number.isNaN(v[i])) continue;
+      count++;
+      // shortcut: a plain mean of the readings, not weighted by how long each held; weight it if sparse sensors draw off-centre.
+      sum += v[i];
+      time += t[i];
+      lo = Math.min(lo, series.min?.[i] ?? v[i]);
+      hi = Math.max(hi, series.max?.[i] ?? v[i]);
+    }
+    // A stretch of missing readings only keeps the gap in the line.
+    out.t.push(count ? time / count : t[first]);
+    out.v.push(count ? sum / count : Number.NaN);
+    out.min.push(count ? lo : Number.NaN);
+    out.max.push(count ? hi : Number.NaN);
+  }
+  return out;
+}
+
+/**
  * Adds a point just before each change that follows a long pause, so a value
  * that held for hours draws flat and then changes rather than as a long slope.
  * Home Assistant records changes only, so raw history needs this; statistics

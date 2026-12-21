@@ -6,7 +6,7 @@ import { parseHistory } from '../src/data/history';
 import { MetaCache, WindowCache, canReuse, loadWindow, loadWithLead, mergeShifted, rawFrom, refreshFrom, replaceTail, seriesFor } from '../src/data/loader';
 import { chooseResolution } from '../src/data/resolution';
 import type { EntityData, LoadedData, Series } from '../src/data/types';
-import { appendPoint, decimate, holdValues, trimBefore, valueAt } from '../src/data/series';
+import { appendPoint, decimate, envelope, holdValues, trimBefore, valueAt } from '../src/data/series';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -81,6 +81,26 @@ describe('series helpers', () => {
     expect(Math.max(...thin.v.filter((x) => !Number.isNaN(x)))).toBe(999);
     expect(Math.min(...thin.v.filter((x) => !Number.isNaN(x)))).toBe(-999);
     for (let i = 1; i < thin.t.length; i++) expect(thin.t[i]).toBeGreaterThan(thin.t[i - 1]);
+  });
+
+  it('turns a crowded series into one mean per stretch, with the lowest and highest reading', () => {
+    const t = Array.from({ length: 1000 }, (_, i) => i);
+    const v: number[] = t.map((i) => (i % 2 ? 10 : 0));
+    v[500] = 99;
+    v[10] = NaN;
+    const band = envelope({ t, v }, 0, 1000, 100)!;
+    expect(band.t.length).toBe(100);
+    expect(band.v[0]).toBe(5);
+    expect(band.min[0]).toBe(0);
+    expect(band.max[50]).toBe(99);
+    expect(band.max[1]).toBe(10);
+    for (let i = 1; i < band.t.length; i++) expect(band.t[i]).toBeGreaterThan(band.t[i - 1]);
+  });
+
+  it('leaves a series that is not crowded to the plain line, and keeps a gap', () => {
+    expect(envelope({ t: [0, 10, 20], v: [1, 2, 3] }, 0, 20, 100)).toBeUndefined();
+    const gap = envelope({ t: [0, 1, 2, 3, 4, 5, 6, 7], v: [1, 3, NaN, NaN, 5, 7, 1, 1] }, 0, 6, 3)!;
+    expect(gap.v.slice(0, 3)).toEqual([2, NaN, 6]);
   });
 
   it('leaves short series alone', () => {

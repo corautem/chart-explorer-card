@@ -194,3 +194,22 @@ describe('range lists', () => {
     expect(sortRangeItems(ids).map(rangeItemId)).toEqual(['1h', '6h', '+6h', '+1d', 'today']);
   });
 });
+
+describe('beforeShift', () => {
+  const H = 3_600_000;
+  it('compares a day with the day before and a week with the week before, by calendar days', async () => {
+    const { beforeShift } = await import('../src/time/shift');
+    expect(beforeShift({ kind: 'calendar', unit: 'day', offset: 0 })).toEqual({ shift: -24 * H, calendar: true });
+    expect(beforeShift({ kind: 'calendar', unit: 'week', offset: -1 })).toEqual({ shift: -168 * H, calendar: true });
+  });
+  it('compares a fixed length with the same length before it', async () => {
+    const { beforeShift } = await import('../src/time/shift');
+    expect(beforeShift({ kind: 'rolling', quick: { amount: 6, unit: 'h' } as never })).toEqual({ shift: -6 * H, calendar: false });
+    expect(beforeShift({ kind: 'fixed', start: 0, end: 3 * H })).toEqual({ shift: -3 * H, calendar: false });
+  });
+  it('has nothing for months and years', async () => {
+    const { beforeShift } = await import('../src/time/shift');
+    expect(beforeShift({ kind: 'calendar', unit: 'month', offset: 0 })).toBeUndefined();
+    expect(beforeShift({ kind: 'rolling', quick: { amount: 1, unit: 'y' } as never })).toBeUndefined();
+  });
+});

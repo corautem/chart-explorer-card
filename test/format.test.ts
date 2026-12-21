@@ -8,7 +8,9 @@ import {
   toDatetimeLocal,
 } from '../src/time/format';
 import { exportFileName } from '../src/export/filename';
-import { durationName, stretchLabel, totalLabel, type Stretch } from '../src/localize';
+import { localizer, type Stretch } from '../src/localize';
+
+const { durationName, stretchLabel, totalLabel } = localizer();
 import { NumberFormatter, decimalsOf, stateToNumber } from '../src/number';
 
 const local = (y: number, m: number, d: number, h = 0, min = 0, s = 0) =>

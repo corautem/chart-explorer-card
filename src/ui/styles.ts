@@ -1,6 +1,18 @@
 import { css } from 'lit';
 
 export const cardStyles = css`
+  /* The editor's pick button is on: a click names a part of the card. */
+  :host([picking]) ha-card {
+    outline: 2px dashed var(--primary-color);
+    outline-offset: -2px;
+  }
+  :host([picking]) * {
+    cursor: crosshair !important;
+  }
+  /* A disabled button swallows the click; let it fall to the toolbar. */
+  :host([picking]) button:disabled {
+    pointer-events: none;
+  }
   :host {
     display: block;
     /* A chosen chip or row in the Presets menu, and Apply: a primary tint, text in the text colour. */
@@ -236,6 +248,12 @@ export const cardStyles = css`
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* A shadow at an edge while entries lie beyond it; the covers scroll with the list and hide it at either end. */
+    background:
+      linear-gradient(var(--cec-surface) 40%, transparent) top / 100% 20px no-repeat local,
+      linear-gradient(transparent, var(--cec-surface) 60%) bottom / 100% 20px no-repeat local,
+      linear-gradient(color-mix(in srgb, var(--primary-text-color) 22%, transparent), transparent) top / 100% 8px no-repeat scroll,
+      linear-gradient(transparent, color-mix(in srgb, var(--primary-text-color) 22%, transparent)) bottom / 100% 8px no-repeat scroll;
   }
   .menu-top {
     flex: none;
@@ -661,6 +679,45 @@ export const cardStyles = css`
   }
   .chart.dim {
     opacity: 0.45;
+  }
+  /* Before the chart in the markup, so Santa passes behind the lines and bars. */
+  .effects {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+  /* Fireworks burst over the chart: behind a filled chart they would not show. */
+  .effects.front {
+    z-index: 1;
+  }
+  .effects-note {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    z-index: 1;
+    max-width: min(100% - 8px, 320px);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 2px 4px;
+    padding: 6px 6px 6px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    cursor: default;
+    background: var(--card-background-color, #fff);
+    border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.4));
+    border-radius: var(--cec-radius);
+  }
+  .effects-note span {
+    flex: 1 1 100%;
+  }
+  .effects-note button {
+    height: 26px;
+    font-size: 12px;
+    background: var(--cec-tint);
   }
   .selection {
     position: absolute;

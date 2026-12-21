@@ -12,7 +12,9 @@ import {
   stepSpec,
   type RangeSpec,
 } from '../src/time/range';
-import { buttonLabel, menuLabel } from '../src/localize';
+import { localizer } from '../src/localize';
+
+const { buttonLabel, menuLabel } = localizer();
 import { chooseResolution } from '../src/data/resolution';
 import { normalizeConfig } from '../src/config';
 import { parseAttributeHistory } from '../src/data/history';

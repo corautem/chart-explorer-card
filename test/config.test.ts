@@ -29,9 +29,15 @@ describe('configuration', () => {
     expect(c.toolbar).toEqual({ arrows: true, now: true, reset: true, quickRanges: true, presets: true, download: true });
     expect(c.dragAction).toBe('pan');
     expect(c.xAxis).toEqual({ show: true, labelSize: 11, grid: 'none' });
-    expect(c.yAxis).toEqual({ show: true, labelSize: 11, units: false, zero: false, grid: 'dashed' });
+    expect(c.yAxis).toEqual({ show: true, labelSize: 11, units: undefined, zero: false, grid: 'dashed' });
     expect(c.csv).toEqual({ separator: ',', decimal: '.', fill: 'blank' });
     expect(c.entities[0]).toMatchObject({ entity: 'sensor.a', curve: 'smooth', width: 2, showInHeader: true, showUnit: true, showName: true });
+  });
+
+  it('keeps y_axis_units unset apart from false, for the card to decide by the number of scales', () => {
+    expect(normalizeConfig({ entities: ['sensor.a'] }).yAxis.units).toBeUndefined();
+    expect(normalizeConfig({ entities: ['sensor.a'], y_axis_units: false }).yAxis.units).toBe(false);
+    expect(normalizeConfig({ entities: ['sensor.a'], y_axis_units: true }).yAxis.units).toBe(true);
   });
 
   it('turns animation on when lightweight mode is off, unless set', () => {
@@ -291,6 +297,8 @@ describe('y_axes scale', () => {
     expect(() => axes(log, { stacked: true })).toThrow(/log/);
     expect(() => axes(log, { chart_type: 'area' })).toThrow(/log/);
     expect(axes([{ id: 'left' }], { stacked: true }).stacked).toBe(true);
+    expect(axes([{ id: 'left' }], { compare: true }).compare).toBe(true);
+    expect(axes([{ id: 'left' }]).compare).toBe(false);
   });
 });
 

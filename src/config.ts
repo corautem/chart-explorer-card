@@ -1,3 +1,5 @@
+import { PACK_LIMIT, PACKS, PackError, readPack, type Pack } from './effects';
+import { ConfigError } from './localize';
 import { fixedLengthMs, parseQuickRange } from './time/duration';
 import { PRESET_IDS, parseRangeItem, parseRangeSpec, type RangeItem, type RangeSpec } from './time/range';
 
@@ -74,6 +76,8 @@ export interface EntityConfigInput {
   /** False keeps the entity in the values row only: no line, no scale. */
   show_in_chart?: boolean;
   show_range?: boolean;
+  /** A line with more readings than the chart has room for: a band from lowest to highest with the average through it. */
+  envelope?: boolean;
   /** Draws the line as the average over this length, such as 1h: time-weighted, lines only. */
   average_over?: string;
   /** Marks the lowest and highest point in view with a dot and a label: lines only. */
@@ -152,6 +156,10 @@ export interface CardConfigInput {
   chart_type?: ChartType;
   /** Bars stack on each other instead of standing side by side. */
   stacked?: boolean;
+  /** Draws each line and bar again from the window before: yesterday under today, last week under this week. */
+  compare?: boolean;
+  /** Language of the card's own text and dates, such as `en` or `de`; unset follows Home Assistant. */
+  language?: string;
   period?: BarPeriod;
   timeline_row_height?: number;
   timeline_names?: boolean;
@@ -169,6 +177,15 @@ export interface CardConfigInput {
   tooltip?: boolean;
   lightweight?: boolean;
   animation?: boolean;
+  /** `off`, or the effects to play in their order: `santa`, `fireworks` and the ids of effects_packs. */
+  effects?: string | string[];
+  effects_on_days?: boolean;
+  effects_random?: boolean;
+  /** Effects pasted in the editor, in the format of docs/effects.md. */
+  effects_packs?: unknown[];
+  effects_every?: number;
+  effects_duration?: number;
+  effects_speed?: number;
   show_now_line?: boolean;
   state_times?: StateTimes;
   state_totals?: StateTotals;
@@ -264,10 +281,13 @@ export interface EntityConfig {
   timeShift?: number;
   /** True when the shift was written in days or weeks: shifted bars then move by calendar days, not fixed hours. */
   timeShiftCalendar?: boolean;
+  /** A copy the card made for `compare`: the row again, from the window before. */
+  before?: boolean;
   /** False: in the values row only, with its current value; nothing drawn, no scale. */
   showInChart: boolean;
   /** Shade the lowest to highest value of each statistics period behind the line. */
   showRange: boolean;
+  envelope: boolean;
   /** Milliseconds: the line is drawn as the time-weighted average over this length. */
   averageOver?: number;
   /** Dots with labels at the lowest and highest point of the line in view. */
@@ -323,6 +343,8 @@ export interface CardConfig {
   entities: EntityConfig[];
   chartType: ChartType;
   stacked: boolean;
+  compare: boolean;
+  language?: string;
   period: BarPeriod;
   /** Strips for entities with text or on/off states, under the lines. */
   timeline: { rowHeight: number; names: boolean; labels: boolean; durations: boolean };
@@ -335,6 +357,17 @@ export interface CardConfig {
   tooltip: boolean;
   lightweight: boolean;
   animation: boolean;
+  /** The effects to play, in their order; none is off. */
+  effects: Pack[];
+  /** Each effect only on its own days. */
+  effectsOnDays: boolean;
+  effectsRandom: boolean;
+  /** Minutes from one start to the next, never less than the duration. */
+  effectsEvery: number;
+  /** Minutes an effect keeps playing. */
+  effectsDuration: number;
+  /** Per cent of the normal speed. shortcut: the words slow, normal and fast of test build effects2 are still read, remove them before the release. */
+  effectsSpeed: number;
   showNowLine: boolean;
   /** Timelines and bands: the state's start, end and length, its total over the window, and where these show. */
   stateTimes: { show: StateTimes; totals: StateTotals; placement: StateTimesPlacement };
@@ -365,7 +398,7 @@ export interface CardConfig {
   valueSize: number;
   nameSize: number;
   xAxis: { show: boolean; labelSize: number; grid: GridStyle };
-  yAxis: { show: boolean; labelSize: number; units: boolean; zero: boolean; grid: GridStyle };
+  yAxis: { show: boolean; labelSize: number; /** Unset: on when two scales are drawn. */ units?: boolean; zero: boolean; grid: GridStyle };
   csv: CsvSettings;
   data: DataSettings;
   statistic?: 'mean' | 'min' | 'max';
@@ -398,13 +431,13 @@ const ENTITY_ID = /^[a-z0-9_]+\.[a-z0-9_]+$/;
  */
 const CARD_KEYS = new Set([
   'type', 'view_layout', 'grid_options', 'layout_options', 'visibility',
-  'entities', 'title', 'chart_type', 'period', 'stacked', 'timeline_row_height', 'timeline_names', 'timeline_labels', 'timeline_durations',
+  'entities', 'title', 'chart_type', 'period', 'stacked', 'compare', 'language', 'timeline_row_height', 'timeline_names', 'timeline_labels', 'timeline_durations',
   'default_range', 'quick_ranges', 'unused_quick_ranges', 'presets', 'unused_presets', 'toolbar_position', 'show_range_label', 'show_arrows',
   'show_now_button', 'show_reset_button', 'show_quick_ranges', 'show_presets_menu', 'show_download', 'drag_action', 'corner_radius',
   'toolbar_background', 'toolbar_color', 'values_placement', 'value_position', 'values_color', 'name_align', 'value_size',
   'name_size', 'values_align', 'values_gap', 'show_names', 'line_focus', 'value_tap_action', 'value_hold_action',
   'y_padding_top', 'y_padding_bottom', 'x_padding_left', 'x_padding_right', 'now_offset', 'height', 'line_width',
-  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'show_now_line', 'state_times', 'state_totals', 'state_times_placement', 'x_axis_show',
+  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'effects', 'effects_on_days', 'effects_random', 'effects_packs', 'effects_every', 'effects_duration', 'effects_speed', 'show_now_line', 'state_times', 'state_totals', 'state_times_placement', 'x_axis_show',
   'x_axis_label_size', 'x_axis_grid', 'y_axis_show', 'y_axis_label_size', 'y_axis_grid', 'grid_style', 'y_axis_units',
   'y_axis_zero', 'csv_separator', 'csv_decimal', 'csv_fill', 'data_source', 'statistic', 'raw_max_hours',
   'five_minute_max_days', 'hourly_max_days', 'y_axes', 'reference_lines',
@@ -412,7 +445,7 @@ const CARD_KEYS = new Set([
 const ENTITY_KEYS = new Set([
   'entity', 'divide_by', 'add', 'min_divisor', 'attribute', 'type', 'state_colors', 'on_states', 'name', 'color', 'unit',
   'multiply', 'curve', 'line_style', 'fill', 'fill_opacity', 'width', 'y_axis', 'decimals', 'show_in_header',
-  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'average_over', 'show_extrema',
+  'show_in_chart', 'time_shift', 'show_unit', 'show_name', 'faded', 'statistic', 'show_range', 'envelope', 'average_over', 'show_extrema',
   'color_thresholds', 'color_thresholds_blend', 'show_state_times', 'total_states', 'state_names',
 ]);
 const Y_AXIS_KEYS = new Set(['id', 'min', 'max', 'side', 'scale']);
@@ -441,10 +474,10 @@ export function unknownKeys(raw: unknown): string[] {
 }
 
 export function normalizeConfig(input: unknown): CardConfig {
-  if (!input || typeof input !== 'object') throw new Error('The card configuration is empty.');
+  if (!input || typeof input !== 'object') throw new ConfigError('err_card_configuration_is_empty');
   const c = input as CardConfigInput;
   if (!Array.isArray(c.entities) || c.entities.length === 0) {
-    throw new Error('Add at least one entity under "entities".');
+    throw new ConfigError('err_add_at_least_one');
   }
 
   const quickRanges = rangeItems(c.quick_ranges ?? DEFAULT_QUICK_RANGES, 'quick_ranges');
@@ -452,15 +485,13 @@ export function normalizeConfig(input: unknown): CardConfig {
 
   const defaultRange = parseRangeSpec(String(c.default_range ?? '24h'));
   if (!defaultRange) {
-    throw new Error(
-      `default_range: "${c.default_range}" is unknown. Use a length such as 24h, a preset such as today, or a span such as -12h+60h (12 hours back, 60 hours long) or today+72h.`,
-    );
+    throw new ConfigError('err_default_range_is_unknown_use', { value: String(c.default_range) });
   }
 
   const lightweight = bool(c.lightweight, 'lightweight', true);
   const yAxes: CardConfig['yAxes'] = {};
   for (const axis of c.y_axes ?? []) {
-    if (!axis || typeof axis.id !== 'string') throw new Error('y_axes: every entry needs an "id".');
+    if (!axis || typeof axis.id !== 'string') throw new ConfigError('err_y_axes_every_entry_needs');
     const min = optionalNumber(axis.min, `y_axes ${axis.id} min`);
     const max = optionalNumber(axis.max, `y_axes ${axis.id} max`);
     const side = axis.side == null ? undefined : oneOf(axis.side, `y_axes ${axis.id} side`, ['left', 'right', 'none'] as const, 'left');
@@ -473,7 +504,7 @@ export function normalizeConfig(input: unknown): CardConfig {
   const chartType = oneOf(c.chart_type, 'chart_type', CHART_TYPES, 'line');
   const stacked = bool(c.stacked, 'stacked', false);
   if ((stacked || chartType === 'area') && Object.values(yAxes).some((a) => a.scale === 'log')) {
-    throw new Error('y_axes: a logarithmic scale cannot be combined with stacked bars or stacked areas (chart_type: area), because stacked values add up and a log scale cannot show the sum. Use a linear scale or turn stacking off.');
+    throw new ConfigError('err_y_axes_logarithmic_scale_cannot');
   }
 
   const lineWidth = positiveNumber(c.line_width, 'line_width', 2);
@@ -482,6 +513,8 @@ export function normalizeConfig(input: unknown): CardConfig {
     entities: c.entities.flatMap((e, index) => normalizeEntity(e, index, lineWidth)),
     chartType,
     stacked,
+    compare: bool(c.compare, 'compare', false),
+    language: typeof c.language === 'string' && c.language.trim() ? c.language.trim() : undefined,
     period: oneOf(c.period, 'period', ['auto', '15minute', 'hour', 'day', 'week', 'month', 'quarter', 'year'], 'auto'),
     timeline: {
       rowHeight: clamp(positiveNumber(c.timeline_row_height, 'timeline_row_height', 22), 8, 80),
@@ -498,6 +531,13 @@ export function normalizeConfig(input: unknown): CardConfig {
     tooltip: bool(c.tooltip, 'tooltip', false),
     lightweight,
     animation: bool(c.animation, 'animation', !lightweight),
+    effects: effectList(c.effects, effectPacks(c.effects_packs)),
+    // shortcut: a single effect's name, from the test builds up to effects5, played every day; remove with the words in effectList.
+    effectsOnDays: bool(c.effects_on_days, 'effects_on_days', c.effects !== 'santa' && c.effects !== 'fireworks'),
+    effectsRandom: bool(c.effects_random, 'effects_random', false),
+    effectsEvery: Math.max(positiveNumber(c.effects_every, 'effects_every', 5), positiveNumber(c.effects_duration, 'effects_duration', 0.25)),
+    effectsDuration: positiveNumber(c.effects_duration, 'effects_duration', 0.25),
+    effectsSpeed: Math.min(400, positiveNumber(({ slow: 60, normal: 100, fast: 160 } as Record<string, number>)[String(c.effects_speed)] ?? c.effects_speed, 'effects_speed', 100, 25)),
     showNowLine: bool(c.show_now_line, 'show_now_line', true),
     stateTimes: {
       show: oneOf(c.state_times, 'state_times', ['off', 'start_end', 'duration', 'both'], 'off'),
@@ -548,7 +588,7 @@ export function normalizeConfig(input: unknown): CardConfig {
       show: bool(c.y_axis_show, 'y_axis_show', true),
       grid: oneOf(c.y_axis_grid ?? c.grid_style, 'y_axis_grid', GRID_STYLES, 'dashed'),
       labelSize: clamp(positiveNumber(c.y_axis_label_size, 'y_axis_label_size', 11), 8, 24),
-      units: bool(c.y_axis_units, 'y_axis_units', false),
+      units: c.y_axis_units == null ? undefined : bool(c.y_axis_units, 'y_axis_units', false),
       zero: bool(c.y_axis_zero, 'y_axis_zero', false),
     },
     csv: {
@@ -571,12 +611,12 @@ export function normalizeConfig(input: unknown): CardConfig {
 
 function referenceLines(value: unknown): ReferenceLine[] {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) throw new Error('reference_lines must be a list of { value: ... } entries.');
+  if (!Array.isArray(value)) throw new ConfigError('err_reference_lines_list_value_entries');
   return value.map((item: ReferenceLineInput, i) => {
     const where = `Reference line ${i + 1}`;
-    if (!item || typeof item !== 'object') throw new Error(`${where} must be { value: ... }, with a number such as 21.`);
+    if (!item || typeof item !== 'object') throw new ConfigError('err_reference_item', { where });
     const amount = optionalNumber(item.value, `${where} value`);
-    if (amount === undefined) throw new Error(`${where} value must be a number, such as 21.`);
+    if (amount === undefined) throw new ConfigError('err_reference_value', { where });
     return {
       value: amount,
       name: item.name === undefined || item.name === null || item.name === '' ? undefined : String(item.name),
@@ -643,7 +683,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
   const where = `Entity ${index + 1}`;
   const ratio = ratioSource(e, where);
   if (!e || typeof e.entity !== 'string' || !ENTITY_ID.test(e.entity)) {
-    throw new Error(`${where}: "entity" must be an entity ID such as sensor.outdoor_temperature.`);
+    throw new ConfigError('err_entity_entity_id_sensor', { where });
   }
   const decimals = optionalNumber(e.decimals, `${where} decimals`);
   return {
@@ -656,6 +696,7 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     timeShiftCalendar: /[dw]\s*$/.test(String(e.time_shift ?? '')) || undefined,
     showInChart: bool(e.show_in_chart, `${where} show_in_chart`, true),
     showRange: bool(e.show_range, `${where} show_range`, false),
+    envelope: bool(e.envelope, `${where} envelope`, false),
     averageOver: averageOver(e.average_over, where),
     showExtrema: bool(e.show_extrema, `${where} show_extrema`, false),
     colorThresholds: colorThresholds(e.color_thresholds, where),
@@ -676,8 +717,8 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
     faded: bool(e.faded, `${where} faded`, false),
     statistic: e.statistic === undefined ? undefined : oneOf(e.statistic, `${where} statistic`, STATISTICS, 'mean'),
     type: oneOf(e.type, `${where} type`, ENTITY_TYPES, 'auto'),
-    stateColors: stateMap(e.state_colors, `${where} state_colors`, 'colours, such as standby: "#888888"'),
-    stateNames: stateMap(e.state_names, `${where} state_names`, 'names, such as defrost: "Defrost"'),
+    stateColors: stateMap(e.state_colors, `${where} state_colors`, 'err_state_colors'),
+    stateNames: stateMap(e.state_names, `${where} state_names`, 'err_state_names'),
     onStates: e.on_states === undefined ? undefined : stringList(e.on_states, `${where} on_states`),
     showStateTimes: bool(e.show_state_times, `${where} show_state_times`, true),
     totalStates: e.total_states === undefined ? undefined : stringList(e.total_states, `${where} total_states`),
@@ -686,14 +727,14 @@ function normalizeRow(e: EntityConfigInput, index: number, lineWidth: number): E
 
 function colorThresholds(value: unknown, where: string): EntityConfig['colorThresholds'] {
   if (value === undefined || value === null) return undefined;
-  if (!Array.isArray(value)) throw new Error(`${where} color_thresholds must be a list of { value: ..., color: ... } entries.`);
+  if (!Array.isArray(value)) throw new ConfigError('err_color_thresholds_list_value_color', { where });
   const steps = value.map((item: ColorThresholdInput, i) => {
     const at = `${where} color_thresholds entry ${i + 1}`;
-    if (!item || typeof item !== 'object') throw new Error(`${at} must be { value: 20, color: red }.`);
+    if (!item || typeof item !== 'object') throw new ConfigError('err_threshold_item', { at });
     const amount = optionalNumber(item.value, `${at} value`);
-    if (amount === undefined) throw new Error(`${at} value must be a number, such as 20.`);
+    if (amount === undefined) throw new ConfigError('err_threshold_value', { at });
     const color = cssColor(item.color);
-    if (!color) throw new Error(`${at} color must be a CSS colour, such as red or #e53935.`);
+    if (!color) throw new ConfigError('err_color_css_colour_red', { at });
     return { value: amount, color };
   });
   return steps.length ? steps.sort((a, b) => a.value - b.value) : undefined;
@@ -702,7 +743,7 @@ function colorThresholds(value: unknown, where: string): EntityConfig['colorThre
 function thresholdBlend(value: unknown, name: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0 || amount > 100) throw new Error(`${name} must be a number from 0 to 100, such as 50.`);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 100) throw new ConfigError('err_number_0_100', { name });
   return amount === 0 ? undefined : amount;
 }
 
@@ -712,8 +753,8 @@ function timeShift(e: EntityConfigInput, where: string): number | undefined {
   const value = e.time_shift;
   if (value === undefined || value === null || value === '') return undefined;
   const match = /^\s*([+-])?\s*(\d+(?:\.\d+)?)\s*(min|m|h|d|w)\s*$/.exec(String(value));
-  if (!match) throw new Error(`${where} time_shift must be a length with a sign, such as -8h or +30m.`);
-  if (e.divide_by) throw new Error(`${where}: time_shift does not work with divide_by.`);
+  if (!match) throw new ConfigError('err_time_shift_length_sign_h', { where });
+  if (e.divide_by) throw new ConfigError('err_time_shift_does_not_work', { where });
   const ms = Number(match[2]) * SHIFT_UNITS[match[3]] * (match[1] === '-' ? -1 : 1);
   return ms === 0 ? undefined : ms;
 }
@@ -722,14 +763,14 @@ function averageOver(value: unknown, where: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const match = /^\s*(\d+(?:\.\d+)?)\s*(min|m|h|d|w)\s*$/.exec(String(value));
   const ms = match ? Number(match[1]) * SHIFT_UNITS[match[2]] : 0;
-  if (!(ms > 0)) throw new Error(`${where} average_over must be a length such as 1h, 30min or 1d.`);
+  if (!(ms > 0)) throw new ConfigError('err_average_over_length_h_min', { where });
   return ms;
 }
 
 function multiplier(value: unknown, name: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const amount = Number(value);
-  if (!Number.isFinite(amount) || amount === 0) throw new Error(`${name} must be a number other than 0, such as 1000.`);
+  if (!Number.isFinite(amount) || amount === 0) throw new ConfigError('err_number_other_than', { name });
   return amount === 1 ? undefined : amount;
 }
 
@@ -738,7 +779,7 @@ function entityList(value: unknown, name: string): string[] {
   const list = Array.isArray(value) ? value : [value];
   return list.map((id) => {
     if (typeof id !== 'string' || !ENTITY_ID.test(id)) {
-      throw new Error(`${name} must be an entity ID, or a list of them, such as sensor.heat_pump_electricity.`);
+      throw new ConfigError('err_entity_id_list_them', { name });
     }
     return id;
   });
@@ -749,18 +790,18 @@ function ratioSource(e: EntityConfigInput, where: string): RatioSource | undefin
   const add = entityList(e.add, `${where} add`);
   const minDivisor = optionalNumber(e.min_divisor, `${where} min_divisor`);
   if (!divideBy.length) {
-    if (add.length || minDivisor !== undefined) throw new Error(`${where}: add and min_divisor need divide_by, the meter to divide by.`);
+    if (add.length || minDivisor !== undefined) throw new ConfigError('err_add_and_min_divisor_need', { where });
     return undefined;
   }
-  if (e.attribute) throw new Error(`${where}: divide_by works on meters, not on lists from an attribute.`);
-  if (minDivisor !== undefined && minDivisor < 0) throw new Error(`${where} min_divisor must be zero or more.`);
+  if (e.attribute) throw new ConfigError('err_divide_by_works_on_meters', { where });
+  if (minDivisor !== undefined && minDivisor < 0) throw new ConfigError('err_min_divisor_zero_more', { where });
   return { add, divideBy, minDivisor };
 }
 
 function fillOpacity(value: unknown, name: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const amount = Number(value);
-  if (!Number.isFinite(amount) || amount < 0 || amount > 1) throw new Error(`${name} must be between 0 and 1, such as 0.3.`);
+  if (!Number.isFinite(amount) || amount < 0 || amount > 1) throw new ConfigError('err_between_0_1', { name });
   return amount;
 }
 
@@ -777,14 +818,14 @@ function attributeSource(value: unknown, name: string): ParsedAttribute | undefi
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'string') return { name: value };
   if (typeof value !== 'object' || Array.isArray(value) || !(value as AttributeSourceInput).name) {
-    throw new Error(`${name} must be an attribute name, or { name, time, values } with the keys in each item.`);
+    throw new ConfigError('err_attribute_name_name_time', { name });
   }
   const input = value as AttributeSourceInput;
   const key = (text: unknown) => (text === undefined || text === null || text === '' ? undefined : String(text));
   let values: AttributeValueInput[] | undefined;
   if (input.values !== undefined) {
     if (!Array.isArray(input.values) || !input.values.every((item) => item && typeof item === 'object' && key(item.key))) {
-      throw new Error(`${name} values must be a list of { key: ... } entries, one for each value to draw.`);
+      throw new ConfigError('err_values_list_key_entries', { name });
     }
     // An empty list draws nothing: every value was switched off.
     values = input.values.map((item) => ({ ...item, key: String(item.key) }));
@@ -792,10 +833,10 @@ function attributeSource(value: unknown, name: string): ParsedAttribute | undefi
   return { name: String(input.name), time: key(input.time), values, value: key(input.value), low: key(input.low), high: key(input.high) };
 }
 
-function stateMap(value: unknown, name: string, example: string): Record<string, string> {
+function stateMap(value: unknown, name: string, error: string): Record<string, string> {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error(`${name} must map states to ${example}.`);
+    throw new ConfigError(error, { name });
   }
   const out: Record<string, string> = {};
   for (const [state, text] of Object.entries(value as Record<string, unknown>)) {
@@ -805,19 +846,16 @@ function stateMap(value: unknown, name: string, example: string): Record<string,
 }
 
 function stringList(value: unknown, name: string): string[] {
-  if (!Array.isArray(value)) throw new Error(`${name} must be a list of states.`);
+  if (!Array.isArray(value)) throw new ConfigError('err_list_states', { name });
   return value.map((item) => String(item));
 }
 
 function rangeItems(list: unknown, name: string): RangeItem[] {
-  if (!Array.isArray(list)) throw new Error(`${name} must be a list.`);
+  if (!Array.isArray(list)) throw new ConfigError('err_list', { name });
   return list.map((text) => {
     const item = parseRangeItem(String(text));
     if (!item) {
-      throw new Error(
-        `${name}: "${text}" is not a length, a span or a preset. Use a number followed by m, h, d, w, mo or y ` +
-          `(such as 45m or 6d), a span such as -12h+60h or today+72h, or a preset such as today or last_week.`,
-      );
+      throw new ConfigError('err_is_not_length_span', { name, text });
     }
     return item;
   });
@@ -836,40 +874,70 @@ function space(value: unknown, name: string): Space | undefined {
   const range = parseQuickRange(text);
   const ms = range ? fixedLengthMs(range) : undefined;
   if (ms) return { ms };
-  throw new Error(`${name} must be a share of the window, such as 5%, or a length such as 30m or 1h.`);
+  throw new ConfigError('err_share_window_length_m', { name });
 }
 
 /** Space above or below the values, as a percentage of the value range (0 to 100), returned as a fraction. */
 function share(value: unknown, name: string, fallback: number): number {
   if (value === undefined || value === null || value === '') return fallback / 100;
   const amount = Number(String(value).replace('%', '').trim());
-  if (!Number.isFinite(amount) || amount < 0) throw new Error(`${name} must be a percentage, such as 10.`);
+  if (!Number.isFinite(amount) || amount < 0) throw new ConfigError('err_percentage', { name });
   return Math.min(amount, 100) / 100;
 }
 
 function bool(value: unknown, name: string, fallback: boolean): boolean {
   if (value === undefined || value === null) return fallback;
-  if (typeof value !== 'boolean') throw new Error(`${name} must be true or false.`);
+  if (typeof value !== 'boolean') throw new ConfigError('err_true_false', { name });
   return value;
+}
+
+/** The card's pasted effects, each checked as the editor checks it. */
+function effectPacks(value: unknown): Pack[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > PACK_LIMIT) throw new ConfigError('err_effect_packs', { max: PACK_LIMIT });
+  const ids = new Set<string>();
+  return value.map((item, index) => {
+    try {
+      const pack = readPack(item);
+      // Two effects with one id: the list could only ever play the first.
+      if (ids.has(pack.id)) throw new PackError('id');
+      ids.add(pack.id);
+      return pack;
+    } catch (error) {
+      throw new ConfigError('err_effect_pack', { n: index + 1, where: error instanceof PackError ? error.where : 'effect' });
+    }
+  });
+}
+
+/** The effects option as the effects themselves: built-in ones and the pasted ones, each once. */
+function effectList(value: unknown, pasted: Pack[]): Pack[] {
+  const known = [...PACKS, ...pasted];
+  // YAML 1.1 reads a bare off as false.
+  if (value === 'off' || value === false) return [];
+  // shortcut: seasonal, and one name without a list, are the values of the test builds up to effects5; remove them before the release.
+  const ids = value === undefined || value === null || value === 'seasonal' ? PACKS.map((pack) => pack.id) : typeof value === 'string' ? [value] : value;
+  const packs = Array.isArray(ids) ? [...new Set(ids)].map((id) => known.find((pack) => pack.id === id)) : [undefined];
+  if (packs.includes(undefined)) throw new ConfigError('err_one_of', { name: 'effects', allowed: ['off', ...new Set(known.map((pack) => pack.id))].join(', ') });
+  return packs as Pack[];
 }
 
 function optionalNumber(value: unknown, name: string): number | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   const n = Number(value);
-  if (!Number.isFinite(n)) throw new Error(`${name} must be a number.`);
+  if (!Number.isFinite(n)) throw new ConfigError('err_number', { name });
   return n;
 }
 
 function positiveNumber(value: unknown, name: string, fallback: number, minimum = 0): number {
   const n = optionalNumber(value, name);
   if (n === undefined) return fallback;
-  if (n <= 0) throw new Error(`${name} must be greater than 0.`);
+  if (n <= 0) throw new ConfigError('err_greater_than', { name });
   return Math.max(n, minimum);
 }
 
 function oneOf<T extends string>(value: unknown, name: string, allowed: readonly T[], fallback: T): T {
   if (value === undefined || value === null) return fallback;
-  if (!allowed.includes(value as T)) throw new Error(`${name} must be one of: ${allowed.join(', ')}.`);
+  if (!allowed.includes(value as T)) throw new ConfigError('err_one_of', { name, allowed: allowed.join(', ') });
   return value as T;
 }
 
@@ -890,7 +958,7 @@ function csvSeparator(value: unknown): string {
   const text = String(value);
   if (text === 'tab' || text === '\\t') return '\t';
   if (text.length !== 1 || /["\r\n]/.test(text)) {
-    throw new Error('csv_separator must be one character, such as "," or ";" (or "tab").');
+    throw new ConfigError('err_csv_separator_one_character_tab');
   }
   return text;
 }

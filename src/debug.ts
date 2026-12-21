@@ -39,13 +39,18 @@ interface Store {
   /** Real entity IDs and text to their placeholders; only placeholders enter the entries. */
   ids: Map<string, string>;
   texts: Map<string, string>;
+  /** What the seasonal effects last decided on this page, each fixed wording with its latest time. */
+  effects: Map<string, number>;
 }
 
 const KEY = Symbol.for('chart-explorer-card.debug');
 
 function store(): Store {
   const shared = globalThis as unknown as Record<symbol, Store | undefined>;
-  return (shared[KEY] ??= { entries: [], ids: new Map(), texts: new Map() });
+  const s = (shared[KEY] ??= { entries: [], ids: new Map(), texts: new Map(), effects: new Map() });
+  // A copy of the module from before the effects kept no decisions.
+  s.effects ??= new Map();
+  return s;
 }
 
 /** Empties the buffer and the placeholder tables (tests). */
@@ -54,6 +59,7 @@ export function resetDebug(): void {
   s.entries.length = 0;
   s.ids.clear();
   s.texts.clear();
+  s.effects.clear();
 }
 
 export function debugEntries(): readonly DebugEntry[] {
@@ -114,6 +120,7 @@ const KEYWORDS = new Set<string>([
   ...['pan', 'zoom', 'area', 'bar', 'pie', 'donut', 'heatmap', 'timeline', 'band', 'linear', 'log'],
   ...['15minute', 'hour', 'day', 'week', 'month', 'quarter', 'year', 'blank', 'previous', 'zero', 'full'],
   ...['numeric_state', 'screen', 'user', 'and', 'or', 'not'],
+  ...['seasonal', 'santa', 'fireworks'],
   ...PRESET_IDS,
 ]);
 
@@ -388,7 +395,25 @@ export function browserSummary(ua: string): string {
   return `${browser} on ${os}${/Home ?Assistant\//i.test(ua) ? ', Home Assistant app' : ''}`;
 }
 
-const zoneName = (zone: unknown) => (typeof zone === 'string' && /^[A-Za-z0-9_+\-/]+$/.test(zone) ? zone : 'unknown');
+/** A zone as its offsets from UTC in January and July: what a clock-change bug needs, without the city in its name. */
+export function zoneOffsets(zone: unknown): string {
+  if (typeof zone !== 'string') return 'unknown';
+  try {
+    const format = new Intl.DateTimeFormat('en', { timeZone: zone, timeZoneName: 'longOffset' });
+    const year = new Date().getUTCFullYear();
+    const at = (month: number) =>
+      (format.formatToParts(new Date(Date.UTC(year, month, 15))).find((part) => part.type === 'timeZoneName')?.value ?? '').replace('GMT', 'UTC');
+    const [january, july] = [at(0), at(6)];
+    return january === july ? `${january} all year` : `${january} in January, ${july} in July`;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** One decision of the seasonal effects, in fixed words only. */
+export function debugEffects(decision: string): void {
+  store().effects.set(decision, Date.now());
+}
 
 function entryLines(entry: DebugEntry): string[] {
   const at = new Date(entry.time).toISOString();
@@ -405,7 +430,7 @@ function entryLines(entry: DebugEntry): string[] {
 }
 
 /** The report the editor shows and copies. */
-export function buildDebugReport(options: { version: string; hass?: HomeAssistant; config?: unknown; userAgent?: string; deviceZone?: string }): string {
+export function buildDebugReport(options: { version: string; hass?: HomeAssistant; config?: unknown; userAgent?: string; deviceZone?: string; effects?: string }): string {
   const { hass } = options;
   const haVersion = hass?.config?.version;
   const lines = [
@@ -413,8 +438,10 @@ export function buildDebugReport(options: { version: string; hass?: HomeAssistan
     `Card version: ${options.version}`,
     `Home Assistant version: ${typeof haVersion === 'string' && /^[0-9a-z.]+$/i.test(haVersion) ? haVersion : 'unknown'}`,
     `Browser: ${browserSummary(options.userAgent ?? '')}`,
-    `Device time zone: ${zoneName(options.deviceZone)}`,
-    `Home Assistant time zone: ${zoneName(hass?.config?.time_zone)}`,
+    `Device time zone: ${zoneOffsets(options.deviceZone)}`,
+    `Home Assistant time zone: ${hass?.config?.time_zone === options.deviceZone ? 'same as the device' : zoneOffsets(hass?.config?.time_zone)}`,
+    `Effects: ${options.effects ?? 'unknown'}`,
+    `Effects on this page: ${[...store().effects].map(([decision, time]) => `${decision} (${new Date(time).toISOString().slice(11, 19)})`).join('; ') || 'nothing yet'}`,
     '',
     'Card configuration (entity IDs and text replaced):',
     JSON.stringify(redactConfig(options.config ?? {}), null, 2),

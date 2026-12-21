@@ -1,7 +1,21 @@
+// @ts-expect-error The project has no Node types; this is the one Node call of the build.
+import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 import pkg from './package.json' with { type: 'json' };
 
 const { version, license } = pkg;
+
+// The repository's web address, for the editor's link to the shared effects. It is read from git, so no file
+// names it; a build outside a git checkout gets none and the editor leaves the link out.
+const repo = (() => {
+  try {
+    const found = /github\.com[:/]([^/\s]+)\/([^/.\s]+)/.exec(execSync('git remote get-url origin', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
+    return found ? `https://github.com/${found[1]}/${found[2]}` : '';
+  } catch {
+    return '';
+  }
+})();
+const define = { __REPO__: JSON.stringify(repo) };
 
 // HACS copies only the .js files, so the licence notice travels inside them.
 const banner = (editor: boolean) =>
@@ -24,12 +38,14 @@ export default defineConfig(({ command, mode }) => {
   if (command === 'serve') {
     return {
       root: 'dev',
+      define,
       server: { host: '127.0.0.1', port: 5173, strictPort: true },
     };
   }
   return {
     // Chunks load relative to the main file, wherever Home Assistant serves it from.
     base: './',
+    define,
     publicDir: false,
     build: {
       outDir: 'dist',

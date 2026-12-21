@@ -1,0 +1,51 @@
+name: Translation correction
+description: A wrong, awkward or missing translation in the card or its editor.
+labels: [translation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The translations were produced automatically and have not been checked by a native speaker, so corrections are welcome. `docs/translating.md` in the repository explains the language files, for those who prefer to send a pull request.
+
+        This page is public: leave out anything private, such as addresses, names or account numbers.
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - Deutsch
+        - Nederlands
+        - Français
+        - Română
+        - Italiano
+        - Español
+        - Polski
+        - Another language (name it below)
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: The text as it is now
+      description: Copy it from the card or the editor, and say where it shows (for example the Presets menu, or the Style tab under Axes).
+      placeholder: "Presets menu: Vergangene 7 Tage"
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: What it should say
+      placeholder: Letzte 7 Tage
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: Optional. For example the word Home Assistant itself uses in this language.
+  - type: input
+    id: version
+    attributes:
+      label: Card version
+      description: The last line of the editor's Data tab.
+      placeholder: 1.0.0

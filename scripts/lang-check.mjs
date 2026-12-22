@@ -60,7 +60,8 @@ async function scan(page, where, selector = 'body', allow = []) {
     return [...words].sort((a, b) => b.length - a.length);
   });
   for (const text of new Set(texts)) {
-    let rest = text;
+    // The made-up ids go first: a state such as hot_water is also part of an id, and taking it out would leave the id's ends as stray words.
+    let rest = text.replace(/\b[a-z_]+\.demo_[a-z0-9_]+\b/g, ' ');
     for (const word of data) rest = rest.split(word).join(' ');
     // Brackets nest where one translated string is placed inside another.
     for (let before = ''; before !== rest; ) {

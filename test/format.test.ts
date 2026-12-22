@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   TimeFormatter,
   csvTime,
@@ -19,6 +19,13 @@ const now = local(2026, 10, 30, 14, 25);
 
 describe('range label', () => {
   const fmt = new TimeFormatter('en-GB', '24');
+  // The cursor's and a moment's labels read the clock to leave out this year, so the clock is held at `now`: these dates gain a year from 1 January 2027.
+  beforeAll(() => {
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+  });
+  afterAll(() => {
+    vi.useRealTimers();
+  });
 
   it('matches the agreed format for a calendar week', () => {
     const w = { start: local(2026, 10, 26), end: local(2026, 11, 2) };

@@ -11,13 +11,13 @@ A Home Assistant dashboard card for exploring history: lines, stacked areas, bar
 - **Eight ways to draw history:** lines, stacked areas, bars per 15 minutes up to a year, pie, donut, heatmaps of numbers or of states, and timeline strips or shaded bands for entities such as a heat pump status or a door.
 - **Ratios such as a heat pump's COP:** one meter's rise divided by others' per bar, with the whole window's ratio above the chart and the ratio so far as a line.
 - **Forecasts and other lists:** the values in a list kept in an attribute, such as a solar forecast or electricity prices, are drawn into the future, each with its own colour, line and fill, and with shaded ranges between them.
-- **Time controls in one row:** previous and next, Now, and a Presets menu with quick ranges from 1 hour to 1 year, presets such as Today or Last month, spans across the past and the future (12 hours back to 48 ahead, or today and the next two days), and a custom range. Drag to move and pinch to zoom; the card loads finer data as you zoom in, and a double-tap goes back.
-- **Marks on lines:** reference lines at fixed values, line colours by value, the lowest and highest point in view, a moving average, the range from statistics behind a line, and logarithmic scales.
-- **Values that follow the cursor:** each entity's value sits above the chart in its colour; rest the mouse on a value, or give it a long tap on a phone, to pick out its line, or tap a name to fade that entity.
-- **Export:** a CSV of exactly what is shown, or a PNG with the title and legend.
-- **Visual editor** for every setting, with a reset button on each one and a choice of corner radius and toolbar colour, and **light by default:** only the chart parts in use are bundled, animations are off, and nothing redraws while the card is off-screen.
+- **Time controls in one row:** previous and next, Now, a reset button, and a Presets menu with quick ranges from 1 hour to 1 year, presets such as Today or Last month, spans across the past and the future (12 hours back to 48 ahead, or today and the next two days), and a custom range. Drag to move and pinch to zoom; the card loads finer data as you zoom in, and a double-tap goes back.
+- **Marks and comparisons:** reference lines at fixed values, line colours by value, the lowest and highest point in view, a moving average, the range from statistics behind a line, a crowded line as a shaded band, logarithmic scales, and the period before as a lighter copy under lines and bars, such as yesterday under today.
+- **Values that follow the cursor, and export:** each entity's value sits above the chart in its colour; rest the mouse on a value, or give it a long tap on a phone, to pick out its line, or tap a name to fade that entity. The download button saves a CSV of exactly what is shown, or a PNG with the title and legend.
+- **Visual editor in eight languages:** every setting has a reset button, a search box finds a setting by its name, and ready-made charts fill in the settings for a forecast, a ratio or a comparison. The card and its editor follow the language of your Home Assistant profile: English, German, Dutch, French, Romanian, Italian, Spanish or Polish.
+- **Seasonal effects:** Santa crosses the chart on 24 and 25 December and fireworks rise at New Year, with a switch for each card and for each browser; they do not start on a device set to reduce motion. More effects are added as a short text; see [Effects](docs/effects.md).
 
-It brings a time-range toolbar, zooming and export into a dashboard card, so history can be browsed without leaving the dashboard. Charts are drawn with [Apache ECharts](https://echarts.apache.org/) 6. Version 0.6.2 is the first public release.
+It brings a time-range toolbar, zooming and export into a dashboard card, so history can be browsed without leaving the dashboard. Charts are drawn with [Apache ECharts](https://echarts.apache.org/) 6, and the card is light by default: only the chart parts in use are bundled, the chart's own animations are off, and nothing redraws while the card is off-screen. Version 0.6.2 is the first public release.
 
 ## Chart types
 
@@ -64,7 +64,7 @@ HACS asks for Home Assistant 2025.3 or newer, the first release with the picture
 1. Download both files from the [latest release](https://github.com/corautem/chart-explorer-card/releases/latest): `chart-explorer-card.js` (the card) and `chart-explorer-card-editor.js` (the visual editor, loaded only when you edit a card).
 2. Copy them into your Home Assistant configuration folder, in `/config/www/chart-explorer-card/`.
 3. In Home Assistant, open **Settings → Dashboards**, then the three-dot menu → **Resources** → **Add resource**. (The Resources entry appears only with **Advanced mode** on in your user profile.)
-   - URL: `/local/chart-explorer-card/chart-explorer-card.js?v=0.10.2`
+   - URL: `/local/chart-explorer-card/chart-explorer-card.js?v=1.0.0`
    - Type: **JavaScript module**
 4. Reload the browser.
 
@@ -287,13 +287,14 @@ entities:
 - **An entity with states draws as a line.** Set `type: timeline` on it. The card decides from the entity's attributes and history, and a sensor that reports numbers is drawn as a line.
 - **Older history looks smoother than recent history.** For entities with long-term statistics, windows longer than 24 hours are drawn from 5-minute, hourly, daily or weekly averages instead of every recorded change. See [Data and export](docs/data-and-export.md).
 - **A timeline or a heatmap of states stops after some days.** States come from raw history, which the recorder keeps for 10 days unless `purge_keep_days` is changed.
+- **Santa or fireworks play over a chart.** Seasonal effects are on from version 1.0.0: Santa on 24 and 25 December, fireworks on 31 December and 1 January. The note at the first visit has **Turn off in this browser**, and the Effects tab of a card's editor turns them off for that card or for the browser; in YAML, `effects: off`. See [Effects](docs/effects.md).
 
 ## Documentation
 
 - [Chart types](docs/chart-types.md): a picture and an example for each chart type, reference lines and markers, forecasts and other lists from attributes, entities with states, bands and state colours.
 - [Using the card](docs/usage.md): the toolbar, the values row, moving and zooming.
 - [Options](docs/options.md): every card and entity option, and the visual editor's tabs.
-- [Effects](docs/effects.md): adding a seasonal effect to a card, and the format for writing one.
+- [Effects](docs/effects.md): adding a seasonal effect to a card, making one from a drawing with the [effect maker](https://corautem.github.io/chart-explorer-card/effect-maker/), and the format for writing one by hand.
 - [Data and export](docs/data-and-export.md): where the data comes from, and what the CSV and PNG contain.
 - [Translating](docs/translating.md): the languages the card comes in, and how to correct a translation or add a language.
 - [Development](docs/development.md): building and testing the card.
@@ -304,6 +305,7 @@ I build Chart Explorer Card in my spare time. If it's useful to you, a star on G
 
 - **Bugs and feature ideas:** [GitHub issues](https://github.com/corautem/chart-explorer-card/issues).
 - **Questions, setups and discussion:** the [Home Assistant Community thread](https://community.home-assistant.io/t/chart-explorer-card-history-forecasts-and-ratios-with-time-controls-in-one-row/1032906).
+- **Effects to add, and yours to share:** the [Effects category](https://github.com/corautem/chart-explorer-card/discussions/categories/effects) of the repository's Discussions.
 
 ## Licence
 

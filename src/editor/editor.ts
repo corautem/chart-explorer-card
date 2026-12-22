@@ -1,4 +1,6 @@
 import { LitElement, css, html, nothing, svg } from 'lit';
+import { live } from 'lit/directives/live.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { AttributeSourceInput, CardConfigInput, ColorThresholdInput, EntityConfigInput, ReferenceLineInput, YAxisInput } from '../config';
 import { defaultSide, pickSide, scaleId, scaleSides } from '../units';
 import type { HomeAssistant } from '../ha-types';
@@ -9,11 +11,13 @@ import { automaticValueKey, drawsHistory, hasKnownTimeKey, itemKeys, listAttribu
 import { DEFAULT_QUICK_RANGES } from '../config';
 import { PRESET_IDS, parseSpan } from '../time/range';
 import '../lang/editor';
+import { newDraft, redo, setText, undo, type Draft } from './draft';
 import { changedCount, defaultLead, deleteName, moveName, orderPosition, resetName, setLanguage, settingsFound, t, tabChanged } from '../localize';
 import { version } from '../../package.json';
 import { buildDebugReport } from '../debug';
-import { browserEffects, PACK_LIMIT, PACK_TEXT_LIMIT, PACKS, PackError, readPack, setBrowserEffects, type Pack } from '../effects';
+import { browserEffects, PACK_LIMIT, PACK_TEXT_LIMIT, PACKS, PackError, readPack, readPacks, setBrowserEffects, type Pack } from '../effects';
 import {
+  effectRows,
   ADD_ENTITY_SCHEMA,
   BASE_FORM,
   CARD_COLORS,
@@ -108,6 +112,11 @@ const ICONS = {
   pick: 'M12 7a5 5 0 110 10 5 5 0 010-10zm0 2a3 3 0 100 6 3 3 0 000-6zM11 2h2v4h-2zM11 18h2v4h-2zM2 11h4v2H2zM18 11h4v2h-4z',
   magnify:
     'M9.5,3A6.5,6.5 0 0,1 16,9.5C16,11.11 15.41,12.59 14.44,13.73L14.71,14H15.5L20.5,19L19,20.5L14,15.5V14.71L13.73,14.44C12.59,15.41 11.11,16 9.5,16A6.5,6.5 0 0,1 3,9.5A6.5,6.5 0 0,1 9.5,3M9.5,5C7,5 5,7 5,9.5C5,12 7,14 9.5,14C12,14 14,12 14,9.5C14,7 12,5 9.5,5Z',
+  code: 'M8,3A2,2 0 0,0 6,5V9A2,2 0 0,1 4,11H3V13H4A2,2 0 0,1 6,15V19A2,2 0 0,0 8,21H10V19H8V14A2,2 0 0,0 6,12A2,2 0 0,0 8,10V5H10V3M16,3A2,2 0 0,1 18,5V9A2,2 0 0,0 20,11H21V13H20A2,2 0 0,0 18,15V19A2,2 0 0,1 16,21H14V19H16V14A2,2 0 0,1 18,12A2,2 0 0,1 16,10V5H14V3H16Z',
+  undo: 'M12.5,8C9.85,8 7.45,9 5.6,10.6L2,7V16H11L7.38,12.38C8.77,11.22 10.54,10.5 12.5,10.5C16.04,10.5 19.05,12.81 20.1,16L22.47,15.22C21.08,11.03 17.15,8 12.5,8Z',
+  redo: 'M18.4,10.6C16.55,9 14.15,8 11.5,8C6.85,8 2.92,11.03 1.54,15.22L3.9,16C4.95,12.81 7.95,10.5 11.5,10.5C13.45,10.5 15.23,11.22 16.62,12.38L13,16H22V7L18.4,10.6Z',
+  copy: 'M19,21H8V7H19M19,5H8A2,2 0 0,0 6,7V21A2,2 0 0,0 8,23H19A2,2 0 0,0 21,21V7A2,2 0 0,0 19,5M16,1H4A2,2 0 0,0 2,3V17H4V3H16V1Z',
+  eraser: 'M16.24,3.56L21.19,8.5C21.97,9.29 21.97,10.55 21.19,11.34L12,20.53C10.44,22.09 7.91,22.09 6.34,20.53L2.81,17C2.03,16.21 2.03,14.95 2.81,14.16L13.41,3.56C14.2,2.78 15.46,2.78 16.24,3.56M4.22,15.58L7.76,19.11C8.54,19.9 9.8,19.9 10.59,19.11L14.12,15.58L9.17,10.63L4.22,15.58Z',
   delete: 'M19,4H15.5L14.5,3H9.5L8.5,4H5V6H19M6,19A2,2 0 0,0 8,21H16A2,2 0 0,0 18,19V7H6V19Z',
   back: 'M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z',
   drag: 'M3,15H21V13H3V15M3,19H21V17H3V19M3,11H21V9H3V11M3,5V7H21V5H3Z',
@@ -216,8 +225,12 @@ class ChartExplorerCardEditor extends LitElement {
   private _editing?: number;
   private _ready = false;
   private _drag?: Drag;
-  private _effectsKept?: unknown;
-  private _packText = '';
+  /** The effect whose text the box shows: its id, '' for a new one, undefined while the box is closed. */
+  private _packOpen?: string;
+  /** The texts opened in this dialog, by the same key; a changed one waits here until it is added, reset or cleared. */
+  private _drafts = new Map<string, Draft>();
+  /** The checked effect that Add effect asks about. */
+  private _packAsk?: Pack;
   private _packNote?: string;
   private _focusHandle?: { rows: string; index: number };
   /** Range lists open as rows to rearrange, and the last move read out in each. */
@@ -281,8 +294,12 @@ class ChartExplorerCardEditor extends LitElement {
     this.requestUpdate();
   }
 
+  /** The card's note can turn the effects off for the browser while this editor is open. */
+  private _onBrowserEffects = () => this.requestUpdate();
+
   override connectedCallback(): void {
     super.connectedCallback();
+    window.addEventListener('chart-explorer-card-effects', this._onBrowserEffects);
     if (!this._ready) {
       void loadFormElements().then(() => {
         this._ready = true;
@@ -364,6 +381,7 @@ class ChartExplorerCardEditor extends LitElement {
     this._resize?.disconnect();
     for (const type of ['pointermove', 'pointerdown', 'keyup']) this.removeEventListener(type, this._onPoint);
     window.removeEventListener('chart-explorer-card-picked', this._onPicked);
+    window.removeEventListener('chart-explorer-card-effects', this._onBrowserEffects);
     this._pick(false);
   }
 
@@ -720,7 +738,7 @@ class ChartExplorerCardEditor extends LitElement {
       (group) => html`${group.id === 'title' ? this._renderEntityList() : nothing}${this._renderGroup(group)}`,
     );
     // After an update the browser can keep running the old file until it reloads; this says which one it runs.
-    if (this._tab === 'effects') return html`${this._renderEffectsToggle()}${this._renderEffectsList()}${groups}${this._renderEffectsPaste()}${this._renderEffectsTest()}${this._renderEffectsSwitch()}`;
+    if (this._tab === 'effects') return html`${this._renderEffectsToggle()}${this._renderEffectsBrowser()}${this._renderEffectsList()}${this._renderEffectsPaste()}${groups}${this._renderEffectsTest()}${this._renderEffectsStill()}`;
     return this._tab === 'data' ? html`${groups}${this._renderDebug()}` : groups;
   }
 
@@ -728,9 +746,13 @@ class ChartExplorerCardEditor extends LitElement {
   private _renderEffectsToggle() {
     const flip = (event: CustomEvent<{ value: FormData }>) => {
       event.stopPropagation();
-      // The ticked list comes back when the switch is turned on again in this dialog.
-      if (!event.detail.value.effects_on) this._effectsKept = this._form.effects;
-      this._patch({ effects: event.detail.value.effects_on ? (this._effectsKept ?? BASE_FORM.effects) : 'off' });
+      // Off keeps the ticks in the config, so they come back when the card is turned on again, in this dialog or a later one.
+      const on = Boolean(event.detail.value.effects_on);
+      const kept = on ? this._form.effects_ticked : this._form.effects;
+      // Only what the list shows comes back: an effect taken off it stays off, and so does one whose text is gone.
+      const { all, removed } = this._effectsParts();
+      const back = ((Array.isArray(kept) ? kept : BASE_FORM.effects) as string[]).filter((id) => all.some((pack) => pack.id === id));
+      this._patch({ effects: on ? back : 'off', effects_ticked: on || !Array.isArray(kept) ? BASE_FORM.effects_ticked : kept, effects_removed: removed });
     };
     return this._gutter(
       html`<ha-form
@@ -744,31 +766,63 @@ class ChartExplorerCardEditor extends LitElement {
     );
   }
 
-  /** The card's pasted effects that pass the check, every effect it can play, and the ticked ids in their order. */
+  /** The card's pasted items as the card reads them, every effect the list shows, the ticked ids in their order, and the built-in ones taken off the list. */
   private _effectsParts() {
-    const pasted = (Array.isArray(this._form.effects_packs) ? this._form.effects_packs : []).flatMap((item) => {
-      try {
-        return [readPack(item)];
-      } catch {
-        return [];
-      }
-    });
-    const all = [...PACKS, ...pasted];
-    const ids = (Array.isArray(this._form.effects) ? this._form.effects : []).filter((id): id is string => all.some((pack) => pack.id === id));
-    return { pasted, all, ids };
+    const raw: unknown[] = Array.isArray(this._form.effects_packs) ? this._form.effects_packs : [];
+    const items = readPacks(raw);
+    const chosen: unknown[] = Array.isArray(this._form.effects) ? this._form.effects : [];
+    const gone: unknown[] = Array.isArray(this._form.effects_removed) ? this._form.effects_removed : [];
+    // The card plays from effects alone, so an effect named there keeps its row whatever effects_removed says.
+    const removed = PACKS.map((pack) => pack.id).filter((id) => gone.includes(id) && !chosen.includes(id));
+    const all = [...PACKS.filter((pack) => !removed.includes(pack.id)), ...items.filter((item): item is Pack => !(item instanceof PackError))];
+    const ids = [...new Set(chosen)].filter((id): id is string => all.some((pack) => pack.id === id));
+    return { raw, items, all, ids, removed };
   }
 
-  /** The effects with a tick each; the ticked ones lead, in the order they play, with drag handles. */
+  /** The rows of the list as the card's config keeps them, and the one way the list is saved. */
+  private _effectsRows() {
+    const parts = this._effectsParts();
+    const rows = effectRows(this._form.effects_order, parts.ids, parts.all.map((pack) => pack.id));
+    // effects is the ticked rows in their order; effects_order is written only where the rows differ from what effects alone gives.
+    const save = (next: string[], ticked: (id: string) => boolean, packs = parts.raw, removed = parts.removed) => {
+      const effects = next.filter(ticked);
+      const known = [...PACKS.flatMap((pack) => (removed.includes(pack.id) ? [] : [pack.id])), ...readPacks(packs).flatMap((item) => (item instanceof PackError ? [] : [item.id]))];
+      this._patch({ effects, effects_packs: packs, effects_order: next.join() === effectRows([], effects, known).join() ? [] : next, effects_removed: removed });
+    };
+    return { ...parts, rows, save };
+  }
+
+  private _effectName(pack: Pack): string {
+    return !PACKS.includes(pack) ? pack.name : pack.id === 'santa' ? t('effect_santa') : t('effect_fireworks');
+  }
+
+  /** An effect's text as the box shows it. A built-in effect's own id is not one a pasted effect may have, so its text comes with another. */
+  private _effectText(pack: Pack): string {
+    return JSON.stringify(PACKS.includes(pack) ? { ...pack, id: `my-${pack.id}`, name: `My ${pack.name}` } : pack, null, 2);
+  }
+
+  /** Opens the box on an effect's text, or empty for a new one; a text changed there earlier in this dialog is still in it. */
+  private _openPack(key: string, base = ''): void {
+    const kept = this._drafts.get(key);
+    // An unchanged text is read again, so a change made to the effect since shows.
+    if (!kept || kept.text === kept.base) this._drafts.set(key, newDraft(base));
+    this._packOpen = key;
+    this._packAsk = undefined;
+    this._packNote = undefined;
+    this._focusAfter = '#effect-pack';
+    this.requestUpdate();
+  }
+
+  /** Every effect as a row that keeps its place, ticked or not, with a tick and a handle; the ticked ones play in the order shown. */
   private _renderEffectsList() {
     if (this._form.effects === 'off') return nothing;
-    const { pasted, all, ids } = this._effectsParts();
-    const rows = '.effects-list .order-row';
-    // Nothing ticked is off, which the switch above shows.
-    const save = (next: string[], packs = pasted) => this._patch({ effects: next.length ? next : 'off', effects_packs: packs });
+    const { raw, items, all, ids, removed, rows, save } = this._effectsRows();
+    const selector = '.effects-list .order-row';
+    const ticked = (id: string) => ids.includes(id);
     const move = (from: number, to: number) => {
-      const next = [...ids];
+      const next = [...rows];
       next.splice(to, 0, ...next.splice(from, 1));
-      save(next);
+      save(next, ticked);
     };
     const language = this._config?.language ?? this.hass?.locale?.language;
     const date = (monthDay: string) => {
@@ -777,109 +831,252 @@ class ChartExplorerCardEditor extends LitElement {
       return new Date(2000, month - 1, day).toLocaleDateString(language, { day: 'numeric', month: 'short' });
     };
     const days = (pack: Pack) => pack.dates?.map((entry) => entry.split('/').map(date).join(' – ')).join(', ') ?? t('effects_every_day');
-    const row = (pack: Pack, index: number) => {
-      const on = index >= 0 ? this._handleEvents(index, rows, ids.length, move) : undefined;
+    const bin = (name: string, remove: () => void) =>
+      html`<button class="icon effect-remove" title=${t('remove')} aria-label=${t('remove_name', { name })} @click=${remove}>${icon('delete')}</button>`;
+    const row = (id: string, index: number) => {
+      const pack = all.find((other) => other.id === id) as Pack;
+      const on = this._handleEvents(index, selector, rows.length, move);
       const builtIn = PACKS.includes(pack);
-      const name = !builtIn ? pack.name : pack.id === 'santa' ? t('effect_santa') : t('effect_fireworks');
+      const name = this._effectName(pack);
+      const draft = this._drafts.get(id);
+      const edited = draft !== undefined && draft.text !== draft.base;
+      const showName = t(edited ? 'effects_show_edited' : 'effects_show', { name });
       return html`<div
-        class="row effect-row ${on ? 'order-row' : ''} ${on && this._drag?.rows === rows && this._drag.from === index ? 'lifted' : ''}"
+        class="row effect-row order-row ${this._drag?.rows === selector && this._drag.from === index ? 'lifted' : ''}"
         data-effect=${builtIn ? pack.id : 'pasted'}
-        style=${on ? this._rowShift(index, rows) : ''}
+        style=${this._rowShift(index, selector)}
       >
-        ${on && ids.length > 1
-          ? html`<span
-              class="handle"
-              role="button"
-              tabindex="0"
-              title=${t('drag_reorder')}
-              aria-label=${moveName(name)}
-              @pointerdown=${on.down}
-              @pointermove=${on.move}
-              @pointerup=${on.up}
-              @pointercancel=${on.up}
-              @keydown=${on.key}
-            >
-              ${icon('drag')}
-            </span>`
-          : html`<span></span>`}
+        <span
+          class="handle"
+          role="button"
+          tabindex="0"
+          title=${t('drag_reorder')}
+          aria-label=${moveName(name)}
+          @pointerdown=${on.down}
+          @pointermove=${on.move}
+          @pointerup=${on.up}
+          @pointercancel=${on.up}
+          @keydown=${on.key}
+        >
+          ${icon('drag')}
+        </span>
         <label class="effect-name">
-          <input type="checkbox" .checked=${index >= 0} @change=${() => save(index >= 0 ? ids.filter((id) => id !== pack.id) : [...ids, pack.id])} />
+          <input type="checkbox" .checked=${live(ticked(id))} @change=${() => save(rows, (other) => (other === id ? !ticked(id) : ticked(other)))} />
           <span class="row-name">${name}</span>
           <span class="row-id">${days(pack)}${pack.author ? ` · ${pack.author}` : ''}</span>
         </label>
-        ${builtIn
-          ? html`<span></span>`
-          : html`<button
-              class="icon"
-              title=${t('remove')}
-              aria-label=${t('remove_name', { name })}
-              @click=${() =>
-                save(
-                  ids.filter((id) => id !== pack.id),
-                  pasted.filter((other) => other !== pack),
-                )}
-            >
-              ${icon('delete')}
-            </button>`}
+        <button
+          class="icon effect-show ${edited ? 'edited' : ''}"
+          title=${showName}
+          aria-label=${showName}
+          data-id=${id}
+          aria-expanded=${this._packOpen === id ? 'true' : 'false'}
+          @click=${() => this._openPack(id, this._effectText(pack))}
+        >
+          ${icon('code')}
+        </button>
+        ${bin(name, () => {
+          this._drafts.delete(id);
+          if (this._packOpen === id) this._packOpen = undefined;
+          // A built-in effect leaves the list alone; a pasted one leaves the card.
+          save(
+            rows.filter((other: string) => other !== id),
+            ticked,
+            builtIn ? raw : raw.filter((_, at) => at !== items.indexOf(pack)),
+            builtIn ? [...removed, id] : removed,
+          );
+        })}
       </div>`;
     };
-    // Back to Santa and fireworks, ticked in that order; pasted effects stay in the list, unticked.
-    const reset = this._changedKeys.has('effects') ? () => this._reset(SHARED_RESETS.effects, '.effects-list input') : undefined;
-    return html`<div class="effects-list order ${this._drag?.rows === rows ? 'dragging' : ''}">
+    // An item of effects_packs the card refuses (written in YAML): named with what does not fit, and its bin.
+    const bad = items.map((item, at) =>
+      item instanceof PackError
+        ? html`<div class="row effect-row" data-effect="bad">
+            <span></span>
+            <span class="row-id effect-bad" role="alert">${at + 1}. ${t(item.newer ? 'effects_pack_newer' : 'effects_pack_bad', { where: item.where })}</span>
+            <span></span>
+            ${bin(String(at + 1), () =>
+              save(
+                rows,
+                ticked,
+                raw.filter((_, other) => other !== at),
+              ),
+            )}
+          </div>`
+        : nothing,
+    );
+    // Back to Santa and fireworks, ticked in that order, also after their bins; pasted effects stay in the list, unticked.
+    const reset = ['effects', 'effects_order', 'effects_removed'].some((key) => this._changedKeys.has(key)) ? () => this._reset(SHARED_RESETS.effects, '.effects-list input') : undefined;
+    return html`<div class="effects-list order ${this._drag?.rows === selector ? 'dragging' : ''}">
       <p class="version">${t('effects_list')}</p>
-      ${this._gutter(
-        html`${ids.map((id, index) => row(all.find((pack) => pack.id === id) as Pack, index))} ${all.filter((pack) => !ids.includes(pack.id)).map((pack) => row(pack, -1))}`,
-        resetName(t('effects_list'), `${t('effect_santa')}, ${t('effect_fireworks')}`),
-        reset,
-      )}
+      ${this._gutter(html`${repeat(rows, (id) => id, row)} ${bad}`, resetName(t('effects_list'), `${t('effect_santa')}, ${t('effect_fireworks')}`), reset)}
     </div>`;
   }
 
-  /** Adds a pasted effect to this card, after the same check the card runs on its config. */
-  private _addPack(): void {
-    const { pasted, ids } = this._effectsParts();
-    let pack: Pack;
+  /** Changes the open text as one step of its Undo. */
+  private _editPack(change: (draft: Draft) => Draft): void {
+    const draft = this._packOpen === undefined ? undefined : this._drafts.get(this._packOpen);
+    if (!draft || this._packOpen === undefined) return;
+    this._drafts.set(this._packOpen, change(draft));
+    this._packAsk = undefined;
+    this.requestUpdate();
+  }
+
+  /** Checks the open text as the card checks its config, then asks before it adds or replaces; the box names what does not fit. */
+  private _askPack(): void {
+    const text = (this._packOpen === undefined ? undefined : this._drafts.get(this._packOpen))?.text ?? '';
+    const { raw, items } = this._effectsParts();
+    this._packAsk = undefined;
     try {
-      if (this._packText.length > PACK_TEXT_LIMIT) throw new PackError('effect');
-      pack = readPack(JSON.parse(this._packText));
+      if (text.length > PACK_TEXT_LIMIT) throw new PackError('effect');
+      const pack = readPack(JSON.parse(text));
+      const replaces = items.some((item) => !(item instanceof PackError) && item.id === pack.id);
+      if (!replaces && raw.length >= PACK_LIMIT) this._packNote = t('effects_pack_full', { max: PACK_LIMIT });
+      else {
+        this._packAsk = pack;
+        this._packNote = undefined;
+        this._focusAfter = '.effect-confirm .cancel';
+      }
     } catch (error) {
-      this._packNote = error instanceof PackError ? t('effects_pack_bad', { where: error.where }) : t('effects_pack_not_json');
-      this.requestUpdate();
-      return;
-    }
-    // The same id again replaces the effect, which is how a newer text of it comes in.
-    const others = pasted.filter((other) => other.id !== pack.id);
-    if (others.length >= PACK_LIMIT) this._packNote = t('effects_pack_full', { max: PACK_LIMIT });
-    else {
-      this._packNote = t('effects_pack_added', { name: pack.name });
-      this._packText = '';
-      this._patch({ effects_packs: [...others, pack], effects: [...ids.filter((id) => id !== pack.id), pack.id] });
+      this._packNote = error instanceof PackError ? t(error.newer ? 'effects_pack_newer' : 'effects_pack_bad', { where: error.where }) : t('effects_pack_not_json');
     }
     this.requestUpdate();
   }
 
-  /** The box for an effect's text, and where to find more. The text is checked as data and never run (readPack). */
+  /** Adds the confirmed effect, ticked, and closes the box. The same id replaces the effect in its place, which is how a changed or newer text of it comes in. */
+  private _addPack(pack: Pack): void {
+    const { raw, items, ids, rows, save } = this._effectsRows();
+    const at = items.findIndex((item) => !(item instanceof PackError) && item.id === pack.id);
+    if (this._packOpen !== undefined) this._drafts.delete(this._packOpen);
+    // A text of the same effect opened before this one would put the old text back.
+    this._drafts.delete(pack.id);
+    this._packOpen = undefined;
+    this._packAsk = undefined;
+    this._packNote = t('effects_pack_added', { name: pack.name });
+    this._focusAfter = '.effects-open';
+    save(
+      at < 0 ? [...rows, pack.id] : rows,
+      (id) => id === pack.id || ids.includes(id),
+      at < 0 ? [...raw, pack] : raw.map((item, index) => (index === at ? pack : item)),
+    );
+    this.requestUpdate();
+  }
+
+  /** The clipboard first; where the browser blocks it (Home Assistant over plain http), the selected text and the copy command. */
+  private async _copyText(text: string, selector: string): Promise<boolean> {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      const area = this.renderRoot.querySelector<HTMLTextAreaElement>(selector);
+      area?.focus();
+      area?.select();
+      try {
+        return Boolean(area) && document.execCommand('copy');
+      } catch {
+        return false;
+      }
+    }
+  }
+
+  /**
+   * Under the list: the button that opens the box for a new effect, or the box with an effect's text. The text is checked
+   * as data and never run (readPack). Closing keeps a changed text for this dialog; Add effect, Reset and Clear are what change it.
+   */
   private _renderEffectsPaste() {
     if (this._form.effects === 'off') return nothing;
-    return html`<div class="effect-paste">
-      <label class="version" for="effect-pack">${t('effects_paste_label')}</label>
+    const hint = html`<p class="version">
+      ${t('effects_hint')} ${REPO ? html`<a href=${`${REPO}/discussions/categories/effects`} target="_blank" rel="noopener noreferrer">${t('effects_hint_link')}</a>` : nothing}
+    </p>`;
+    const key = this._packOpen;
+    const draft = key === undefined ? undefined : this._drafts.get(key);
+    if (key === undefined || !draft) {
+      const kept = this._drafts.get('');
+      return html`<div class="effect-paste">
+        <div class="version-row">
+          <p class="version effect-pack-note" role="status">${this._packNote ?? ''}</p>
+          <button class="debug-report effects-open" @click=${() => this._openPack('')}>${t(kept && kept.text !== kept.base ? 'effects_open_draft' : 'effects_open')}</button>
+        </div>
+        ${hint}
+      </div>`;
+    }
+    const { all, items } = this._effectsParts();
+    const shown = all.find((pack) => pack.id === key);
+    const tool = (name: string, glyph: Parameters<typeof icon>[0], label: string, run: () => void, disabled = false) =>
+      html`<button class="icon effect-${name}" title=${label} aria-label=${label} ?disabled=${disabled} @click=${run}>${icon(glyph)}</button>`;
+    const close = () => {
+      this._packOpen = undefined;
+      this._packAsk = undefined;
+      this._packNote = undefined;
+      this._focusAfter = key ? `.effect-show[data-id="${key}"]` : '.effects-open';
+      this.requestUpdate();
+    };
+    const keys = (event: KeyboardEvent) => {
+      const letter = event.key.toLowerCase();
+      if (!(event.ctrlKey || event.metaKey) || (letter !== 'z' && letter !== 'y')) return;
+      event.preventDefault();
+      event.stopPropagation(); // else the dashboard's own undo takes the keys
+      this._editPack(letter === 'y' || event.shiftKey ? redo : undo);
+    };
+    const ask = this._packAsk;
+    return html`<div class="effect-paste open">
+      <div class="effect-tools">
+        <label class="version" for="effect-pack">${shown ? t('effects_pack_shown', { name: this._effectName(shown) }) : t('effects_paste_label')}</label>
+        ${tool('undo', 'undo', t('undo'), () => this._editPack(undo), !draft.past.length)}
+        ${tool('redo', 'redo', t('redo'), () => this._editPack(redo), !draft.future.length)}
+        ${tool('reset', 'reset', t('effects_box_reset'), () => this._editPack((d) => setText(d, d.base)), draft.text === draft.base)}
+        ${tool('copy', 'copy', t('debug_copy'), () => {
+          void this._copyText(draft.text, '#effect-pack').then((copied) => {
+            this._packNote = t(copied ? 'effects_copied' : 'debug_blocked');
+            this.requestUpdate();
+          });
+        }, !draft.text)}
+        ${tool('clear', 'eraser', t('effects_box_clear'), () => this._editPack((d) => setText(d, '')), !draft.text)}
+        ${tool('close', 'close', t('debug_close'), close)}
+      </div>
       <textarea
         id="effect-pack"
-        rows="4"
+        rows="14"
         spellcheck="false"
         autocomplete="off"
-        .value=${this._packText}
-        @input=${(event: Event) => {
-          this._packText = (event.target as HTMLTextAreaElement).value;
-        }}
+        .value=${live(draft.text)}
+        @keydown=${keys}
+        @input=${(event: Event) => this._editPack((d) => setText(d, (event.target as HTMLTextAreaElement).value, performance.now(), true))}
       ></textarea>
-      <div class="version-row">
-        <p class="version effect-pack-note" role="status">${this._packNote ?? ''}</p>
-        <button class="debug-report effects-add" @click=${() => this._addPack()}>${t('effects_add')}</button>
-      </div>
-      <p class="version">
-        ${t('effects_hint')} ${REPO ? html`<a href=${`${REPO}/discussions/categories/effects`} target="_blank" rel="noopener noreferrer">${t('effects_hint_link')}</a>` : nothing}
-      </p>
+      ${ask
+        ? html`<div
+            class="reset-confirm effect-confirm"
+            role="alertdialog"
+            aria-labelledby="effect-confirm-text"
+            @keydown=${(event: KeyboardEvent) => {
+              if (event.key !== 'Escape') return;
+              event.preventDefault(); // else Home Assistant's dialog takes the Escape as its own
+              event.stopPropagation();
+              this._packAsk = undefined;
+              this._focusAfter = '.effects-add';
+              this.requestUpdate();
+            }}
+          >
+            <p id="effect-confirm-text">
+              ${t(items.some((item) => !(item instanceof PackError) && item.id === ask.id) ? 'effects_ask_replace' : 'effects_ask_add', { name: ask.name })}
+            </p>
+            <button class="confirm" @click=${() => this._addPack(ask)}>${t('effects_add')}</button>
+            <button
+              class="cancel"
+              @click=${() => {
+                this._packAsk = undefined;
+                this._focusAfter = '.effects-add';
+                this.requestUpdate();
+              }}
+            >
+              ${t('cancel')}
+            </button>
+          </div>`
+        : html`<div class="version-row">
+            <p class="version effect-pack-note" role="status">${this._packNote ?? ''}</p>
+            <button class="debug-report effects-add" @click=${() => this._askPack()}>${t('effects_add')}</button>
+          </div>`}
+      ${hint}
     </div>`;
   }
 
@@ -892,20 +1089,29 @@ class ChartExplorerCardEditor extends LitElement {
     </div>`;
   }
 
-  /** The way back from the card note's Turn off in this browser, shown only while that holds; each card has its own switch above. */
-  private _renderEffectsSwitch() {
-    const turnOn = () => {
-      setBrowserEffects('on');
+  /** On or off for every card in this browser, kept outside the config: it works at once and leaves nothing to save. */
+  private _renderEffectsBrowser() {
+    const flip = (event: CustomEvent<{ value: FormData }>) => {
+      event.stopPropagation();
+      setBrowserEffects(event.detail.value.effects_browser ? 'on' : 'off');
       window.dispatchEvent(new CustomEvent('chart-explorer-card-effects'));
       this.requestUpdate();
     };
-    return html`${browserEffects() === 'off'
-        ? html`<div class="version-row">
-            <p class="version">${t('effects_browser_off')}</p>
-            <button class="debug-report effects-on" @click=${turnOn}>${t('effects_browser_on')}</button>
-          </div>`
-        : nothing}
-      ${matchMedia('(prefers-reduced-motion: reduce)').matches ? html`<p class="version effects-still" role="status">${t('effects_reduced_motion')}</p>` : nothing}`;
+    return this._gutter(
+      html`<ha-form
+        data-key="effects_browser"
+        .hass=${this.hass}
+        .data=${{ effects_browser: browserEffects() !== 'off' }}
+        .schema=${[{ name: 'effects_browser', selector: { boolean: {} } }]}
+        .computeLabel=${() => t('effects_browser')}
+        .computeHelper=${() => t('effects_browser_help')}
+        @value-changed=${flip}
+      ></ha-form>`,
+    );
+  }
+
+  private _renderEffectsStill() {
+    return matchMedia('(prefers-reduced-motion: reduce)').matches ? html`<p class="version effects-still" role="status">${t('effects_reduced_motion')}</p>` : nothing;
   }
 
   /** The version line, and the debug report: the first press shows it, Copy then copies exactly the text shown. */
@@ -942,24 +1148,8 @@ class ChartExplorerCardEditor extends LitElement {
     this.requestUpdate();
   }
 
-  /** The clipboard first; where the browser blocks it (Home Assistant over plain http), the selected text and the copy command. */
   private async _copyDebug(): Promise<void> {
-    const text = this._debugReport ?? '';
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(text);
-      copied = true;
-    } catch {
-      const area = this.renderRoot.querySelector<HTMLTextAreaElement>('.debug-text');
-      area?.focus();
-      area?.select();
-      try {
-        copied = Boolean(area) && document.execCommand('copy');
-      } catch {
-        copied = false;
-      }
-    }
-    this._debugStatus = copied ? t('debug_copied') : t('debug_blocked');
+    this._debugStatus = (await this._copyText(this._debugReport ?? '', '.debug-text')) ? t('debug_copied') : t('debug_blocked');
     this.requestUpdate();
   }
 
@@ -2198,7 +2388,7 @@ class ChartExplorerCardEditor extends LitElement {
       min-height: 44px;
     }
     .row.effect-row {
-      grid-template-columns: 32px minmax(0, 1fr) 40px;
+      grid-template-columns: 32px minmax(0, 1fr) 40px 40px;
       min-height: 44px;
     }
     .effect-name {
@@ -2215,6 +2405,39 @@ class ChartExplorerCardEditor extends LitElement {
       margin: 0 var(--ha-space-1, 4px) 0 0;
       align-self: center;
       accent-color: var(--primary-color);
+    }
+    .row-id.effect-bad {
+      white-space: normal;
+      color: var(--error-color);
+    }
+    .effect-paste {
+      margin: var(--ha-space-2, 8px) 0 var(--ha-space-4, 16px);
+    }
+    .effect-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .effect-tools label {
+      flex: 1 1 200px;
+    }
+    .effect-show.edited {
+      position: relative;
+      color: var(--primary-color);
+    }
+    /* A dot as well, for eyes that do not tell the colours apart. */
+    .effect-show.edited::after {
+      content: '';
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--primary-color);
+    }
+    .effect-confirm {
+      margin-top: 0;
     }
     .effect-paste textarea {
       box-sizing: border-box;

@@ -120,7 +120,7 @@ const KEYWORDS = new Set<string>([
   ...['pan', 'zoom', 'area', 'bar', 'pie', 'donut', 'heatmap', 'timeline', 'band', 'linear', 'log'],
   ...['15minute', 'hour', 'day', 'week', 'month', 'quarter', 'year', 'blank', 'previous', 'zero', 'full'],
   ...['numeric_state', 'screen', 'user', 'and', 'or', 'not'],
-  ...['seasonal', 'santa', 'fireworks'],
+  ...['santa', 'fireworks'],
   ...PRESET_IDS,
 ]);
 
@@ -216,7 +216,22 @@ function redactString(s: string, key: string, colour = false): string {
   return textPlaceholder(s);
 }
 
+/** The keys of a pasted effect's format (docs/effects.md). */
+const PACK_KEYS = new Set(['chart_explorer_effect', 'id', 'name', 'author', 'dates', 'kind', 'sprite', 'drop', 'colors', 'words', 'layer', 'width', 'height', 'shapes', 'd', 'fill', 'stroke']);
+
+/** A pasted effect is its author's text throughout, and a broken one can hold anything: only the shape, the numbers, the kind and the layer stay. */
+function redactPack(value: unknown, key = ''): unknown {
+  if (typeof value === 'string') return (key === 'kind' && (value === 'rider' || value === 'bursts')) || (key === 'layer' && (value === 'front' || value === 'behind')) ? value : textPlaceholder(value);
+  if (typeof value === 'number' || typeof value === 'boolean' || value === null) return value;
+  if (Array.isArray(value)) return value.map((item) => redactPack(item));
+  if (typeof value === 'object') return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [PACK_KEYS.has(k) ? k : textPlaceholder(k), redactPack(v, k)]));
+  return undefined;
+}
+
 function redactAny(value: unknown, key: string, colour = false): unknown {
+  if (key === 'effects_packs') return redactPack(value);
+  // The id of a pasted effect can be any word, also one of the card's own.
+  if ((key === 'effects' || key === 'effects_order' || key === 'effects_ticked' || key === 'effects_removed') && typeof value === 'string') return ['off', 'santa', 'fireworks'].includes(value) ? value : textPlaceholder(value);
   // A name written as a number in YAML arrives as a number.
   if (FREE_TEXT.has(key) && (typeof value === 'string' || typeof value === 'number')) return textPlaceholder(String(value));
   if (typeof value === 'string') return redactString(value, key, colour);

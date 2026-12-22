@@ -608,6 +608,9 @@ describe('editor resets', () => {
       faded_opacity: 0.5,
       animation: false,
       effects: ['fireworks', 'gold-rain'],
+      effects_order: ['fireworks', 'gold-rain', 'santa'],
+      effects_ticked: ['santa'],
+      effects_removed: ['santa'],
       effects_packs: [{ chart_explorer_effect: 1, id: 'gold-rain', name: 'Gold rain', kind: 'bursts', colors: ['#fd0'] }],
     }) as CardConfigInput;
   }
@@ -642,6 +645,28 @@ describe('editor resets', () => {
     const saved = fromForm(reset.form, reset.config, entities);
     expect([saved.quick_ranges, saved.presets]).toEqual([undefined, undefined]);
     expect([(saved as any).unused_quick_ranges, (saved as any).unused_presets].map((list) => [...(list ?? [])].sort())).toEqual([['2h', '45m'], ['+3h', '+5h']]);
+  });
+
+  it('every reset of the effect list brings back a built-in effect taken off it', () => {
+    const config: CardConfigInput = { ...base, effects: ['fireworks'], effects_removed: ['santa'] };
+    for (const keys of [schemas.SHARED_RESETS.effects, schemas.groupKeys(schemas.GROUPS.find((g) => g.id === 'effects')!)]) {
+      const reset = schemas.resetKeys(toForm(config), config, keys);
+      expect([reset.form.effects, reset.form.effects_removed]).toEqual([['santa', 'fireworks'], []]);
+      expect(fromForm(reset.form, reset.config, entities)).toEqual(base);
+    }
+  });
+
+  it('a card holding only pasted effects counts as plain, so the ready-made charts stay on offer', () => {
+    const card = { ...base, effects_packs: everyKeySet().effects_packs } as CardConfigInput;
+    expect(schemas.sameCard(schemas.resetAll(card), card)).toBe(true);
+  });
+
+  it('shows an empty effects key and a bare off the way the card reads them', () => {
+    const [empty, off] = [null, false].map((effects) => ({ ...base, effects }) as unknown as CardConfigInput);
+    expect([toForm(empty).effects, toForm(off).effects]).toEqual([['santa', 'fireworks'], 'off']);
+    // The next save writes what is shown: nothing for the default list, and off as the word.
+    expect(fromForm(toForm(empty), empty, entities)).toEqual(base);
+    expect(fromForm(toForm(off), off, entities).effects).toBe('off');
   });
 
   it('resetting the space after the end drops a length written in YAML, and its older name', () => {
@@ -818,7 +843,8 @@ describe('editor resets', () => {
       entities: [{ ...kept, ...looks }, { entity: 'sensor.d', color: '#222222' }, 'sensor.e'],
     } as CardConfigInput;
     const copy = structuredClone(config);
-    expect(schemas.resetAll(config)).toStrictEqual({ type: 'custom:chart-explorer-card', title: 'Heating', ...ha, entities: [kept, 'sensor.d', 'sensor.e'] });
+    // Pasted effects stay, unticked: the list that names them as played goes with the other settings.
+    expect(schemas.resetAll(config)).toStrictEqual({ type: 'custom:chart-explorer-card', title: 'Heating', ...ha, entities: [kept, 'sensor.d', 'sensor.e'], effects_packs: config.effects_packs });
     expect(config).toStrictEqual(copy);
   });
 });

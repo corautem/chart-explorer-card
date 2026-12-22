@@ -81,6 +81,11 @@ const DEFAULTS: Readonly<Record<string, unknown>> = {
   effects_on_days: true,
   effects_random: false,
   effects_packs: [],
+  effects_order: [],
+  // The ticks kept while the card has effects off; the same default as effects, so an untouched card saves nothing.
+  effects_ticked: ['santa', 'fireworks'],
+  // The built-in effects taken off the list with their bin; the list's reset brings them back.
+  effects_removed: [],
   effects_duration: 0.25,
   effects_every: 5,
   effects_speed: 100,
@@ -170,6 +175,9 @@ const ORDER = [
   'effects_on_days',
   'effects_random',
   'effects_packs',
+  'effects_order',
+  'effects_ticked',
+  'effects_removed',
   'effects_duration',
   'effects_every',
   'effects_speed',
@@ -242,6 +250,10 @@ export function toForm(config: CardConfigInput): FormData {
   for (const [key, value] of Object.entries(config)) {
     if (key !== 'type' && key !== 'entities' && value !== undefined) form[key] = value;
   }
+  // To the card an empty effects key is the default list, and a bare off, which YAML 1.1 reads as false, is off.
+  const effects: unknown = config.effects;
+  if (effects === null) form.effects = DEFAULTS.effects;
+  if (effects === false) form.effects = 'off';
   // now_offset is the older name for the space after the end.
   const right = config.x_padding_right ?? config.now_offset;
   form.x_padding_right = isLength(right) ? 0 : percentOf(right);
@@ -250,12 +262,6 @@ export function toForm(config: CardConfigInput): FormData {
   form.y_padding_bottom = config.y_padding_bottom === undefined ? 5 : percentOf(config.y_padding_bottom);
   // grid_style is the older name for the horizontal grid lines.
   if (config.y_axis_grid === undefined && config.grid_style !== undefined) form.y_axis_grid = config.grid_style;
-  // shortcut: the single words of the test builds up to effects5; remove with their reading in config.ts.
-  if (config.effects === 'seasonal') form.effects = DEFAULTS.effects;
-  else if (typeof config.effects === 'string' && config.effects !== 'off') {
-    form.effects = [config.effects];
-    form.effects_on_days = config.effects_on_days ?? false;
-  }
   form.animation = config.animation ?? !(config.lightweight ?? true);  // Shown as a percentage, saved as a fraction.
   form.faded_opacity = Math.round(Number(config.faded_opacity ?? DEFAULT_FADED_OPACITY) * 100);
   return form;
@@ -422,8 +428,8 @@ export function resetEntity(item: EntityItem, names: string[]): EntityItem {
   return Object.keys(e).length === 1 ? item.entity : (e as unknown as EntityConfigInput);
 }
 
-// What Reset all keeps: what the card shows, and Home Assistant's own keys.
-const KEEP_CARD = ['type', 'title', 'entities', 'grid_options', 'view_layout', 'layout_options', 'visibility', 'disabled'];
+// What Reset all keeps: what the card shows, Home Assistant's own keys, and pasted effects (unticked, as after the list's own reset): unlike a custom range, one cannot be typed in again.
+const KEEP_CARD = ['type', 'title', 'entities', 'effects_packs', 'grid_options', 'view_layout', 'layout_options', 'visibility', 'disabled'];
 const KEEP_ENTITY = ['entity', 'name', 'attribute', 'statistic', 'unit', 'multiply', 'divide_by', 'add', 'min_divisor', 'time_shift', 'average_over'];
 const pick = (from: object, keys: string[]) => Object.fromEntries(Object.entries(from).filter(([key]) => keys.includes(key)));
 
@@ -1496,9 +1502,22 @@ export const SHARED_RESETS: Record<string, string[]> = {
   presets: ['presets', 'unused_presets'],
   'attribute-values': ['attribute_values'],
   'state-colors': ['state_colors', 'state_names'],
-  effects: ['effects', 'effects_packs'],
+  effects: ['effects', 'effects_packs', 'effects_order', 'effects_ticked', 'effects_removed'],
 };
 const UNUSED: Record<string, string> = { quick_ranges: 'unused_quick_ranges', presets: 'unused_presets' };
+
+/**
+ * The rows of the editor's effect list: effects_order as far as it names effects the card has, then any it leaves out.
+ * The ticked rows keep their slots and take the order of effects, so a list reordered in YAML moves no unticked row.
+ */
+export function effectRows(stored: unknown, ticked: readonly string[], known: readonly string[]): string[] {
+  const rows = (Array.isArray(stored) ? stored : []).filter((id, at, list): id is string => known.includes(id) && list.indexOf(id) === at);
+  rows.push(...known.filter((id) => !rows.includes(id)));
+  // An id the card does not know, or one named twice, never becomes a row.
+  const order = ticked.filter((id, at) => known.includes(id) && ticked.indexOf(id) === at);
+  let next = 0;
+  return rows.map((id) => (order.includes(id) ? order[next++] : id));
+}
 
 /** Animation follows lightweight mode until the config sets it; reset, it takes what lightweight mode implies. */
 export function linkAnimation(before: FormData, next: FormData, config: CardConfigInput, reset: string[] = []): FormData {
@@ -1835,7 +1854,7 @@ export const GROUPS: Group[] = [
     summary: (f) => label(languageSchema(f), 'language', f),
   },
 
-  { tab: 'effects', id: 'effects', title: 'Seasonal effects', schema: (f) => effectsSchema(f), extra: ['effects', 'effects_packs'] },
+  { tab: 'effects', id: 'effects', title: 'Seasonal effects', schema: (f) => effectsSchema(f), extra: ['effects', 'effects_packs', 'effects_order', 'effects_ticked', 'effects_removed'] },
 ];
 
 /** The saved keys each group edits, read from its fields at the defaults. */

@@ -575,7 +575,9 @@ export class ChartExplorerCard extends LitElement {
     this._gestures = undefined;
     this._effects?.destroy();
     this._effects = undefined;
+    // The note goes with the effect it was about: its timer is cleared here, so nothing else would take it away.
     clearTimeout(this._effectsNoteTimer);
+    this._effectsNote = false;
     this._resizeObserver?.disconnect();
     this._resizeObserver = undefined;
     this._intersection?.disconnect();
@@ -661,7 +663,7 @@ export class ChartExplorerCard extends LitElement {
 
   // ---- The editor's pick button ----
 
-  /** The editor turned effects on or off for this browser. */
+  /** The editor's switch or a card's note turned effects on or off for this browser. */
   private _onEffectsOn = (): void => (browserEffects() === 'off' ? this._effects?.stop() : this._effects?.arm(true));
 
   private _onPickMode = (event: Event): void => this._setPicking(Boolean((event as CustomEvent<{ on?: boolean }>).detail?.on) && this.preview);
@@ -1154,7 +1156,8 @@ export class ChartExplorerCard extends LitElement {
   private _answerEffects(value: 'on' | 'off'): void {
     setBrowserEffects(value);
     this._effectsNote = false;
-    if (value === 'off') this._effects?.stop();
+    // The other cards of the page stop too, and an open editor's switch shows it.
+    if (value === 'off') window.dispatchEvent(new CustomEvent('chart-explorer-card-effects'));
     this.requestUpdate();
   }
 

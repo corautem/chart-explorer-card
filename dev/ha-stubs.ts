@@ -225,7 +225,11 @@ class FakeHaForm extends HTMLElement {
         radio.name = group;
         radio.checked = on;
         radio.disabled = typeof option !== 'string' && Boolean(option.disabled);
-        radio.onchange = () => emit(s.name, optionValue(option));
+        radio.onchange = () => {
+          // The same values coming back keep these inputs, so the overlay moves here.
+          for (const other of grid.children) other.classList.toggle('on', other === item);
+          emit(s.name, optionValue(option));
+        };
         const text = document.createElement('span');
         text.textContent = optionLabel(option);
         head.append(radio, text);

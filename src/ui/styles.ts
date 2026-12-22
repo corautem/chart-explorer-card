@@ -680,7 +680,7 @@ export const cardStyles = css`
   .chart.dim {
     opacity: 0.45;
   }
-  /* Before the chart in the markup, so Santa passes behind the lines and bars. */
+  /* Before the chart in the markup, so an effect that plays behind passes under the lines and bars. */
   .effects {
     position: absolute;
     inset: 0;
@@ -688,7 +688,7 @@ export const cardStyles = css`
     height: 100%;
     pointer-events: none;
   }
-  /* Fireworks burst over the chart: behind a filled chart they would not show. */
+  /* An effect that plays in front. Fireworks do unless their layer says otherwise: behind a filled chart they would not show. */
   .effects.front {
     z-index: 1;
   }

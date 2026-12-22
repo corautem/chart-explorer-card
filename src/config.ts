@@ -1,4 +1,4 @@
-import { PACK_LIMIT, PACKS, PackError, readPack, type Pack } from './effects';
+import { PACK_LIMIT, PACKS, PackError, readPacks, type Pack } from './effects';
 import { ConfigError } from './localize';
 import { fixedLengthMs, parseQuickRange } from './time/duration';
 import { PRESET_IDS, parseRangeItem, parseRangeSpec, type RangeItem, type RangeSpec } from './time/range';
@@ -183,6 +183,12 @@ export interface CardConfigInput {
   effects_random?: boolean;
   /** Effects pasted in the editor, in the format of docs/effects.md. */
   effects_packs?: unknown[];
+  /** The rows of the editor's effect list, unticked ones too; the card plays from effects alone. */
+  effects_order?: string[];
+  /** The ticks the editor keeps while effects is off, for when it is turned on again; the card ignores it. */
+  effects_ticked?: string[];
+  /** The built-in effects taken off the editor's list; the card ignores it and plays from effects alone. */
+  effects_removed?: string[];
   effects_every?: number;
   effects_duration?: number;
   effects_speed?: number;
@@ -366,7 +372,7 @@ export interface CardConfig {
   effectsEvery: number;
   /** Minutes an effect keeps playing. */
   effectsDuration: number;
-  /** Per cent of the normal speed. shortcut: the words slow, normal and fast of test build effects2 are still read, remove them before the release. */
+  /** Per cent of the normal speed. */
   effectsSpeed: number;
   showNowLine: boolean;
   /** Timelines and bands: the state's start, end and length, its total over the window, and where these show. */
@@ -437,7 +443,7 @@ const CARD_KEYS = new Set([
   'toolbar_background', 'toolbar_color', 'values_placement', 'value_position', 'values_color', 'name_align', 'value_size',
   'name_size', 'values_align', 'values_gap', 'show_names', 'line_focus', 'value_tap_action', 'value_hold_action',
   'y_padding_top', 'y_padding_bottom', 'x_padding_left', 'x_padding_right', 'now_offset', 'height', 'line_width',
-  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'effects', 'effects_on_days', 'effects_random', 'effects_packs', 'effects_every', 'effects_duration', 'effects_speed', 'show_now_line', 'state_times', 'state_totals', 'state_times_placement', 'x_axis_show',
+  'faded_opacity', 'fade_rescale', 'tooltip', 'lightweight', 'animation', 'effects', 'effects_on_days', 'effects_random', 'effects_packs', 'effects_order', 'effects_ticked', 'effects_removed', 'effects_every', 'effects_duration', 'effects_speed', 'show_now_line', 'state_times', 'state_totals', 'state_times_placement', 'x_axis_show',
   'x_axis_label_size', 'x_axis_grid', 'y_axis_show', 'y_axis_label_size', 'y_axis_grid', 'grid_style', 'y_axis_units',
   'y_axis_zero', 'csv_separator', 'csv_decimal', 'csv_fill', 'data_source', 'statistic', 'raw_max_hours',
   'five_minute_max_days', 'hourly_max_days', 'y_axes', 'reference_lines',
@@ -532,12 +538,11 @@ export function normalizeConfig(input: unknown): CardConfig {
     lightweight,
     animation: bool(c.animation, 'animation', !lightweight),
     effects: effectList(c.effects, effectPacks(c.effects_packs)),
-    // shortcut: a single effect's name, from the test builds up to effects5, played every day; remove with the words in effectList.
-    effectsOnDays: bool(c.effects_on_days, 'effects_on_days', c.effects !== 'santa' && c.effects !== 'fireworks'),
+    effectsOnDays: bool(c.effects_on_days, 'effects_on_days', true),
     effectsRandom: bool(c.effects_random, 'effects_random', false),
     effectsEvery: Math.max(positiveNumber(c.effects_every, 'effects_every', 5), positiveNumber(c.effects_duration, 'effects_duration', 0.25)),
     effectsDuration: positiveNumber(c.effects_duration, 'effects_duration', 0.25),
-    effectsSpeed: Math.min(400, positiveNumber(({ slow: 60, normal: 100, fast: 160 } as Record<string, number>)[String(c.effects_speed)] ?? c.effects_speed, 'effects_speed', 100, 25)),
+    effectsSpeed: Math.min(400, positiveNumber(c.effects_speed, 'effects_speed', 100, 25)),
     showNowLine: bool(c.show_now_line, 'show_now_line', true),
     stateTimes: {
       show: oneOf(c.state_times, 'state_times', ['off', 'start_end', 'duration', 'both'], 'off'),
@@ -895,17 +900,9 @@ function bool(value: unknown, name: string, fallback: boolean): boolean {
 function effectPacks(value: unknown): Pack[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > PACK_LIMIT) throw new ConfigError('err_effect_packs', { max: PACK_LIMIT });
-  const ids = new Set<string>();
-  return value.map((item, index) => {
-    try {
-      const pack = readPack(item);
-      // Two effects with one id: the list could only ever play the first.
-      if (ids.has(pack.id)) throw new PackError('id');
-      ids.add(pack.id);
-      return pack;
-    } catch (error) {
-      throw new ConfigError('err_effect_pack', { n: index + 1, where: error instanceof PackError ? error.where : 'effect' });
-    }
+  return readPacks(value).map((pack, index) => {
+    if (pack instanceof PackError) throw new ConfigError(pack.newer ? 'err_effect_pack_newer' : 'err_effect_pack', { n: index + 1, where: pack.where });
+    return pack;
   });
 }
 
@@ -914,9 +911,9 @@ function effectList(value: unknown, pasted: Pack[]): Pack[] {
   const known = [...PACKS, ...pasted];
   // YAML 1.1 reads a bare off as false.
   if (value === 'off' || value === false) return [];
-  // shortcut: seasonal, and one name without a list, are the values of the test builds up to effects5; remove them before the release.
-  const ids = value === undefined || value === null || value === 'seasonal' ? PACKS.map((pack) => pack.id) : typeof value === 'string' ? [value] : value;
-  const packs = Array.isArray(ids) ? [...new Set(ids)].map((id) => known.find((pack) => pack.id === id)) : [undefined];
+  if (value === undefined || value === null) return [...PACKS];
+  if (!Array.isArray(value)) throw new ConfigError('err_list', { name: 'effects' });
+  const packs = [...new Set(value)].map((id) => known.find((pack) => pack.id === id));
   if (packs.includes(undefined)) throw new ConfigError('err_one_of', { name: 'effects', allowed: ['off', ...new Set(known.map((pack) => pack.id))].join(', ') });
   return packs as Pack[];
 }

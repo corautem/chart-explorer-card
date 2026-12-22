@@ -154,6 +154,7 @@ export const CARD = {
   err_one_of: '{name} must be one of: {allowed}.',
   err_effect_packs: 'effects_packs must be a list of at most {max} effects.',
   err_effect_pack: 'Effect {n} of effects_packs does not fit the format: check {where}.',
+  err_effect_pack_newer: 'Effect {n} of effects_packs needs a newer version of the card.',
   err_csv_separator_one_character_tab: 'csv_separator must be one character, such as "," or ";" (or "tab").',
 } as const;
 

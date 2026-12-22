@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { normalizeConfig } from '../src/config';
 import { buildDebugReport, debugEffects, redactConfig, resetDebug } from '../src/debug';
-import { fromForm, toForm } from '../src/editor/schema';
-import { onDay, PackError, PACKS, peaks, readPack, santaLegs, type Scene } from '../src/effects';
+import { newDraft, redo, setText, undo } from '../src/editor/draft';
+import { effectRows, fromForm, toForm } from '../src/editor/schema';
+import { browserEffects, onDay, PackError, PACKS, peaks, readPack, readPacks, santaLegs, setBrowserEffects, type Scene } from '../src/effects';
 
 const at = (month: number, day: number, hour = 12, minute = 0) => new Date(2026, month - 1, day, hour, minute);
 const plot = { left: 40, top: 10, right: 440, bottom: 210 };
@@ -58,6 +59,11 @@ describe('a pasted effect', () => {
   it('is built again from the fields of the format', () => {
     expect(readPack(bunny)).toEqual(bunny);
     expect(readPack(sparks)).toEqual(sparks);
+    // Words go with either kind: a rider tows them, bursts form them.
+    expect([readPack({ ...bunny, words: 'Happy Easter' }).words, readPack({ ...sparks, words: ' Midsummer ' }).words, 'words' in readPack(bunny)]).toEqual(['Happy Easter', 'Midsummer', false]);
+    expect(PACKS.map((pack) => pack.words)).toEqual(['Merry Christmas', 'Happy New Year']);
+    // Where it plays is the author's choice, or left to the card.
+    expect([readPack({ ...bunny, layer: 'front' }).layer, readPack({ ...sparks, layer: 'behind' }).layer, 'layer' in readPack(bunny)]).toEqual(['front', 'behind', false]);
     expect(readPack(JSON.parse(JSON.stringify(PACKS[0]).replace('"santa"', '"santa-two"'))).sprite).toEqual(santa.sprite);
   });
 
@@ -90,6 +96,12 @@ describe('a pasted effect', () => {
       [{ ...bunny, dates: ['12-24/12-25/12-26'] }, 'dates[0]'],
       [{ ...bunny, dates: Array(13).fill('12-24') }, 'dates'],
       [{ ...bunny, kind: 'script' }, 'kind'],
+      [{ ...bunny, words: 'a'.repeat(31) }, 'words'],
+      [{ ...bunny, words: '<b>Hi</b>' }, 'words'],
+      [{ ...bunny, words: '  ' }, 'words'],
+      [{ ...bunny, layer: 'top' }, 'layer'],
+      [{ ...sparks, layer: true }, 'layer'],
+      [{ ...sparks, words: ['Hi'] }, 'words'],
       [{ ...bunny, colors: ['#fff'] }, 'colors'],
       [{ ...sparks, sprite: bunny.sprite }, 'sprite'],
       [{ ...sparks, colors: ['red'] }, 'colors[0]'],
@@ -143,6 +155,32 @@ describe("Santa's route", () => {
     expect(arrive.sit).toBeGreaterThan(0);
     expect(leave.pts[0]).toEqual([120, 60]);
   });
+
+  it('ends further out by the banner it pulls, and starts no further', () => {
+    for (const dir of [1, -1] as const) {
+      const [leg] = santaLegs({ plot, lines: [], bars: [] }, 480, dir, half, 60, 100);
+      expect([leg.pts[0][0], leg.pts[2][0]]).toEqual(dir > 0 ? [-60, 640] : [540, -160]);
+    }
+  });
+});
+
+describe('the switch for this browser', () => {
+  it('holds the choice for the page while storage is blocked, and gives way to storage that works', () => {
+    const blocked = () => {
+      throw new Error('blocked');
+    };
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+    expect(browserEffects()).toBeUndefined();
+    setBrowserEffects('off');
+    expect(browserEffects()).toBe('off');
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+    setBrowserEffects('on');
+    expect([browserEffects(), [...kept.values()]]).toEqual(['on', ['on']]);
+    vi.unstubAllGlobals();
+    // Nothing is left on the window for the tests after this one.
+    expect(browserEffects()).toBeUndefined();
+  });
 });
 
 describe('where fireworks rise', () => {
@@ -163,10 +201,20 @@ describe('the effects in the debug report', () => {
     resetDebug();
     expect(redactConfig({ effects: ['santa', 'fireworks'], effects_on_days: false, effects_speed: 150, effects_every: 2 })).toEqual({ effects: ['santa', 'fireworks'], effects_on_days: false, effects_speed: 150, effects_every: 2 });
     expect(redactConfig({ effects: 'Okapi' })).toEqual({ effects: 'text1' });
-    // A pasted effect keeps its numbers and colours; its id, names and path data are replaced.
+    resetDebug();
+    expect(redactConfig({ effects_order: ['fireworks', 'Okapi', 'santa'], effects_removed: ['santa', 'Okapi'] })).toEqual({ effects_order: ['fireworks', 'text1', 'santa'], effects_removed: ['santa', 'text1'] });
+    resetDebug();
+    // A pasted effect keeps its shape, numbers and kind; every other text of it is replaced, also a word the card itself uses.
     const redacted = JSON.stringify(redactConfig({ effects: ['spring-hare'], effects_packs: [bunny] }));
     for (const secret of ['spring-hare', 'Spring hare', 'A tester', 'M2 30', '03-20']) expect(redacted).not.toContain(secret);
-    expect(redacted).toContain('#8d6e63');
+    expect(JSON.stringify(redactConfig({ effects_packs: [{ ...bunny, words: 'Okapi parade' }] }))).not.toMatch(/Okapi|parade/);
+    expect(redacted).toContain('"kind":"rider"');
+    expect(JSON.stringify(redactConfig({ effects_packs: [{ ...bunny, layer: 'behind' }, { ...sparks, layer: 'Okapi' }] }))).toMatch(/"layer":"behind".*"layer":"text\d+"/);
+    expect(redacted).toContain('"width":40');
+    resetDebug();
+    // A broken item written in YAML can hold anything, under any key.
+    const broken = JSON.stringify(redactConfig({ effects: ['line', 'santa'], effects_packs: [{ id: 'line', name: 'auto', colors: ['#fff', 'red'], note: { Okapi: 'bar' } }] }));
+    expect(broken).toBe('{"effects":["text1","santa"],"effects_packs":[{"id":"text1","name":"text2","colors":["text3","text4"],"text5":{"text6":"text7"}}]}');
     debugEffects('playing santa');
     const report = buildDebugReport({ version: '1.0.0', deviceZone: 'Etc/GMT-2', effects: 'browser switch on, device asks for reduced motion: no' });
     expect(report).toContain('Device time zone: UTC+02:00 all year');
@@ -178,6 +226,25 @@ describe('the effects in the debug report', () => {
 });
 
 describe('the effects setting', () => {
+  it('stays on with an empty list, which plays nothing and is written as it is', () => {
+    expect(normalizeConfig({ entities: ['sensor.a'], effects: [] }).effects).toEqual([]);
+    const form = toForm({ type: 'custom:chart-explorer-card', entities: ['sensor.a'], effects: [] });
+    expect(form.effects).toEqual([]);
+    expect(fromForm(form, { type: 'custom:chart-explorer-card', entities: ['sensor.a'] }, ['sensor.a']).effects).toEqual([]);
+  });
+
+  it('tells an effect of a later format from a faulty one, whatever fields it has', () => {
+    const newer = (value: unknown) => readPacks([value]).map((item) => item instanceof PackError && item.newer)[0];
+    expect([{ chart_explorer_effect: 2, id: 'later', kind: 'swarm', swarm: {} }, { ...bunny, chart_explorer_effect: 1.5 }].map(newer)).toEqual([true, true]);
+    expect([{ ...bunny, chart_explorer_effect: 0 }, { ...bunny, chart_explorer_effect: '2' }, { id: 'x' }, { ...bunny, onload: 'x' }, 'text', null].map(newer)).toEqual([false, false, false, false, false, false]);
+  });
+
+  it('reads the text the editor shows for a built-in effect, and names each item that does not fit', () => {
+    // The editor's Show the text button gives a built-in effect another id, since its own is taken.
+    for (const pack of PACKS) expect(readPack(JSON.parse(JSON.stringify({ ...pack, id: `my-${pack.id}`, name: `My ${pack.name}` }, null, 2))).id).toBe(`my-${pack.id}`);
+    expect(readPacks([sparks, { id: 'x' }, sparks, bunny]).map((item) => (item instanceof PackError ? item.where : item.id))).toEqual(['gold-rain', 'chart_explorer_effect', 'id', 'spring-hare']);
+  });
+
   it('never starts again before the duration is over, and takes the speed in per cent', () => {
     const made = normalizeConfig({ entities: ['sensor.a'] });
     expect([made.effectsDuration, made.effectsEvery, made.effectsSpeed]).toEqual([0.25, 5, 100]);
@@ -185,8 +252,7 @@ describe('the effects setting', () => {
     expect(normalizeConfig({ entities: ['sensor.a'], effects_duration: 5, effects_every: 4 }).effectsEvery).toBe(5);
     expect(normalizeConfig({ entities: ['sensor.a'], effects_speed: 5 }).effectsSpeed).toBe(25);
     expect(normalizeConfig({ entities: ['sensor.a'], effects_speed: 9000 }).effectsSpeed).toBe(400);
-    expect(normalizeConfig({ entities: ['sensor.a'], effects_speed: 'fast' as never }).effectsSpeed).toBe(160);
-    expect(() => normalizeConfig({ entities: ['sensor.a'], effects_speed: 'warp' as never })).toThrow(/effects_speed/);
+    expect(() => normalizeConfig({ entities: ['sensor.a'], effects_speed: 'fast' as never })).toThrow('effects_speed must be a number.');
   });
 
   it('keeps off through the editor, and drops the list when it is the default again', () => {
@@ -214,16 +280,13 @@ describe('the effects setting', () => {
     expect(() => normalizeConfig({ entities: ['sensor.a'], effects_packs: [bunny, { ...sparks, colors: ['red'] }] })).toThrow('Effect 2 of effects_packs does not fit the format: check colors[0].');
     expect(() => normalizeConfig({ entities: ['sensor.a'], effects_packs: Array(11).fill(sparks) })).toThrow(/at most 10/);
     expect(() => normalizeConfig({ entities: ['sensor.a'], effects_packs: [sparks, sparks] })).toThrow('Effect 2 of effects_packs does not fit the format: check id.');
+    expect(() => normalizeConfig({ entities: ['sensor.a'], effects_packs: [sparks, { chart_explorer_effect: 2, id: 'later', kind: 'swarm' }] })).toThrow('Effect 2 of effects_packs needs a newer version of the card.');
     expect(() => normalizeConfig({ entities: ['sensor.a'], effects_packs: 'x' as never })).toThrow(/effects_packs/);
   });
 
-  it('still reads the single words of the test builds', () => {
-    expect(normalizeConfig({ entities: ['sensor.a'], effects: 'seasonal' }).effects).toEqual([santa, fireworks]);
-    const one = normalizeConfig({ entities: ['sensor.a'], effects: 'santa' });
-    expect([one.effects, one.effectsOnDays]).toEqual([[santa], false]);
-    const form = toForm({ entities: ['sensor.a'], effects: 'fireworks' });
-    expect([form.effects, form.effects_on_days]).toEqual([['fireworks'], false]);
-    expect(fromForm(form, { entities: ['sensor.a'], effects: 'fireworks' }, ['sensor.a'])).toMatchObject({ effects: ['fireworks'], effects_on_days: false });
+  it('takes the effects as a list, not as one word', () => {
+    for (const word of ['santa', 'seasonal']) expect(() => normalizeConfig({ entities: ['sensor.a'], effects: word })).toThrow('effects must be a list.');
+    expect(normalizeConfig({ entities: ['sensor.a'], effects: ['santa'] }).effectsOnDays).toBe(true);
   });
 
   it('is written by the editor only when it differs from the default', () => {
@@ -240,5 +303,59 @@ describe('the effects setting', () => {
     const page = readFileSync(new URL('../docs/effects.md', import.meta.url), 'utf8');
     const examples = [...page.matchAll(/```json\n([\s\S]*?)```/g)].map((m) => JSON.parse(m[1]));
     expect(examples.map((example) => readPack(example).id)).toEqual(['gold-rain', 'paper-boat']);
+  });
+});
+
+describe('the rows of the effect list', () => {
+  const known = ['santa', 'fireworks', 'gold-rain'];
+  it('keeps every row where the user put it, ticked or not', () => {
+    expect(effectRows([], ['santa', 'fireworks'], known)).toEqual(known);
+    expect(effectRows(['gold-rain', 'fireworks', 'santa'], ['santa'], known)).toEqual(['gold-rain', 'fireworks', 'santa']);
+    expect(effectRows(['gold-rain', 'fireworks', 'santa'], [], known)).toEqual(['gold-rain', 'fireworks', 'santa']);
+  });
+  it('takes the play order from effects where the two disagree, and never fails on a stale list', () => {
+    expect(effectRows(['santa', 'gold-rain', 'fireworks'], ['fireworks', 'santa'], known)).toEqual(['fireworks', 'gold-rain', 'santa']);
+    expect(effectRows(['gone', 'fireworks', 'fireworks', 7], ['santa'], known)).toEqual(['fireworks', 'santa', 'gold-rain']);
+    expect(effectRows('x', ['fireworks'], known)).toEqual(known);
+    expect(effectRows([], ['gone', 'santa', 'santa'], known)).toEqual(known);
+  });
+  it('is saved by the editor and ignored by the card', () => {
+    const base = { type: 'custom:chart-explorer-card', entities: ['sensor.a'] };
+    expect(normalizeConfig({ ...base, effects_order: ['fireworks', 'santa'] }).effects.map((pack) => pack.id)).toEqual(['santa', 'fireworks']);
+    expect(fromForm({ ...toForm(base), effects: ['santa'], effects_order: ['fireworks', 'santa'] }, base, ['sensor.a'])).toMatchObject({ effects: ['santa'], effects_order: ['fireworks', 'santa'] });
+    expect('effects_order' in fromForm(toForm(base), base, ['sensor.a'])).toBe(false);
+    // The ticks kept while the card is off go the same way.
+    const off = fromForm({ ...toForm(base), effects: 'off', effects_ticked: ['fireworks'] }, base, ['sensor.a']);
+    expect(off).toMatchObject({ effects: 'off', effects_ticked: ['fireworks'] });
+    expect(toForm(off).effects_ticked).toEqual(['fireworks']);
+    expect('effects_ticked' in fromForm({ ...toForm(base), effects: 'off' }, base, ['sensor.a'])).toBe(false);
+    expect(normalizeConfig({ ...base, effects: 'off', effects_ticked: ['x'] }).effects).toEqual([]);
+    expect(redactConfig({ effects_ticked: ['Okapi', 'santa'] })).toEqual({ effects_ticked: ['text1', 'santa'] });
+    resetDebug();
+  });
+});
+
+describe('the text in the effect box', () => {
+  it('walks back and forward through its steps', () => {
+    let draft = setText(setText(newDraft('a'), 'ab'), '');
+    expect([draft.text, draft.past, draft.future]).toEqual(['', ['a', 'ab'], []]);
+    draft = undo(draft);
+    expect(draft.text).toBe('ab');
+    draft = undo(undo(undo(draft)));
+    expect([draft.text, draft.past]).toEqual(['a', []]);
+    draft = redo(draft);
+    expect([draft.text, draft.future, draft.base]).toEqual(['ab', [''], 'a']);
+    expect(setText(draft, 'x').future).toEqual([]);
+    expect(setText(draft, 'ab')).toBe(draft);
+  });
+  it('takes a run of typing as one step, and a pause or a button as a new one', () => {
+    let draft = setText(newDraft('a'), 'ab', 5000, true);
+    draft = setText(draft, 'abc', 5400, true);
+    expect(draft.past).toEqual(['a']);
+    draft = setText(draft, 'abcd', 7000, true);
+    expect(draft.past).toEqual(['a', 'abc']);
+    draft = setText(setText(draft, '', 7100), 'z', 7200, true);
+    expect(draft.past).toEqual(['a', 'abc', 'abcd', '']);
+    expect(undo(undo(draft)).text).toBe('abcd');
   });
 });

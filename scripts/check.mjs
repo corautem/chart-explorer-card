@@ -1563,6 +1563,17 @@ try {
       busyPx = await painted(busy.page);
     }
     check('effects: a visit plays on a card whose redraw is always pending', busyPx > 50, `${busyPx} px`);
+    // Leaving the page ends the visit and clears the timer that hides the note, so the note has to go with them.
+    const noteLeft = await busy.page.locator(card()).evaluate(async (el) => {
+      const shown = () => el.shadowRoot.querySelector('.effects-note') !== null;
+      const before = shown();
+      const { parentNode, nextSibling } = el;
+      el.remove();
+      parentNode.insertBefore(el, nextSibling);
+      await el.updateComplete;
+      return [before, shown()];
+    });
+    check('effects: a card taken off the page during a visit comes back without the note', noteLeft[0] && !noteLeft[1], JSON.stringify(noteLeft));
     await busy.context.close();
 
     const still = await open(santa, undefined, { reducedMotion: 'reduce' });
@@ -1646,15 +1657,26 @@ try {
     check('effects: the Effects tab lists Santa and fireworks, both ticked, with handles', (await editor.page.locator(`${ed} .effect-row.order-row input:checked`).count()) === 2 && (await editor.page.locator(`${ed} .effect-row .handle`).count()) === 2);
     check('effects: the paste box has its hint with one link, to the Effects category', (await editor.page.locator(`${ed} .effect-paste a`).evaluateAll((els) => els.length === 1 && els[0].href.startsWith('https://github.com/') && els[0].href.endsWith('/discussions/categories/effects') && els[0].rel.includes('noopener'))));
     await editor.page.screenshot({ path: `${OUT}/editor-effects.png` });
-    await editor.page.locator(`${ed} .effects-on`).click();
+    const browserBox = editor.page.locator(`${ed} [data-field="effects_browser"]`);
+    const savedBefore = await editor.page.locator('#saved-config').textContent();
+    const wasOff = (await browserBox.count()) === 1 && !(await browserBox.isChecked());
+    await browserBox.click();
     await editor.page.waitForTimeout(200);
-    check('effects: Turn on in the Effects tab lifts the browser switch and leaves', (await stored(editor.page)) === 'on' && (await editor.page.locator(`${ed} .effects-on`).count()) === 0);
-    check('effects: the Effects tab has no browser line while effects are on', (await editor.page.locator(`${ed} .effects-off`).count()) === 0 && !(await editor.page.locator(ed).evaluate((el) => el.shadowRoot.textContent.includes('in this browser'))));
+    check('effects: the browser switch sits under Effects on this card and shows off while the browser has effects off', wasOff && (await editor.page.locator(`${ed} [data-field="effects_on"], ${ed} [data-field="effects_browser"]`).evaluateAll((els) => els.map((el) => el.dataset.field).join())) === 'effects_on,effects_browser');
+    check('effects: the browser switch turns effects on at once and changes nothing in the config', (await stored(editor.page)) === 'on' && (await browserBox.isChecked()) && (await editor.page.locator('#saved-config').textContent()) === savedBefore);
+    await browserBox.click();
+    await editor.page.waitForTimeout(200);
+    check('effects: the browser switch turns them off again', (await stored(editor.page)) === 'off' && !(await browserBox.isChecked()));
+    await editor.page.locator(`${ed} [data-field="effects_on"]`).click();
+    await editor.page.waitForTimeout(300);
+    check('effects: the browser switch stays while the card has effects off', (await browserBox.count()) === 1 && (await editor.page.locator(`${ed} .effects-list`).count()) === 0);
     await editor.context.close();
 
     // The path a user takes: choose an effect in the editor and watch the card.
     const pick = await open('?editor=1&only=1&live=0&effects=default', { width: 1400, height: 1000 });
     const savedEffects = async () => JSON.parse((await pick.page.locator('#saved-config').textContent()) || '{}');
+    // Each row with the tick its box shows, which is what the user sees; the config is read apart from it.
+    const ticks = () => pick.page.locator(`${ed} .effect-row.order-row`).evaluateAll((rows) => rows.map((row) => [row.dataset.effect, row.querySelector('input').checked]));
     await pick.page.locator(`${ed} .tabs button`, { hasText: 'Effects' }).click();
     await pick.page.locator(`${ed} [data-effect="fireworks"] input`).click();
     await pick.page.locator(`${ed} [data-field="effects_on_days"]`).click();
@@ -1664,7 +1686,26 @@ try {
       pickPx = await painted(pick.page);
     }
     const picked = await savedEffects();
-    check('effects: Santa alone, every day, chosen in the editor plays on the card', pickPx > 50 && JSON.stringify(picked.effects) === '["santa"]' && picked.effects_on_days === false && (await pick.page.locator(`${ed} .effect-row .handle`).count()) === 0, `${pickPx} px, ${JSON.stringify(picked.effects)}`);
+    check('effects: Santa alone, every day, chosen in the editor plays on the card', pickPx > 50 && JSON.stringify(picked.effects) === '["santa"]' && picked.effects_on_days === false && JSON.stringify(await ticks()) === '[["santa",true],["fireworks",false]]', `${pickPx} px, ${JSON.stringify(picked.effects)}`);
+    // The browser switch and the card's own note are one setting: each shows what the other did, and the card stops and plays with it.
+    const browserSwitch = pick.page.locator(`${ed} [data-field="effects_browser"]`);
+    const onAtFirst = await browserSwitch.isChecked();
+    await pick.page.locator(card()).locator('.effects-note button').last().click();
+    await pick.page.waitForTimeout(300);
+    check('effects: Turn off in this browser on the card shows on the open editor\'s switch', onAtFirst && !(await browserSwitch.isChecked()) && (await pick.page.evaluate(() => localStorage.getItem('chart-explorer-card-effects'))) === 'off' && (await painted(pick.page)) === 0, `${onAtFirst} ${await painted(pick.page)} px`);
+    await browserSwitch.click();
+    let backPx = 0;
+    for (let i = 0; i < 40 && backPx <= 50; i++) {
+      await pick.page.waitForTimeout(200);
+      backPx = await painted(pick.page);
+    }
+    check('effects: the browser switch turned on makes the card play again', backPx > 50 && (await browserSwitch.isChecked()), `${backPx} px`);
+    await browserSwitch.click();
+    await pick.page.waitForTimeout(300);
+    const stoppedPx = await painted(pick.page);
+    await browserSwitch.click();
+    await pick.page.waitForTimeout(300);
+    check('effects: the browser switch turned off stops the card at once and saves nothing', stoppedPx === 0 && JSON.stringify(await savedEffects()) === JSON.stringify(picked), `${stoppedPx} px`);
     const slide = (name, value) => pick.page.locator(`${ed} [data-field="${name}"]`).evaluate((el, v) => { el.value = String(v); el.dispatchEvent(new Event('change')); }, value);
     check('effects: duration, time between starts and speed are sliders', (await pick.page.locator(`${ed} [data-field="effects_duration"], ${ed} [data-field="effects_every"], ${ed} [data-field="effects_speed"]`).evaluateAll((els) => els.filter((el) => el.type === 'range').length)) === 3);
     await slide('effects_duration', 7);
@@ -1689,18 +1730,28 @@ try {
     // A pasted effect: refused with the field that does not fit, then added, ticked and listed by its name.
     const rain = { chart_explorer_effect: 1, id: 'gold-rain', name: 'Gold & rain', kind: 'bursts', colors: ['#fdd835', '#fff'] };
     const paste = async (text) => {
+      if (!(await pick.page.locator(`${ed} #effect-pack`).count())) await pick.page.locator(`${ed} .effects-open`).click();
       await pick.page.locator(`${ed} #effect-pack`).fill(text);
       await pick.page.locator(`${ed} .effects-add`).click();
+      await pick.page.waitForTimeout(200);
+      // Add effect asks first; a text that does not fit never gets that far.
+      if (await pick.page.locator(`${ed} .effect-confirm`).count()) await pick.page.locator(`${ed} .effect-confirm .confirm`).click();
       await pick.page.waitForTimeout(300);
       return pick.page.locator(`${ed} .effect-pack-note`).textContent();
     };
     const badNote = await paste(JSON.stringify({ ...rain, colors: ['url(https://example.com/x)'] }));
     const textNote = await paste('<script>alert(1)</script>');
     check('effects: a pasted text that breaks the format is refused and nothing is saved', /colors\[0\]/.test(badNote) && /not the text of an effect/.test(textNote) && !('effects_packs' in (await savedEffects())), `${badNote} / ${textNote}`);
+    const laterNote = await paste(JSON.stringify({ chart_explorer_effect: 2, id: 'later', kind: 'swarm', swarm: {} }));
+    check('effects: a pasted effect of a later format gets the sentence about a newer card, and nothing is saved', /^\s*This effect needs a newer version of the card\.\s*$/.test(laterNote) && !('effects_packs' in (await savedEffects())), laterNote);
     const addedNote = await paste(JSON.stringify({ ...rain, extra: 1 }).replace(',"extra":1', ''));
     const added = await savedEffects();
-    check('effects: a pasted effect is added, ticked last and listed by its name', /Gold & rain/.test(addedNote) && JSON.stringify(added.effects) === '["santa","gold-rain"]' && added.effects_packs?.length === 1 && (await pick.page.locator(`${ed} [data-effect="pasted"] .row-name`).textContent()) === 'Gold & rain' && (await pick.page.locator(`${ed} #effect-pack`).inputValue()) === '', `${addedNote} ${JSON.stringify(added.effects)}`);
+    check('effects: a pasted effect is added, ticked last and listed by its name', /Gold & rain/.test(addedNote) && JSON.stringify(added.effects) === '["santa","gold-rain"]' && added.effects_packs?.length === 1 && (await pick.page.locator(`${ed} [data-effect="pasted"] .row-name`).textContent()) === 'Gold & rain' && (await pick.page.locator(`${ed} #effect-pack`).count()) === 0 && !('effects_order' in added), `${addedNote} ${JSON.stringify(added.effects)}`);
     await pick.page.screenshot({ path: `${OUT}/editor-effects-list.png` });
+    await pick.page.locator(`${ed} [data-effect="pasted"] .handle`).focus();
+    await pick.page.keyboard.press('ArrowUp');
+    await pick.page.waitForTimeout(400);
+    check('effects: a row moved past an unticked one keeps what plays and saves where the rows are', JSON.stringify((await savedEffects()).effects) === '["santa","gold-rain"]' && JSON.stringify((await savedEffects()).effects_order) === '["santa","gold-rain","fireworks"]' && JSON.stringify(await ticks()) === '[["santa",true],["pasted",true],["fireworks",false]]', JSON.stringify(await ticks()));
     await pick.page.locator(`${ed} [data-effect="pasted"] .handle`).focus();
     await pick.page.keyboard.press('ArrowUp');
     await pick.page.waitForTimeout(400);
@@ -1721,16 +1772,36 @@ try {
       await pick.page.keyboard.press('ArrowUp');
       await pick.page.waitForTimeout(400);
     }
+    // Rows stay where the user put them: unticked, ticked again, and when the editor is handed the saved config as on a reopen.
+    await pick.page.locator(`${ed} [data-effect="pasted"] input`).click();
+    await pick.page.waitForTimeout(300);
+    const unticked = await savedEffects();
+    await pick.page.locator(ed).evaluate((el, config) => el.setConfig(config), unticked);
+    await pick.page.waitForTimeout(300);
+    check('effects: an unticked row keeps its place, also after the editor opens again', JSON.stringify(unticked.effects) === '["santa"]' && JSON.stringify(unticked.effects_order) === '["gold-rain","santa","fireworks"]' && JSON.stringify(await ticks()) === '[["pasted",false],["santa",true],["fireworks",false]]', `${JSON.stringify(unticked.effects_order)} ${JSON.stringify(await ticks())}`);
+    await pick.page.locator(`${ed} [data-effect="fireworks"] .handle`).focus();
+    await pick.page.keyboard.press('ArrowUp');
+    await pick.page.waitForTimeout(300);
+    check('effects: an unticked row moves and its place is saved', JSON.stringify((await savedEffects()).effects_order) === '["gold-rain","fireworks","santa"]' && JSON.stringify((await savedEffects()).effects) === '["santa"]', JSON.stringify((await savedEffects()).effects_order));
+    await pick.page.locator(`${ed} [data-effect="fireworks"] .handle`).focus();
+    await pick.page.keyboard.press('ArrowDown');
+    await pick.page.locator(`${ed} [data-effect="pasted"] input`).click();
+    await pick.page.waitForTimeout(300);
+    check('effects: ticked again, the row plays from the place it kept', JSON.stringify((await savedEffects()).effects) === '["gold-rain","santa"]' && JSON.stringify(await ticks()) === '[["pasted",true],["santa",true],["fireworks",false]]', JSON.stringify(await ticks()));
     await pick.page.locator(`${ed} [data-field="effects_random"]`).click();
     await pick.page.waitForTimeout(300);
     check('effects: random order is saved', (await savedEffects()).effects_random === true);
     await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
     await pick.page.waitForTimeout(400);
     check('effects: the switch saves off, wipes the canvas and hides the other settings', (await savedEffects()).effects === 'off' && (await painted(pick.page)) === 0 && (await pick.page.locator(`${ed} .effects-list, ${ed} .effect-paste`).count()) === 0);
+    // The ticks are saved with off, so the editor opened again later still has them.
+    const savedOff = await savedEffects();
+    await pick.page.locator(ed).evaluate((el, config) => el.setConfig(config), savedOff);
+    await pick.page.waitForTimeout(300);
     await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
     await pick.page.waitForTimeout(400);
-    check('effects: the switch turned on again brings the ticked list back', JSON.stringify((await savedEffects()).effects) === '["gold-rain","santa"]' && (await pick.page.locator(`${ed} .effects-list`).count()) === 1, JSON.stringify((await savedEffects()).effects));
-    // The pasted effect plays: bursts go on the canvas over the chart.
+    check('effects: the switch turned on again brings the ticked list back, also after the editor opens again', JSON.stringify(savedOff.effects_ticked) === '["gold-rain","santa"]' && !('effects_ticked' in (await savedEffects())) && JSON.stringify((await savedEffects()).effects) === '["gold-rain","santa"]' && (await pick.page.locator(`${ed} .effects-list`).count()) === 1, JSON.stringify((await savedEffects()).effects));
+    // The pasted effect plays: bursts go on the canvas over the chart. Santa tows words and is in front too, so the report says which one played.
     let front = false;
     for (let i = 0; i < 60 && !front; i++) {
       // The test page scrolls as a whole, and a card scrolled out of view plays nothing: stay at the top, and press without scrolling to the button.
@@ -1738,27 +1809,141 @@ try {
       await pick.page.waitForTimeout(100);
       await pick.page.locator(`${ed} .effects-test`).dispatchEvent('click');
       await pick.page.waitForTimeout(500);
-      front = await pick.page.locator(card()).evaluate((el) => el.shadowRoot.querySelector('canvas.effects').classList.contains('front') && el._effects?._frame !== undefined);
+      front = await pick.page.locator(card()).evaluate((el) => el.shadowRoot.querySelector('canvas.effects').classList.contains('front') && el._effects?._frame !== undefined && globalThis[Symbol.for('chart-explorer-card.debug')]?.effects.has('playing a pasted effect'));
     }
     // A burst rises for a moment before anything of it shows.
     for (let i = 0; i < 10 && front && !(await painted(pick.page)); i++) await pick.page.waitForTimeout(200);
     check('effects: the pasted effect plays, over the chart', front && (await painted(pick.page)) > 0, `${await painted(pick.page)} px`);
-    await pick.page.locator(`${ed} [data-effect="pasted"] button.icon`).click();
+    await pick.page.locator(`${ed} [data-effect="pasted"] .effect-remove`).click();
     await pick.page.waitForTimeout(300);
     const removed = await savedEffects();
-    check('effects: removing a pasted effect takes it out of the list and the card', JSON.stringify(removed.effects) === '["santa"]' && !('effects_packs' in removed) && (await pick.page.locator(`${ed} .effect-row`).count()) === 2, JSON.stringify(removed.effects));
+    check('effects: removing a pasted effect takes it out of the list and the card', JSON.stringify(removed.effects) === '["santa"]' && !('effects_packs' in removed) && !('effects_order' in removed) && (await pick.page.locator(`${ed} .effect-row`).count()) === 2, JSON.stringify(removed.effects));
+    // The built-in effects have a bin too: it takes the row off this card's list, and the list's reset brings it back.
+    await pick.page.locator(`${ed} [data-effect="santa"] .effect-remove`).click();
+    await pick.page.waitForTimeout(300);
+    const noSanta = await savedEffects();
+    check('effects: the bin on a built-in effect takes its row off the list and the effect out of play', JSON.stringify(noSanta.effects) === '[]' && JSON.stringify(noSanta.effects_removed) === '["santa"]' && JSON.stringify(await ticks()) === '[["fireworks",false]]', JSON.stringify(noSanta));
+    // Off and on again takes the ticks from effects_ticked, which a card written by hand can leave at Santa and fireworks.
+    await pick.page.locator(ed).evaluate((el) => el.setConfig({ ...el._config, effects: 'off', effects_ticked: undefined }));
+    await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
+    await pick.page.waitForTimeout(300);
+    const backOn = await savedEffects();
+    check('effects: turning the card on again leaves a removed effect off the list', JSON.stringify(backOn.effects) === '["fireworks"]' && JSON.stringify(backOn.effects_removed) === '["santa"]' && JSON.stringify(await ticks()) === '[["fireworks",true]]', JSON.stringify(backOn));
+    await pick.page.locator(`${ed} [data-effect="fireworks"] .effect-remove`).click();
+    await pick.page.waitForTimeout(300);
+    const noneLeft = await savedEffects();
+    check('effects: with both built-in effects removed the list is empty and keeps its reset', JSON.stringify(noneLeft.effects) === '[]' && JSON.stringify(noneLeft.effects_removed) === '["santa","fireworks"]' && (await pick.page.locator(`${ed} .effect-row`).count()) === 0 && (await pick.page.locator(`${ed} .effects-list .field-reset`).count()) === 1, JSON.stringify(noneLeft));
+    await pick.page.screenshot({ path: `${OUT}/editor-effects-empty.png` });
     await pick.page.locator(`${ed} .effects-list .field-reset`).click();
     await pick.page.waitForTimeout(300);
-    check('effects: the list reset ticks Santa and fireworks again and then goes', !('effects' in (await savedEffects())) && (await pick.page.locator(`${ed} .effect-row.order-row`).count()) === 2 && (await pick.page.locator(`${ed} .effects-list .field-reset`).count()) === 0);
+    const plainNow = await savedEffects();
+    check('effects: the list reset brings Santa and fireworks back, ticked, and then goes', !['effects', 'effects_removed'].some((key) => key in plainNow) && JSON.stringify(await ticks()) === '[["santa",true],["fireworks",true]]' && (await pick.page.locator(`${ed} .effects-list .field-reset`).count()) === 0, JSON.stringify(plainNow));
+    // A card written by hand can name an effect in both lists. The card plays it, so it keeps its row through off and on.
+    await pick.page.locator(ed).evaluate((el) => el.setConfig({ ...el._config, effects: ['santa'], effects_removed: ['santa'] }));
+    for (let i = 0; i < 2; i++) {
+      await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
+      await pick.page.waitForTimeout(300);
+    }
+    const inBoth = await savedEffects();
+    check('effects: an effect named as played and as removed stays in play through off and on', JSON.stringify(inBoth.effects) === '["santa"]' && !('effects_removed' in inBoth) && JSON.stringify(await ticks()) === '[["santa",true],["fireworks",false]]', JSON.stringify(inBoth));
+    await pick.page.locator(`${ed} .effects-list .field-reset`).click();
+    await pick.page.waitForTimeout(300);
     await pick.page.locator(`${ed} [data-field="effects_on_days"]`).click();
     await pick.page.locator(`${ed} [data-field="effects_random"]`).click();
     await pick.page.waitForTimeout(400);
     const plain = await savedEffects();
-    check('effects: the default list, days and order leave nothing in the config', !['effects', 'effects_on_days', 'effects_random', 'effects_packs'].some((key) => key in plain), JSON.stringify(plain));
+    check('effects: the default list, days and order leave nothing in the config', !['effects', 'effects_on_days', 'effects_random', 'effects_packs', 'effects_order', 'effects_ticked', 'effects_removed'].some((key) => key in plain), JSON.stringify(plain));
     await pick.page.locator(`${ed} [data-effect="santa"] input`).click();
     await pick.page.locator(`${ed} [data-effect="fireworks"] input`).click();
     await pick.page.waitForTimeout(400);
-    check('effects: with nothing ticked the card is off', (await savedEffects()).effects === 'off' && (await pick.page.locator(`${ed} .effects-list`).count()) === 0);
+    // The sequence that went wrong in test build effects6: the second box showed the first one's tick, and its click turned the card off.
+    const afterBoth = await ticks();
+    check('effects: with nothing ticked the card stays on with an empty list', JSON.stringify((await savedEffects()).effects) === '[]' && JSON.stringify(afterBoth) === '[["santa",false],["fireworks",false]]' && (await pick.page.locator(`${ed} .effects-list`).count()) === 1, `${JSON.stringify((await savedEffects()).effects)} ${JSON.stringify(afterBoth)}`);
+    await pick.page.locator(`${ed} [data-effect="fireworks"] input`).click();
+    await pick.page.waitForTimeout(300);
+    check('effects: a tick on the second row plays that effect alone', JSON.stringify((await savedEffects()).effects) === '["fireworks"]' && JSON.stringify(await ticks()) === '[["santa",false],["fireworks",true]]', JSON.stringify(await ticks()));
+    await pick.page.locator(`${ed} [data-effect="fireworks"] input`).click();
+    await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
+    await pick.page.waitForTimeout(300);
+    const offNow = (await savedEffects()).effects;
+    await pick.page.locator(`${ed} [data-field="effects_on"]`).click();
+    await pick.page.waitForTimeout(300);
+    check('effects: the switch turned off and on again leaves the list empty', offNow === 'off' && JSON.stringify((await savedEffects()).effects) === '[]' && JSON.stringify(await ticks()) === '[["santa",false],["fireworks",false]]', `${offNow} ${JSON.stringify((await savedEffects()).effects)}`);
+    // The text of an effect in the box: Santa's comes with an id of its own, so Add effect takes it as a new effect.
+    const box = pick.page.locator(`${ed} #effect-pack`);
+    const tool = (name) => pick.page.locator(`${ed} .effect-tools .effect-${name}`);
+    const press = async (name) => { await tool(name).click(); await pick.page.waitForTimeout(150); return box.inputValue(); };
+    const type = (change) => box.evaluate((el, [from, to]) => { el.value = el.value.replace(from, to); el.dispatchEvent(new Event('input')); }, change);
+    check('effects: the box is closed until asked for, with its hint and a button to open it', (await box.count()) === 0 && (await pick.page.locator(`${ed} .effects-open`).textContent()).trim() === 'Add an effect' && (await pick.page.locator(`${ed} .effect-paste a`).count()) === 1);
+    await pick.page.locator(`${ed} [data-effect="santa"] .effect-show`).click();
+    await pick.page.waitForTimeout(300);
+    const shownText = await box.inputValue();
+    const topOf = async (selector) => (await pick.page.locator(`${ed} ${selector}`).first().boundingBox()).y;
+    check('effects: the box opens under the list, above the other settings', (await topOf('.effects-list')) < (await topOf('.effect-paste')) && (await topOf('.effect-paste')) < (await topOf('[data-field="effects_on_days"]')));
+    check('effects: a text just opened has nothing to undo, redo or reset', (await Promise.all(['undo', 'redo', 'reset'].map((name) => tool(name).isDisabled()))).every(Boolean) && !(await tool('copy').isDisabled()));
+    await type(['My Santa', 'Santa two']);
+    await pick.page.waitForTimeout(150);
+    const cleared = await press('clear');
+    const undone = await press('undo');
+    const undoneTwice = await press('undo');
+    const redone = await press('redo');
+    check('effects: Clear empties the box, and Undo and Redo walk the steps', cleared === '' && /Santa two/.test(undone) && undoneTwice === shownText && /Santa two/.test(redone), `${cleared.length} ${undone.length} ${undoneTwice.length} ${redone.length}`);
+    await box.focus();
+    await pick.page.keyboard.press('Control+z');
+    await pick.page.waitForTimeout(150);
+    const keyUndo = await box.inputValue();
+    await pick.page.keyboard.press('Control+y');
+    await pick.page.waitForTimeout(150);
+    check('effects: Ctrl+Z and Ctrl+Y do the same from the keyboard', keyUndo === shownText && /Santa two/.test(await box.inputValue()));
+    await tool('copy').click();
+    await pick.page.waitForTimeout(300);
+    const copyNote = await pick.page.locator(`${ed} .effect-pack-note`).textContent();
+    check('effects: Copy says whether the text was copied', copyNote === 'Text copied.' || /copy/i.test(copyNote), copyNote);
+    await pick.page.screenshot({ path: `${OUT}/editor-effects-box.png`, fullPage: true });
+    // Closing keeps a changed text: the row's button is marked, and the text is there when it opens again.
+    await tool('close').click();
+    await pick.page.waitForTimeout(200);
+    const marked = (await box.count()) === 0 && (await pick.page.locator(`${ed} [data-effect="santa"] .effect-show.edited`).count()) === 1;
+    await pick.page.locator(`${ed} .effects-open`).click();
+    await pick.page.waitForTimeout(200);
+    const fresh = await box.inputValue();
+    await box.fill('{"kept": 1}');
+    await tool('close').click();
+    await pick.page.waitForTimeout(200);
+    const keptLabel = (await pick.page.locator(`${ed} .effects-open`).textContent()).trim();
+    await pick.page.locator(`${ed} [data-effect="santa"] .effect-show`).click();
+    await pick.page.waitForTimeout(200);
+    check('effects: closing the box keeps a changed text, marked on its row, and a new text apart from it', marked && fresh === '' && keptLabel === 'Continue the new effect' && /Santa two/.test(await box.inputValue()) && !('effects_packs' in (await savedEffects())), `${marked} ${keptLabel}`);
+    check('effects: Reset puts the text back as it was opened, and Undo takes the reset back', (await press('reset')) === shownText && (await pick.page.locator(`${ed} [data-effect="santa"] .effect-show.edited`).count()) === 0 && /Santa two/.test(await press('undo')) && (await press('reset')) === shownText);
+    // Add effect asks first: Cancel saves nothing and keeps the box, Add effect saves and closes it.
+    await pick.page.locator(`${ed} .effects-add`).click();
+    await pick.page.waitForTimeout(200);
+    const askText = (await pick.page.locator(`${ed} .effect-confirm p`).textContent()).trim();
+    await pick.page.screenshot({ path: `${OUT}/editor-effects-ask.png`, fullPage: true });
+    await pick.page.locator(`${ed} .effect-confirm .cancel`).click();
+    await pick.page.waitForTimeout(200);
+    check('effects: Add effect asks first, and Cancel saves nothing', askText === 'Add My Santa to this card?' && !('effects_packs' in (await savedEffects())) && (await box.inputValue()) === shownText && (await pick.page.locator(`${ed} .effect-confirm`).count()) === 0, askText);
+    await pick.page.locator(`${ed} .effects-add`).click();
+    await pick.page.locator(`${ed} .effect-confirm .confirm`).click();
+    await pick.page.waitForTimeout(300);
+    const copied = await savedEffects();
+    check('effects: the text of Santa shows in the box and is added as an effect of its own, last in the list', /"id": "my-santa"/.test(shownText) && shownText.split('\n').length > 10 && JSON.stringify(copied.effects) === '["my-santa"]' && copied.effects_packs?.[0]?.name === 'My Santa' && (await box.count()) === 0 && JSON.stringify(await ticks()) === '[["santa",false],["fireworks",false],["pasted",true]]', `${shownText.length} characters, ${JSON.stringify(copied.effects)}`);
+    await pick.page.locator(`${ed} [data-effect="pasted"] .effect-show`).click();
+    await pick.page.waitForTimeout(300);
+    await type(['My Santa', 'Santa again']);
+    await pick.page.locator(`${ed} .effects-add`).click();
+    await pick.page.waitForTimeout(200);
+    const replaceText = (await pick.page.locator(`${ed} .effect-confirm p`).textContent()).trim();
+    await pick.page.locator(`${ed} .effect-confirm .confirm`).click();
+    await pick.page.waitForTimeout(300);
+    const changed = await savedEffects();
+    check('effects: a shown text changed and added again replaces the effect, after asking', replaceText === 'Replace Santa again on this card with this text?' && changed.effects_packs?.length === 1 && changed.effects_packs[0].name === 'Santa again' && JSON.stringify(changed.effects) === '["my-santa"]' && (await pick.page.locator(`${ed} [data-effect="pasted"] .row-name`).textContent()) === 'Santa again', replaceText);
+    await pick.page.locator(`${ed} .effects-open`).click();
+    await pick.page.waitForTimeout(200);
+    check('effects: the kept new text is still in its box', (await box.inputValue()) === '{"kept": 1}');
+    await press('clear');
+    await tool('close').click();
+    await pick.page.screenshot({ path: `${OUT}/editor-effects-text.png`, fullPage: true });
     await pick.page.locator(`${ed} .tabs button`, { hasText: 'Data' }).click();
     await pick.page.locator(`${ed} .debug-report`).first().click();
     await pick.page.waitForTimeout(400);
@@ -1766,6 +1951,20 @@ try {
     check('effects: the debug report says what the effects did and names no time zone', /Effects on this page: [^\n]*playing santa/.test(reportText) && /playing a pasted effect/.test(reportText) && !/gold/i.test(reportText) && /Effects: browser switch/.test(reportText) && /Device time zone: UTC/.test(reportText), reportText.match(/Effects[^\n]*/g)?.join(' / '));
     check('effects: the editor path logs no error', pick.errors.length === 0, pick.errors.join(' | '));
     await pick.context.close();
+
+    // An item the card refuses, as YAML can hold: the editor still opens, names it and offers its bin.
+    // The test page builds the card first and stops at its error, so the editor is handed the config itself, as Home Assistant does.
+    const broken = await open('?editor=1&only=1&live=0', { width: 1400, height: 1000 });
+    await broken.page.locator(ed).evaluate((el) => el.setConfig({ ...el._config, effects: ['half-written', 'santa', 'santa'], effects_packs: [{ chart_explorer_effect: 1, id: 'gold-rain', name: 'Gold rain', kind: 'bursts', colors: ['#fdd835'] }, { id: 'half-written' }] }));
+    await broken.page.locator(`${ed} .tabs button`, { hasText: 'Effects' }).click();
+    await broken.page.waitForTimeout(300);
+    const badText = await broken.page.locator(`${ed} [data-effect="bad"] .effect-bad`).textContent().catch(() => '');
+    await broken.page.screenshot({ path: `${OUT}/editor-effects-bad.png` });
+    await broken.page.locator(`${ed} [data-effect="bad"] .effect-remove`).click();
+    await broken.page.waitForTimeout(300);
+    const mended = JSON.parse((await broken.page.locator('#saved-config').textContent()) || '{}');
+    check('effects: an item that does not fit the format has a row naming it, and its bin removes only it', /^2\. .*chart_explorer_effect/.test(badText) && mended.effects_packs?.length === 1 && mended.effects_packs[0].id === 'gold-rain' && (await broken.page.locator(`${ed} [data-effect="bad"]`).count()) === 0, badText);
+    await broken.context.close();
   }
 
   // ---- F15: no ResizeObserver loop error at 360 px ----
@@ -1932,7 +2131,7 @@ try {
     const setCard = (config) => page.evaluate((arg) => document.querySelector(arg.sel).setConfig({ type: 'custom:chart-explorer-card', default_range: '24h', ...arg.config }), { sel: card(), config });
     // Reads the canvas where the line is drawn: for points of the series clear of the threshold's
     // pixel row, does a pixel within two pixels of the point have the colour of its side?
-    const probe = (keyRe, threshold, hi, lo) => page.evaluate((arg) => {
+    const probe = (keyRe, threshold, hi, lo, calm = 10) => page.evaluate((arg) => {
       const chart = document.querySelector(arg.sel)._chart;
       const series = chart.getOption().series.find((s) => new RegExp(arg.keyRe).test(String(s.id)));
       const ctx = chart.getDom().querySelector('canvas').getContext('2d');
@@ -1948,7 +2147,7 @@ try {
         const x = Math.round(chart.convertToPixel({ xAxisIndex: 0 }, point[0]));
         const y = Math.round(at(point));
         // Thin peaks are only partly covered by the stroke, so only points on a calm stretch are read.
-        if (!(Math.abs(at(series.data[i - 1]) - y) < 10 && Math.abs(at(series.data[i + 1]) - y) < 10)) return;
+        if (!(Math.abs(at(series.data[i - 1]) - y) < arg.calm && Math.abs(at(series.data[i + 1]) - y) < arg.calm)) return;
         if (!chart.containPixel({ gridIndex: 0 }, [x, y]) || Math.abs(y - edge) < 6) return;
         if (livePixel && Math.hypot(x - livePixel[0], y - livePixel[1]) < 9) return;
         (y < edge ? seen.above : seen.below).push([x, y]);
@@ -1965,7 +2164,7 @@ try {
         return { n: picked.length, ok: picked.filter(([x, y]) => matches(x, y, rgb)).length };
       };
       return { edge, above: sample(seen.above, arg.hi), below: sample(seen.below, arg.lo), total: [seen.above.length, seen.below.length], live: Boolean(livePixel) };
-    }, { sel: card(), keyRe, threshold, hi, lo });
+    }, { sel: card(), keyRe, threshold, hi, lo, calm });
     const RED = [255, 0, 0];
     const BLUE = [0, 0, 255];
     const sides = (r) => r.above.n >= 3 && r.below.n >= 3 && r.above.ok === r.above.n && r.below.ok === r.below.n;
@@ -2017,7 +2216,8 @@ try {
     const setWrap = (flex) => page.evaluate((arg) => { document.querySelector(arg.sel).shadowRoot.querySelector('.chart-wrap').style.flex = arg.flex; }, { sel: card(), flex });
     await setWrap('0 0 460px');
     await page.waitForTimeout(800);
-    const taller = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE);
+    // A taller chart spreads the same line over more pixels, so a calm stretch is allowed more of them.
+    const taller = await probe('^0:sensor\\.demo_house_power$', middle, RED, BLUE, 20);
     const gradient = await gradientEdge();
     check('the colour edge follows the axis when only the chart height changes', Math.abs(taller.edge - dragged.edge) > 10 && drawnRight(taller, gradient), JSON.stringify({ was: dragged.edge, gradient, taller }));
     await setWrap('');

@@ -34,6 +34,10 @@ export interface Pack {
   sprite?: Sprite;
   drop?: Sprite;
   colors?: string[];
+  /** A rider tows them on a banner; bursts form them with one more burst. */
+  words?: string;
+  /** Over the chart, or under its lines and bars. Left out, bursts and effects with words play over it and other riders under it. */
+  layer?: 'front' | 'behind';
 }
 
 // Drawn in a box 48 wide and 32 high, facing right, standing on y = 32.
@@ -59,9 +63,23 @@ const GIFT: Shape[] = [
 
 /** The built-in effects, in the same format as a pasted one. */
 export const PACKS: readonly Pack[] = [
-  { chart_explorer_effect: 1, id: 'santa', name: 'Santa', dates: ['12-24/12-25'], kind: 'rider', sprite: { width: 48, height: 32, shapes: SLED }, drop: { width: 14, height: 12, shapes: GIFT } },
-  { chart_explorer_effect: 1, id: 'fireworks', name: 'Fireworks', dates: ['12-31/01-01'], kind: 'bursts', colors: ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'] },
+  { chart_explorer_effect: 1, id: 'santa', name: 'Santa', dates: ['12-24/12-25'], kind: 'rider', sprite: { width: 48, height: 32, shapes: SLED }, drop: { width: 14, height: 12, shapes: GIFT }, words: 'Merry Christmas' },
+  { chart_explorer_effect: 1, id: 'fireworks', name: 'Fireworks', dates: ['12-31/01-01'], kind: 'bursts', colors: ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#8e24aa'], words: 'Happy New Year' },
 ];
+/** Each item of effects_packs as its effect, or as the error naming what does not fit; an id used twice counts, since the list could only ever play the first. */
+export function readPacks(items: readonly unknown[]): (Pack | PackError)[] {
+  const ids = new Set<string>();
+  return items.map((item) => {
+    try {
+      const pack = readPack(item);
+      if (ids.has(pack.id)) throw new PackError('id');
+      ids.add(pack.id);
+      return pack;
+    } catch (error) {
+      return error instanceof PackError ? error : new PackError('effect');
+    }
+  });
+}
 /** Pasted effects one card keeps. */
 export const PACK_LIMIT = 10;
 /** Characters of a pasted effect's text; the built-in Santa is about 1,100. */
@@ -77,9 +95,9 @@ export function onDay(pack: Pack, now: Date): boolean {
   });
 }
 
-/** A pasted effect that breaks the format; `where` is the field, in the format's own fixed words. */
+/** A pasted effect that breaks the format; `where` is the field, in the format's own fixed words; `newer` marks an effect of a later format. */
 export class PackError extends Error {
-  constructor(public readonly where: string) {
+  constructor(public readonly where: string, public readonly newer = false) {
     super(`effect: ${where}`);
   }
 }
@@ -91,6 +109,8 @@ const NAME = /^[^\x00-\x1f\x7f<>]+$/;
 /** Characters of path in one drawing, all shapes together; the built-in sled has 332 and its present 75. */
 const SPRITE_ROOM = 3000;
 const DROP_ROOM = 400;
+/** Characters of the words: a banner of this length still fits a narrow card. */
+const WORDS_ROOM = 30;
 const DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /**
@@ -134,11 +154,14 @@ export function readPack(value: unknown): Pack {
     };
   };
 
-  const raw = object(value, 'effect', ['chart_explorer_effect', 'id', 'name', 'author', 'dates', 'kind', 'sprite', 'drop', 'colors']);
+  // A later format has a higher number and may have fields this one does not know, so the number is read before the fields.
+  const format = (value as { chart_explorer_effect?: unknown } | null)?.chart_explorer_effect;
+  if (typeof format === 'number' && format > 1) throw new PackError('chart_explorer_effect', true);
+  const raw = object(value, 'effect', ['chart_explorer_effect', 'id', 'name', 'author', 'dates', 'kind', 'sprite', 'drop', 'colors', 'words', 'layer']);
   if (raw.chart_explorer_effect !== 1) fail('chart_explorer_effect');
   const id = text(raw.id, 'id', 30, /^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-  // The built-in names, and the words the effects option reads on its own.
-  if (['off', 'seasonal', ...PACKS.map((pack) => pack.id)].includes(id)) fail('id');
+  // The built-in names, and off, the word the effects option reads on its own.
+  if (['off', ...PACKS.map((pack) => pack.id)].includes(id)) fail('id');
   const kind = raw.kind === 'rider' || raw.kind === 'bursts' ? raw.kind : fail('kind');
   for (const key of kind === 'rider' ? ['colors'] : ['sprite', 'drop']) if (raw[key] !== undefined) fail(key);
   return {
@@ -153,28 +176,35 @@ export function readPack(value: unknown): Pack {
     ...(kind === 'rider' && { sprite: sprite(raw.sprite, 'sprite', SPRITE_ROOM) }),
     ...(kind === 'rider' && raw.drop !== undefined && { drop: sprite(raw.drop, 'drop', DROP_ROOM) }),
     ...(kind === 'bursts' && { colors: list(raw.colors, 'colors', 12).map((entry, i) => text(entry, `colors[${i}]`, 7, COLOUR)) }),
+    ...(raw.words !== undefined && { words: text(raw.words, 'words', WORDS_ROOM, NAME).trim() || fail('words') }),
+    ...(raw.layer !== undefined && { layer: raw.layer === 'front' || raw.layer === 'behind' ? raw.layer : fail('layer') }),
   };
 }
 
 // ---- The switch for this browser, kept outside the card config ----
 
 const STORE = 'chart-explorer-card-effects';
+/** Where the choice is held while storage is blocked: on the window, which the card's file and the editor's share. */
+const unsaved = globalThis as { [STORE]?: 'on' | 'off' };
 
 /** "off" stops every card's effects in this browser; "on" means the note about them was answered. */
 export function browserEffects(): 'on' | 'off' | undefined {
   try {
     const saved = localStorage.getItem(STORE);
-    return saved === 'on' || saved === 'off' ? saved : undefined;
+    if (saved === 'on' || saved === 'off') return saved;
   } catch {
-    return undefined;
+    // Storage blocked: the choice made on this page, if any.
   }
+  return unsaved[STORE];
 }
 
 export function setBrowserEffects(value: 'on' | 'off'): void {
   try {
     localStorage.setItem(STORE, value);
+    delete unsaved[STORE];
   } catch {
-    // Storage blocked: the choice is not kept, and the note shows again at the next visit.
+    // Storage blocked: the choice holds until the page is reloaded, and the note shows again at the next visit.
+    unsaved[STORE] = value;
   }
 }
 
@@ -296,15 +326,15 @@ interface Leg {
   sit?: number;
 }
 
-/** One visit: in from a side, along a line or onto a bar when the chart has them, and out at the other side. */
-export function santaLegs(scene: Scene, width: number, dir: 1 | -1, random = Math.random, out = 60): Leg[] {
+/** One visit: in from a side, along a line or onto a bar when the chart has them, and out at the other side, tail further out there for what is pulled behind. */
+export function santaLegs(scene: Scene, width: number, dir: 1 | -1, random = Math.random, out = 60, tail = 0): Leg[] {
   const { plot } = scene;
   const w = plot.right - plot.left;
   const h = plot.bottom - plot.top;
-  const edge = (side: number): Point => [side < 0 ? -out : width + out, plot.top + (0.1 + 0.5 * random()) * h];
+  const edge = (side: number, far = out): Point => [side < 0 ? -far : width + far, plot.top + (0.1 + 0.5 * random()) * h];
   const via = (a: Point, b: Point): Point => [a[0] + (b[0] - a[0]) * (0.35 + 0.3 * random()), plot.top + (0.05 + 0.4 * random()) * h];
   const from = edge(-dir);
-  const to = edge(dir);
+  const to = edge(dir, out + tail);
   const stops: Leg[] = [];
   if (scene.lines.length) {
     const line = scene.lines[Math.floor(random() * scene.lines.length)];
@@ -336,11 +366,13 @@ interface Gift {
   floor: number;
 }
 
-function rider(scene: Scene, width: number, height: number, sprite: Sprite, drop: Sprite | undefined, gifts: Gift[]): Step {
+function rider(scene: Scene, width: number, height: number, sprite: Sprite, drop: Sprite | undefined, gifts: Gift[], words?: string): Step {
   const dir = Math.random() < 0.5 ? 1 : -1;
   // Every sprite is drawn at the same height on screen, whatever the size of its box.
   const scale = clamp(height * 0.15, 22, 40) / sprite.height;
-  const legs = santaLegs(scene, width, dir, Math.random, Math.max(60, sprite.width * scale));
+  const letters = clamp(height * 0.06, 10, 16);
+  // The way out is longer by the banner, taken at its widest, so the words are off the card before the pass ends. The way in is not: the banner follows the sprite, and a longer one would start the pass with seconds of nothing.
+  const legs = santaLegs(scene, width, dir, Math.random, Math.max(60, sprite.width * scale), words ? (words.length * 0.75 + 2) * letters : 0);
   const pace = clamp((scene.plot.right - scene.plot.left) * 0.22, 70, 170);
   // A new distance to the next present after each one, so they do not land in a row of equal steps.
   const spacing = () => between(50, 130);
@@ -367,6 +399,49 @@ function rider(scene: Scene, width: number, height: number, sprite: Sprite, drop
     ctx.save();
     ctx.translate(present.x, present.y);
     if (drop) draw(ctx, drop, scale * 1.1);
+    ctx.restore();
+  };
+
+  let font: string | undefined;
+  /** The words on a banner waving behind the sprite: never mirrored, so they read the same both ways. */
+  const banner = (ctx: CanvasRenderingContext2D, y: number) => {
+    if (!words) return;
+    // A canvas does not take the card's font by itself.
+    font ??= `600 ${letters}px ${getComputedStyle(ctx.canvas).fontFamily || 'sans-serif'}`;
+    ctx.save();
+    ctx.translate(pos[0], y - sprite.height * scale * 0.45);
+    ctx.font = font;
+    const long = ctx.measureText(words).width + letters;
+    const half = sprite.width * scale * 0.5;
+    const near = -dir * (half + letters);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#8d6e63';
+    ctx.beginPath();
+    ctx.moveTo(-dir * half * 0.8, 0);
+    ctx.lineTo(near, 0);
+    ctx.stroke();
+    // Its own plate, so the words read on a light and on a dark card.
+    ctx.lineWidth = 1.5;
+    ctx.fillStyle = '#fffdf5';
+    ctx.strokeStyle = '#b71c1c';
+    const left = dir > 0 ? near - long : near;
+    // The cloth ripples away from the rope, where it is held still.
+    const wave = (x: number) => Math.sin(time * 5 - Math.abs(x - near) / (letters * 2)) * letters * 0.2 * Math.min(1, Math.abs(x - near) / (letters * 2));
+    ctx.beginPath();
+    for (let i = 0; i <= 20; i++) ctx.lineTo(left + (long * i) / 20, wave(left + (long * i) / 20) - letters * 0.85);
+    for (let i = 20; i >= 0; i--) ctx.lineTo(left + (long * i) / 20, wave(left + (long * i) / 20) + letters * 0.85);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#b71c1c';
+    ctx.textBaseline = 'middle';
+    // Letter by letter, so each one rides the wave under it.
+    let x = left + letters / 2;
+    for (const letter of words) {
+      const wide = ctx.measureText(letter).width;
+      ctx.fillText(letter, x, wave(x + wide / 2) + letters * 0.05);
+      x += wide;
+    }
     ctx.restore();
   };
 
@@ -418,8 +493,10 @@ function rider(scene: Scene, width: number, height: number, sprite: Sprite, drop
       }
     }
     const flying = sitting <= 0 && !legs[leg]?.ride;
+    const y = pos[1] + (flying ? Math.sin(time * 3) * 3 : 0);
+    banner(ctx, y);
     ctx.save();
-    ctx.translate(pos[0], pos[1] + (flying ? Math.sin(time * 3) * 3 : 0));
+    ctx.translate(pos[0], y);
     ctx.scale(dir, 1);
     ctx.rotate(sitting > 0 ? 0 : angle);
     draw(ctx, sprite, scale);
@@ -442,8 +519,42 @@ export function peaks(scene: Scene, count: number, random = Math.random): Point[
   );
 }
 
-function bursts(scene: Scene, colors: readonly string[]): Step {
+/** The words as spots for sparks to fly to, in one or two lines sized to the plot; each spot with its line, and the size of a spark. */
+function wordSpots(scene: Scene, words: string): { spots: [x: number, y: number, line: number][]; size: number } {
+  const { plot } = scene;
+  const w = Math.floor(plot.right - plot.left);
+  const h = Math.floor(plot.bottom - plot.top);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, w);
+  canvas.height = Math.max(1, h);
+  const off = canvas.getContext('2d');
+  if (!off) return { spots: [], size: 0 };
+  // Two lines, parted at the space nearest the middle.
+  const cut = [...words.matchAll(/ /g)].map((space) => space.index).sort((a, b) => Math.abs(a - words.length / 2) - Math.abs(b - words.length / 2))[0];
+  const lines = cut === undefined ? [words] : [words.slice(0, cut), words.slice(cut + 1)];
+  off.font = 'bold 100px sans-serif';
+  const widest = Math.max(1, ...lines.map((line) => off.measureText(line).width));
+  const px = Math.min(64, (w * 86) / widest, (h * 0.6) / (lines.length * 1.15));
+  off.font = `bold ${px}px sans-serif`;
+  off.textAlign = 'center';
+  off.textBaseline = 'middle';
+  const first = h * 0.42 - (lines.length - 1) * px * 0.575;
+  lines.forEach((line, i) => off.fillText(line, w / 2, first + i * px * 1.15));
+  const data = off.getImageData(0, 0, canvas.width, canvas.height).data;
+  const gap = Math.max(2, Math.round(px / 19));
+  const spots: [number, number, number][] = [];
+  for (let y = 0; y < canvas.height; y += gap) for (let x = 0; x < canvas.width; x += gap) if (data[(y * canvas.width + x) * 4 + 3] > 128) spots.push([plot.left + x, plot.top + y, y > first + px * 0.575 ? 1 : 0]);
+  // Every spot is drawn on each frame.
+  const keep = Math.ceil(spots.length / 900);
+  return { spots: spots.filter((_, i) => i % keep === 0), size: gap * 0.55 };
+}
+
+function bursts(scene: Scene, colors: readonly string[], words?: string): Step {
   const h = scene.plot.bottom - scene.plot.top;
+  // The burst of the words rises from the middle while the others still go up around it.
+  const middle: Point = [(scene.plot.left + scene.plot.right) / 2, scene.plot.top + h * 0.42];
+  let word = words ? -2.5 : Infinity;
+  let made: ReturnType<typeof wordSpots> | undefined;
   const rockets = peaks(scene, 6).map(([x, y], i) => ({ x, y, burst: Math.max(45, y - between(0.2, 0.55) * h), wait: i * 0.9 + between(0, 0.5), color: pick(colors) }));
   const sparks: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
   const dot = (ctx: CanvasRenderingContext2D, x: number, y: number, r: number) => {
@@ -483,7 +594,29 @@ function bursts(scene: Scene, colors: readonly string[]): Step {
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
-    return rockets.some((rocket) => rocket.y !== -1) || sparks.some((spark) => spark.life > 0);
+    if (words) {
+      word += dt;
+      // 0.7 s up, 0.7 s out to the letters, 3.5 s to read them, then they fall.
+      const out = word - 0.7;
+      if (word >= 0 && out < 0) {
+        ctx.fillStyle = colors[0];
+        dot(ctx, middle[0], scene.plot.bottom - (scene.plot.bottom - middle[1]) * (word / 0.7), 2.5);
+      } else if (out >= 0) {
+        made ??= wordSpots(scene, words);
+        const spread = 1 - (1 - Math.min(1, out / 0.7)) ** 3;
+        made.spots.forEach(([x, y, line], i) => {
+          const fall = Math.max(0, out - 4.2 - (i % 7) * 0.1);
+          const alpha = clamp(1.3 - fall * 1.1, 0, 1) * (0.75 + 0.25 * Math.sin(word * 12 + x));
+          if (alpha <= 0) return;
+          ctx.globalAlpha = alpha;
+          // The second line in a colour from the middle of the list, to part it from the first.
+          ctx.fillStyle = colors[(line * Math.ceil(colors.length / 2)) % colors.length];
+          dot(ctx, middle[0] + (x - middle[0]) * spread, middle[1] + (y - middle[1]) * spread + 60 * fall * fall, made!.size);
+        });
+        ctx.globalAlpha = 1;
+      }
+    }
+    return word < 7 || rockets.some((rocket) => rocket.y !== -1) || sparks.some((spark) => spark.life > 0);
   };
 }
 
@@ -663,9 +796,10 @@ export class EffectsController {
     canvas.height = Math.round(height * ratio);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     let scene = this._host.scene();
-    canvas.classList.toggle('front', pack.kind === 'bursts');
+    // Unless the effect says where it plays: words must read on any chart, and bursts would not show behind a filled one.
+    canvas.classList.toggle('front', pack.layer ? pack.layer === 'front' : pack.kind === 'bursts' || Boolean(pack.words));
     const gifts: Gift[] = [];
-    const pass = () => (pack.sprite ? rider(scene, width, height, pack.sprite, pack.drop, gifts) : bursts(scene, pack.colors ?? ['#fdd835']));
+    const pass = () => (pack.sprite ? rider(scene, width, height, pack.sprite, pack.drop, gifts, pack.words) : bursts(scene, pack.colors ?? ['#fdd835'], pack.words));
     // The debug report holds fixed words only, so a pasted effect goes unnamed.
     const label = PACKS.includes(pack) ? pack.id : 'a pasted effect';
     let step = pass();

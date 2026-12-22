@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- A made-up drawing saved the way Inkscape saves: a layer moved by a transform, colours in style, a large page. -->
+<svg width="210mm" height="297mm" viewBox="0 0 210 297" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd">
+  <sodipodi:namedview pagecolor="#ffffff" inkscape:zoom="2" />
+  <defs><linearGradient id="sky"><stop offset="0" stop-color="#fff" /></linearGradient></defs>
+  <g inkscape:label="Layer 1" inkscape:groupmode="layer" transform="translate(40,120)">
+    <path d="m 10,40 h 80 l -12,18 H 22 Z" style="fill:#8d6e63;stroke:#4e342e;stroke-width:1" />
+    <rect x="46" y="2" width="4" height="38" rx="1" style="fill:saddlebrown" />
+    <path d="M 52,6 C 70,14 78,26 80,38 H 52 Z" style="fill:rgb(255,255,255);stroke:#90a4ae" />
+    <g transform="rotate(-8 40 30)">
+      <polygon points="44,10 44,36 18,36" fill="#ef5350" />
+    </g>
+    <ellipse cx="50" cy="1" rx="3" ry="2" fill="gold" />
+    <path d="M 0,60 q 8,-6 16,0 t 16,0 t 16,0 t 16,0 t 16,0 t 16,0" style="fill:none;stroke:#4fc3f7" />
+    <text x="20" y="80">Boat</text>
+  </g>
+</svg>

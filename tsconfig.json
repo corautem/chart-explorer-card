@@ -15,5 +15,6 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true
   },
-  "include": ["src", "dev", "test", "vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "dev", "test", "tools", "vite.config.ts", "vitest.config.ts"],
+  "exclude": ["tools/effect-maker/vite.config.ts"]
 }

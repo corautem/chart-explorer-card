@@ -1,6 +1,6 @@
 {
   "name": "chart-explorer-card",
-  "version": "0.10.2",
+  "version": "1.0.0",
   "description": "Home Assistant dashboard card: lines, stacked areas, bars, pie, heatmap and state timelines with a time-range toolbar, drag and pinch zoom, and CSV/PNG export.",
   "license": "GPL-3.0-only",
   "private": true,
@@ -10,6 +10,8 @@
   },
   "scripts": {
     "dev": "vite",
+    "maker": "vite --config tools/effect-maker/vite.config.ts",
+    "build:maker": "vite build --config tools/effect-maker/vite.config.ts",
     "build": "tsc --noEmit && vite build && vite build --mode editor && node scripts/size-report.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test-all-zones.mjs",

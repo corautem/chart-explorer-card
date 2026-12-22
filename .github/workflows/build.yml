@@ -23,6 +23,30 @@ jobs:
       # Unit tests in four time zones. The browser checks (npm run check) need Chromium and run locally.
       - run: npm test
       - run: npm run build
+      # The effect maker is one page built from the card's own code, so a change that breaks it shows here.
+      - run: npm run build:maker
+      # On a push to main the page is handed to the pages job. It is kept out of the release files, which HACS copies into every install.
+      - if: github.event_name == 'push'
+        run: mkdir -p site/effect-maker && cp dev-output/effect-maker/effect-maker.html site/effect-maker/index.html
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  pages:
+    # Publishes the effect maker on the repository's GitHub Pages site, under /effect-maker/. Pages must be on, with GitHub Actions as its source.
+    if: github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}effect-maker/
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5
 
   hacs:
     # HACS looks for the card in the latest release, so on a release this waits until the files are attached.

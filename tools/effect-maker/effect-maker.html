@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Effect maker for Chart Explorer Card</title>
+    <link rel="icon" href="data:," />
+    <script>
+      // Says on the page why it stopped, for a reader who has no developer tools open.
+      window.addEventListener('error', function (event) {
+        var line = document.getElementById('asleep');
+        if (line) line.textContent = 'The page stopped with an error: ' + event.message + ' (line ' + event.lineno + ', column ' + event.colno + ').';
+      });
+    </script>
+    <style>
+      /* Paper, ink and one loud colour: thick outlines, hard shadows, nothing soft. */
+      body { margin: 0; padding: 22px 26px 40px; font: 14px/1.45 ui-rounded, 'Segoe UI', system-ui, sans-serif; color: var(--ink); --ink: #1b1b1f; --paper: #f3ecdf; --panel: #fffdf8; --soft: #5d5a55; --pop: #ffd23f; --hot: #ff5a36; --good: #3fbf6b; --pick: #ff2d95; --note: #fff1b8;
+        background: var(--paper) radial-gradient(rgba(27, 27, 31, 0.13) 1px, transparent 1.5px) 0 0 / 18px 18px; }
+      body.dark { --ink: #f3ecdf; --paper: #16161a; --panel: #23232a; --soft: #aba69c; --note: #4a3f12; color-scheme: dark; background-image: radial-gradient(rgba(243, 236, 223, 0.1) 1px, transparent 1.5px); }
+      h1 { font-size: 34px; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; margin: 0 0 8px; }
+      h1 mark { display: inline-block; padding: 0 10px; color: #1b1b1f; background: var(--pop); border: 2px solid var(--ink); border-radius: 10px; transform: rotate(-2deg); box-shadow: 3px 3px 0 var(--ink); }
+      h1 + p { max-width: 70ch; margin: 0; color: var(--soft); }
+      h2 { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; margin: 0 0 12px; }
+      h2 b { flex: none; display: grid; place-items: center; width: 30px; height: 30px; color: #1b1b1f; background: var(--pop); border: 2px solid var(--ink); border-radius: 50%; }
+      h3 { font-size: 14px; margin: 16px 0 4px; }
+      #page { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 22px; margin-top: 20px; }
+      @media (max-width: 980px) { #page { grid-template-columns: minmax(0, 1fr); } }
+      .form, .side { display: flex; flex-direction: column; gap: 22px; }
+      section, details { background: var(--panel); border: 2px solid var(--ink); border-radius: 14px; padding: 16px 18px; box-shadow: 5px 5px 0 var(--ink); }
+      /* The chart stays in sight while the drawing under way is longer than the window. */
+      @media (min-width: 981px) and (min-height: 900px) { .side { position: sticky; top: 12px; align-self: start; } }
+      summary { cursor: pointer; font-weight: 800; }
+      label { display: block; margin: 6px 0; font-weight: 600; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+      .row label { margin: 0; }
+      .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 4px 14px; }
+      .fields label { display: flex; flex-direction: column; justify-content: flex-end; }
+      /* A row of its own, as wide as its longest choice: one column cuts the choices short. */
+      .fields label.wide { grid-column: 1 / -1; }
+      .fields label.wide select { align-self: flex-start; width: auto; max-width: 100%; }
+      input:not([type]), select, textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 3px; padding: 7px 9px; font: inherit; font-weight: 400; color: inherit; background: transparent; border: 2px solid var(--ink); border-radius: 9px; }
+      /* The list a select opens takes its colours from the box. */
+      select { background: var(--panel); }
+      textarea { font: 12px/1.45 ui-monospace, Consolas, monospace; resize: vertical; }
+      /* The result reads as what it is: text for a machine. */
+      #text { color: #d7f7c2; background: #1b1b1f; border-color: #1b1b1f; }
+      body.dark #text { border-color: var(--ink); }
+      input[type='date'] { font: inherit; padding: 4px 6px; color: inherit; background: transparent; border: 2px solid var(--ink); border-radius: 9px; }
+      button, .button { display: inline-block; margin: 0; padding: 6px 12px; font: inherit; font-weight: 700; color: inherit; background: var(--panel); border: 2px solid var(--ink); border-radius: 10px; box-shadow: 2px 2px 0 var(--ink); cursor: pointer; transition: transform 0.06s, box-shadow 0.06s; }
+      button:hover:not(:disabled), .button:hover { transform: translate(-1px, -1px); box-shadow: 3px 3px 0 var(--ink); }
+      button:active:not(:disabled), .button:active { transform: translate(2px, 2px); box-shadow: none; }
+      @media (prefers-reduced-motion: reduce) { button, .button { transition: none; } }
+      /* Out of sight but still reached with the keyboard. */
+      .button { position: relative; color: #1b1b1f; background: var(--pop); }
+      .button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+      button.main { color: #1b1b1f; background: var(--hot); padding: 8px 22px; font-size: 16px; }
+      button:disabled { opacity: 0.4; box-shadow: none; cursor: default; }
+      :focus-visible, .button:focus-within, .seg label:focus-within { outline: 3px solid var(--pick); outline-offset: 2px; }
+      .hint { margin: 4px 0 8px; color: var(--soft); font-weight: 400; }
+      .note { margin: 10px 0; padding: 8px 12px; color: var(--ink); background: var(--note); border: 2px solid var(--ink); border-radius: 9px; transform: rotate(-0.3deg); }
+      /* Two or three choices side by side, as one piece. */
+      .seg { display: inline-flex; border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; box-shadow: 2px 2px 0 var(--ink); }
+      .seg > * { margin: 0; padding: 6px 14px; font-weight: 700; color: inherit; background: var(--panel); border: 0; border-radius: 0; box-shadow: none; cursor: pointer; }
+      .seg > * + * { border-left: 2px solid var(--ink); }
+      .seg > *:hover:not(:disabled), .seg > *:active:not(:disabled) { transform: none; box-shadow: none; }
+      .seg label { position: relative; }
+      .seg :focus-visible, .seg label:focus-within { outline-offset: -4px; }
+      .seg input[type='radio'] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+      .seg label:has(:checked), .seg [aria-selected='true'] { color: var(--panel); background: var(--ink); }
+      .head { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+      .head h2 { margin: 0; }
+      .tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+      /* The picture on the left, what it is made of on the right. */
+      .board { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 18px; align-items: start; }
+      @media (max-width: 1280px) { .board { grid-template-columns: minmax(0, 1fr); } }
+      .view { overflow: auto; max-height: 520px; border: 2px solid var(--ink); border-radius: 10px; background: #a9b0ba linear-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px) 0 0 / 16px 16px; background-image: linear-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.22) 1px, transparent 1px); }
+      .drawing svg { display: block; margin: 0 auto; }
+      .box { fill: none; stroke: #ffffff; stroke-width: 0.3; stroke-dasharray: 1.5 1.5; }
+      .ground { stroke: #1e7a34; stroke-width: 0.8; }
+      .shape { cursor: pointer; }
+      /* The picked shapes, and the drawing as it was before detail was taken out: the same thickness at every size. */
+      path.on, .before { fill: none; pointer-events: none; vector-effect: non-scaling-stroke; }
+      path.on { stroke: var(--pick); stroke-width: 3px; }
+      .before { stroke: #ffffff; stroke-width: 1px; opacity: 0.8; }
+      /* How much of the card's room the paths take. */
+      .meter { height: 12px; margin: 12px 0 4px; border: 2px solid var(--ink); border-radius: 99px; overflow: hidden; background: var(--panel); }
+      .meter i { display: block; height: 100%; background: var(--good); border-right: 2px solid var(--ink); }
+      .meter i.full { background: var(--hot); border-right: 0; }
+      input[type='range'] { display: block; width: 100%; vertical-align: middle; accent-color: var(--hot); }
+      .row label:has(input[type='range']) { flex: 1 1 220px; }
+      .layers h3 { margin-top: 0; }
+      .chip { width: 28px; height: 28px; padding: 0; border-radius: 50%; }
+      .chip[aria-pressed='true'] { outline: 3px solid var(--pick); outline-offset: 2px; }
+      .chosen { padding: 8px 10px; background: color-mix(in srgb, var(--pick) 16%, transparent); border: 2px solid var(--pick); border-radius: 10px; }
+      .shapes { margin: 8px 0 0; padding: 0 4px 4px 30px; max-height: 380px; overflow: auto; }
+      .shapes li { margin: 3px 0; padding: 2px 4px; border-radius: 8px; }
+      .shapes label { white-space: nowrap; }
+      .shapes li.on { background: color-mix(in srgb, var(--pick) 16%, transparent); }
+      .shapes label { display: inline-block; margin: 0 4px 0 2px; font-weight: 400; }
+      .shapes button, .swatch button { padding: 1px 6px; box-shadow: none; }
+      input[type='color'] { width: 34px; height: 26px; padding: 0; vertical-align: middle; background: none; border: 2px solid var(--ink); border-radius: 7px; cursor: pointer; }
+      .swatch { display: inline-flex; gap: 3px; align-items: center; }
+      #stage { position: relative; height: 280px; margin: 10px 0; border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; background: #ffffff; font-family: Roboto, system-ui, sans-serif; }
+      body.dark #stage { background: #1c1c1c; }
+      #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+      /* As in the card: the effect is under the chart's marks unless it is in front. */
+      #stage .effects.front { z-index: 1; }
+    </style>
+  </head>
+  <body>
+    <h1>Effect <mark>maker</mark> for Chart Explorer Card</h1>
+    <p>Fill in the form, open a drawing saved as SVG, and copy the text at the end into the card. Everything stays on this page: nothing is sent and nothing is loaded.</p>
+    <p class="note" id="asleep">The page's script has not run, so the form is missing. If this file is in the folder tools/effect-maker, it is the tool's source, which a browser cannot run: open dev-output/effect-maker/effect-maker.html instead. Otherwise the program showing this page does not run scripts: save the file to this computer's own disk and open it from there in a browser.</p>
+    <div id="page"></div>
+    <div id="stage"><canvas class="effects" aria-hidden="true"></canvas><canvas class="chart" aria-hidden="true"></canvas></div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

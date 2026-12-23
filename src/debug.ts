@@ -241,7 +241,8 @@ function redactAny(value: unknown, key: string, colour = false): unknown {
     const textKeyed = TEXT_KEYED.has(key);
     return Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([k, v]) => [
-        textKeyed || !knownKey(k) ? textPlaceholder(k) : k,
+        // A state key keeps its *, so a report still shows which keys are patterns.
+        textKeyed ? k.split('*').map((part) => part && textPlaceholder(part)).join('*') : knownKey(k) ? k : textPlaceholder(k),
         redactAny(v, textKeyed ? '' : k, key === 'state_colors'),
       ]),
     );

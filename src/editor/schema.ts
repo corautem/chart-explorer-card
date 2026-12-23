@@ -1459,9 +1459,22 @@ export function entitySchema(...args: Parameters<typeof entityParts>): unknown[]
 }
 
 
-/** One colour picker and one name box per known state; `state:` and `name:` keep them apart from other settings. */
+/** A state with each number replaced by *, such as "Heat *°" for "Heat 21.5°"; undefined when it holds no number, or a * already. */
+export function numberGroup(state: string): string | undefined {
+  if (state.includes('*')) return undefined;
+  const key = state.replace(/-?\d+(?:[.,]\d+)?/g, '*');
+  return key === state ? undefined : key;
+}
+
+/**
+ * One colour picker and one name box per known state; `state:` and `name:` keep them apart from other settings.
+ * A key with * (such as Heat*) colours many states and names none, so it has no name box.
+ */
 export function stateColorSchema(states: string[]): unknown[] {
-  return states.map((state) => grid({ name: `state:${state}`, selector: { color_rgb: {} } }, { name: `name:${state}`, selector: { text: {} } }));
+  return states.map((state) => {
+    const color = { name: `state:${state}`, selector: { color_rgb: {} } };
+    return state.includes('*') ? grid(color) : grid(color, { name: `name:${state}`, selector: { text: {} } });
+  });
 }
 
 // ---- Groups: one table for the tabs, summaries, changed counts, reset and search ----

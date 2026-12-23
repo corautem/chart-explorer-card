@@ -426,6 +426,16 @@ describe('editor state names', () => {
 
   it('get a box beside each colour, survive the main form and reset with the colours', () => {
     expect(schemas.fieldsOf(schemas.stateColorSchema(['on'])).map((f) => f.name)).toEqual(['state:on', 'name:on']);
+    // A key with * colours many states and names none.
+    expect(schemas.fieldsOf(schemas.stateColorSchema(['Heat*'])).map((f) => f.name)).toEqual(['state:Heat*']);
+    // States that differ only in a number share one key.
+    expect(schemas.numberGroup('Heat 21.5°')).toBe('Heat *°');
+    expect(schemas.numberGroup('Heat Comfort/Heating, 22,5°')).toBe('Heat Comfort/Heating, *°');
+    expect(schemas.numberGroup('-3.5')).toBe('*');
+    expect(schemas.numberGroup('20')).toBe('*');
+    expect(schemas.numberGroup('2 of 12')).toBe('* of *');
+    expect(schemas.numberGroup('standby')).toBeUndefined();
+    expect(schemas.numberGroup('Heat*1')).toBeUndefined();
     const item = { entity: 'switch.a', type: 'timeline' as const, state_names: { on: 'Running' } };
     expect(entityFromForm(entityToForm(item, blue), item, blue)).toEqual(item);
     expect(schemas.resetEntity({ ...item, state_colors: { on: '#ff0000' } }, schemas.SHARED_RESETS['state-colors'])).toEqual({ entity: 'switch.a', type: 'timeline' });

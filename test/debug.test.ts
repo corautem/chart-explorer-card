@@ -55,7 +55,7 @@ const CONFIG = {
       entity: 'sensor.demo_tapir_status',
       name: 'Tapir status',
       type: 'timeline',
-      state_colors: { quagga_mode: '#00ff00', Okapi: 'blue' },
+      state_colors: { quagga_mode: '#00ff00', Okapi: 'blue', 'Gnu*': 'red' },
       state_names: { quagga_mode: 'Wallaby time' },
       on_states: ['quagga_mode'],
     },
@@ -126,7 +126,9 @@ describe('debug report', () => {
     expect(zebra.unit).toMatch(/^text\d+$/);
     expect((out.entities[3] as Record<string, unknown>).entity).toBe('sensor.e2');
     const tapir = out.entities[2] as { state_colors: Record<string, string>; state_names: Record<string, string>; on_states: string[] };
-    expect(Object.values(tapir.state_colors)).toEqual(['#00ff00', 'blue']);
+    expect(Object.values(tapir.state_colors)).toEqual(['#00ff00', 'blue', 'red']);
+    // A key with * keeps the *, with its text replaced.
+    expect(Object.keys(tapir.state_colors)[2]).toMatch(/^text\d+\*$/);
     expect(tapir.on_states[0]).toBe(Object.keys(tapir.state_colors)[0]);
     // A state's own name is text the user typed, like the state itself.
     expect(Object.keys(tapir.state_names)).toEqual([tapir.on_states[0]]);

@@ -93,6 +93,45 @@ describe('state colours', () => {
     expect(stateColor('standby', { ...context, overrides: { standby: '#3987e5' } })).toBe('#3987e5');
   });
 
+  it('lets a key with * colour every state that fits it', () => {
+    const color = (state: string, overrides: Record<string, string>) => stateColor(state, { ...context, overrides });
+    // * at the end, the start, the middle, several times, doubled and alone.
+    expect(color('Heat 18.0°', { 'Heat*': 'red' })).toBe('red');
+    expect(color('Heat', { 'Heat*': 'red' })).toBe('red');
+    expect(color('Eco Heat', { '*Heat': 'red' })).toBe('red');
+    expect(color('Heat Comfort/Heating, 22.5°', { 'Heat*Heating*°': 'red' })).toBe('red');
+    expect(color('Heat Comfort/Idle, 22.5°', { 'Heat*Heating*°': 'red' })).toBe(color('Heat Comfort/Idle, 22.5°', {}));
+    expect(color('abc', { 'a**c': 'red' })).toBe('red');
+    expect(color('anything', { '*': 'red' })).toBe('red');
+    // Each part needs its own characters: "aba" has one a too few for a*a*a, and "ab" none left for the second ab.
+    expect(color('aba', { 'a*a*a': 'red' })).toBe(color('aba', {}));
+    expect(color('ab', { 'ab*ab': 'red' })).toBe(color('ab', {}));
+    expect(color('Cool 18.0°', { 'Heat*': 'red' })).toBe(color('Cool 18.0°', {}));
+    // The exact key wins, then the key with the most characters besides *, whatever the order; a tie goes to the first.
+    const both = { 'Heat*': 'red', 'Heat Eco*': 'blue', 'Heat Eco/Idle, 18.0°': 'green' };
+    expect(color('Heat Eco/Idle, 18.0°', both)).toBe('green');
+    expect(color('Heat Eco/Idle, 19.0°', both)).toBe('blue');
+    expect(color('Heat Eco/Idle, 19.0°', { 'Heat Eco*': 'blue', 'Heat*': 'red' })).toBe('blue');
+    expect(color('Heat 24.0°', both)).toBe('red');
+    expect(color('ab', { 'a*': 'red', '*b': 'blue' })).toBe('red');
+    // Capitals are ignored unless the key is written exactly as the state.
+    expect(color('Heat 18.0°', { 'heat*': 'red' })).toBe('red');
+    expect(color('Standby', { standby: 'red' })).toBe('red');
+    expect(color('Standby', { standby: 'red', Standby: 'blue' })).toBe('blue');
+    // A key with * also colours on and the quiet states; unavailable and unknown take only their own key.
+    expect(color('on', { 'o*': 'red' })).toBe('red');
+    expect(color('off', { 'o*': 'red' })).toBe('red');
+    expect(color('unavailable', { '*': 'red' })).toBeUndefined();
+    expect(color('unknown', { 'un*': 'red' })).toBeUndefined();
+    expect(color('unavailable', { '*': 'red', unavailable: 'black' })).toBe('black');
+    // A state named like a built-in property takes no colour from it, and an empty colour is no colour.
+    expect(color('constructor', {})).toBe(color('constructor', { other: 'red' }));
+    expect(color('Heat 1', { 'Heat*': '' })).toBe(color('Heat 1', {}));
+    // A * in the state itself is plain text.
+    expect(color('a*b', { 'a*b': 'red' })).toBe('red');
+    expect(color('a*b', { 'a\\*b': 'red' })).toBe(color('a*b', {}));
+  });
+
   it('gives listed options the palette in order, skipping quiet ones', () => {
     const options = ['off', 'low', 'high'];
     expect(stateColor('low', { ...context, options })).toBe(seriesColor(0, false).color);

@@ -42,8 +42,46 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
+/** True when a state_colors key fits a state: * stands for any text, and capitals are ignored. */
+function fits(key: string, state: string): boolean {
+  const parts = key.toLowerCase().split('*');
+  const text = state.toLowerCase();
+  const first = parts.shift() as string;
+  if (!parts.length) return first === text;
+  const last = parts.pop() as string;
+  if (!text.startsWith(first)) return false;
+  let at = first.length;
+  for (const part of parts) {
+    const found = text.indexOf(part, at);
+    if (found < 0) return false;
+    at = found + part.length;
+  }
+  return text.length - at >= last.length && text.endsWith(last);
+}
+
+/**
+ * The colour set for a state, if any. The key written exactly as the state
+ * wins. Otherwise the key that fits with the most characters besides * wins,
+ * so "Heat Eco*" beats "Heat*" in any order. Unavailable and unknown take
+ * only their own key, so "*" leaves them striped.
+ */
+export function ownColor(overrides: Readonly<Record<string, string>>, state: string): string | undefined {
+  if (Object.prototype.hasOwnProperty.call(overrides, state) && overrides[state]) return overrides[state];
+  if (isMissingState(state)) return undefined;
+  let best: string | undefined;
+  let size = -1;
+  for (const [key, color] of Object.entries(overrides)) {
+    const length = key.replaceAll('*', '').length;
+    if (color && length > size && fits(key, state)) {
+      best = color;
+      size = length;
+    }
+  }
+  return best;
+}
+
 export interface StateColorContext {
-  /** Colours set for states, such as { standby: '#888888' }. */
+  /** Colours set for states, such as { standby: '#888888' } or { 'Heat*': 'red' }. */
   overrides: Readonly<Record<string, string>>;
   entityColor: string;
   neutral: string;
@@ -61,7 +99,7 @@ export interface StateColorContext {
  * one is set; timelines draw them striped.
  */
 export function stateColor(state: string, context: StateColorContext): string | undefined {
-  const own = context.overrides[state];
+  const own = ownColor(context.overrides, state);
   if (own) return own;
   if (isMissingState(state)) return undefined;
   if (state === 'on') return context.entityColor;

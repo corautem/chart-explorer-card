@@ -3787,7 +3787,48 @@ try {
     await page.locator(`${ed} .add-state button`).click();
     await page.waitForTimeout(300);
     check('a state can be added by hand', (await page.locator(`${ed} [data-field="state:frost_protection"]`).count()) === 1);
+    // A key with * colours the states that fit it, and the editor writes no entry for each of them.
+    await page.locator(`${ed} .add-state input`).fill('h*');
+    await page.locator(`${ed} .add-state button`).click();
+    await page.waitForTimeout(300);
+    check('a key with * has a colour picker and no name box', (await page.locator(`${ed} [data-field="state:h*"]`).count()) === 1 && (await page.locator(`${ed} [data-field="name:h*"]`).count()) === 0);
+    const setColour = async (state, colour) => {
+      const picker = page.locator(`${ed} [data-field="state:${state}"]`);
+      await picker.fill(colour);
+      await picker.dispatchEvent('change');
+      await page.waitForTimeout(300);
+    };
+    await setColour('h*', '#00ff00');
+    await setColour('unknown', '#0000ff');
+    const after = JSON.parse((await page.locator('#saved-config').textContent()) || '{}').entities?.[2]?.state_colors ?? {};
+    const expected = { ...colours, 'h*': '#00ff00', unknown: '#0000ff' };
+    check('a key with * is saved once, with no entry for the states it colours', isDeepStrictEqual(after, expected), JSON.stringify(after));
+    const fitted = Object.keys(colours).includes('heating') ? 'hot_water' : 'heating';
+    check('a state the key fits shows the key\'s colour', (await page.locator(`${ed} [data-field="state:${fitted}"]`).inputValue()) === '#00ff00');
+    await page.screenshot({ path: `${OUT}/editor-state-colours-pattern.png` });
     check('editor for states loads without errors', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+  {
+    // A sensor that reports numbers, drawn as a strip: its readings share one row, and one colour covers them all.
+    const entities = [{ entity: 'sensor.demo_flow_temperature', type: 'timeline' }];
+    const { page, context, errors } = await open(`?editor=1&only=1&live=0&delay=50&set=${encodeURIComponent(JSON.stringify({ entities }))}`, { width: 1400, height: 1400 });
+    await page.waitForTimeout(1200);
+    const ed = 'chart-explorer-card-editor';
+    await page.locator(`${ed} .row .row-text`).first().click();
+    await page.waitForTimeout(400);
+    await page.locator(`${ed} .group[data-group="state-colors"] .group-head`).click();
+    await page.waitForTimeout(1500);
+    const rows = await page.locator(`${ed} [data-field^="state:"]`).evaluateAll((fields) => fields.map((field) => field.getAttribute('data-field')));
+    check('number readings share one row for their colour', isDeepStrictEqual(rows, ['state:*', 'state:unavailable', 'state:unknown']), rows.join(', '));
+    const any = page.locator(`${ed} [data-field="state:*"]`);
+    await any.fill('#ff0000');
+    await any.dispatchEvent('change');
+    await page.waitForTimeout(300);
+    const saved = JSON.parse((await page.locator('#saved-config').textContent()) || '{}');
+    check('the colour picked for the readings is saved under one key', isDeepStrictEqual(saved.entities?.[0]?.state_colors, { '*': '#ff0000' }), JSON.stringify(saved.entities?.[0]?.state_colors));
+    await page.screenshot({ path: `${OUT}/editor-state-colours-numbers.png` });
+    check('editor for number states loads without errors', errors.length === 0, errors.join(' | '));
     await context.close();
   }
 

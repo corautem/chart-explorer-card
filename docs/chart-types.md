@@ -392,4 +392,15 @@ A state keeps its colour in every window and on every device. `on` uses the enti
 
 `state_colors` sets a colour for any state, unavailable and unknown included. In the editor, the entity page's State colours and names group has a colour picker and a name box for each state. It lists the entity's own list of states first (if it has one, in that order), then the states it is in now or was in during the last 30 days, A to Z, then Unavailable and Unknown. A state that has not happened in that time can be added by typing its name as Home Assistant records it.
 
+A `*` in a `state_colors` key stands for any text, so one line colours a family of states, such as a sensor whose state carries a temperature:
+
+```yaml
+state_colors:
+  "Heat*": "#e53935"
+  "Heat Eco*": "#3987e5"
+  "*idle*": "#9e9e9e"
+```
+
+A key written exactly as the state wins. Otherwise the key that fits with the most characters besides `*` wins, so `Heat Eco*` beats `Heat*` in any order; between two of the same length, the one written first. The keys are compared with the state as Home Assistant records it, which can differ from the name it shows (a thermostat records `heat` and shows Heat). They ignore capitals, so `heat*` also fits `Heat 21.5°`, and `standby` colours `Standby`. Unavailable and unknown take only their own key, so `"*"` leaves them striped. Write a key with `*` in quotes: YAML reads a bare `*` at the start as something else. In the editor, states that differ only in a number share one row, such as `Heat *°`, and the colour picked there is saved under that key; a sensor that reports only numbers gets one row, Any other state, for `*`. A state with a colour or a name of its own keeps its own row, and any other key or state can be typed in the box for adding a state. A row for a key has a colour picker and no name box; `state_names` still takes exact states only.
+
 `state_names` shows a state under a name of your own on this card, such as `defrost: Defrosting` for a state that Home Assistant shows as it is recorded. The card uses that name wherever it shows the state: in the strip, the tooltip, the values row, the totals, the legend, and the pie and heatmap exports. The CSV of a line, bar or timeline chart keeps the state as recorded. An empty name box keeps Home Assistant's name.

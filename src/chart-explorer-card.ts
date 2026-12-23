@@ -49,7 +49,7 @@ import {
 } from './chart/timeseries';
 import { buildPieOption, donutTotal, pieCentre, type PlotPie } from './chart/pie';
 import { buildHeatmapOption, heatColor, valueRange, type HeatCell } from './chart/heatmap';
-import { isMissingState, isOnState, isQuietState, stateColor } from './chart/states';
+import { isMissingState, isOnState, isQuietState, ownColor, stateColor } from './chart/states';
 import { mainState, periodStates, stateDurations, stateTotal, stretchAt, timelineSegments } from './chart/timeline';
 import { inkOn, readableColor, readTheme, seriesColor, shadeColor, withAlpha, type Theme } from './chart/theme';
 import { InteractionController, type InteractionHost } from './chart/interaction';
@@ -1465,7 +1465,8 @@ export class ChartExplorerCard extends LitElement {
 
   /** The values row writes quiet and missing states in grey, others in their colour; a colour set for a state wins. */
   private _stateTextColor(row: EntityConfig, state: string): string {
-    if (row.stateColors[state]) return row.stateColors[state];
+    const own = ownColor(row.stateColors, state);
+    if (own) return own;
     if (isMissingState(state) || isQuietState(state)) return 'var(--secondary-text-color)';
     return this._stateColor(row, state) ?? 'var(--secondary-text-color)';
   }

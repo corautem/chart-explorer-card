@@ -70,6 +70,7 @@ import {
   suggestLook,
   resetKeys,
   SHARED_RESETS,
+  numberGroup,
   stateColorSchema,
   tidyRangeItems,
   insertRangeItem,
@@ -2040,7 +2041,8 @@ class ChartExplorerCardEditor extends LitElement {
     const kind = chosen ? 'line' : ratio ? ratioKind : rowKind(type, chartType, stateObj, recorded);
     const autoKind = rowKind('auto', chartType, stateObj, recorded);
     if (!chosen && !kindSettled('auto', stateObj, recorded) && !this._seenStates.has(id) && !this._fetching.has(id)) this._fetchStates(id);
-    const states = isStateKind(kind) ? this._knownStates(item) : [];
+    // The lists of states to shade and to total take exact states; the colours take keys with * too.
+    const states = isStateKind(kind) ? this._knownStates(item, false) : [];
     const { open, sections } = entityParts(kind, ratio ? (chartType === 'bar' ? 'bar' : 'line') : autoKind, states, list, ratio, (state) => this._shownName(item, state));
     const data = entityToForm(item, defaultColor, this._lineWidth);
     const name = this._displayName(item);
@@ -2082,7 +2084,7 @@ class ChartExplorerCardEditor extends LitElement {
           );
         })}
         ${chosen && !history ? this._renderAttributeValues(item, index, raw) : nothing}
-        ${isStateKind(kind) ? this._renderStateColors(item, index, states) : nothing}
+        ${isStateKind(kind) ? this._renderStateColors(item, index, this._knownStates(item, true)) : nothing}
       </div>
       <div class="edit-actions">
         <button class="danger" @click=${() => this._remove(index)}>${icon('delete')}<span>${t('remove_entity')}</span></button>
@@ -2097,23 +2099,30 @@ class ChartExplorerCardEditor extends LitElement {
    * last 30 days and states added by hand, A to Z by the name shown; then
    * Unavailable and Unknown, which are striped until they get a colour.
    */
-  private _knownStates(item: EntityItem): string[] {
+  private _knownStates(item: EntityItem, forColours: boolean): string[] {
     const id = entityId(item);
     const e = typeof item === 'string' ? undefined : item;
     const stateObj = this.hass?.states[id];
     const options = Array.isArray(stateObj?.attributes.options) ? (stateObj?.attributes.options as unknown[]).map(String) : [];
-    const found = new Set<string>();
-    if (stateObj) found.add(stateObj.state);
-    for (const state of Object.keys(e?.state_colors ?? {})) found.add(state);
-    for (const state of e?.on_states ?? []) found.add(state);
-    for (const state of Object.keys(e?.state_names ?? {})) found.add(state);
-    for (const state of this._seenStates.get(id) ?? []) found.add(state);
-    for (const state of this._addedStates.get(id) ?? []) found.add(state);
+    // States with a setting of their own, or typed by hand, keep their own row.
+    const found = new Set<string>([
+      ...Object.keys(e?.state_colors ?? {}),
+      ...(e?.on_states ?? []),
+      ...Object.keys(e?.state_names ?? {}),
+      ...(this._addedStates.get(id) ?? []),
+    ]);
+    // For colours, the other states that differ only in a number share one row, such as "Heat *°":
+    // a sensor with a temperature in its state would otherwise fill the list with one row per reading.
+    for (const state of [...(stateObj ? [stateObj.state] : []), ...(this._seenStates.get(id) ?? [])]) {
+      if (found.has(state)) continue;
+      found.add((forColours && !options.includes(state) && numberGroup(state)) || state);
+    }
     if (!this._seenStates.has(id) && !this._fetching.has(id)) this._fetchStates(id);
     const label = (state: string) => this._stateName(id, state);
+    // Keys with * come first, so the cut below never hides them.
     const others = [...found]
-      .filter((state) => !isMissingState(state) && !options.includes(state))
-      .sort((a, b) => label(a).localeCompare(label(b)));
+      .filter((state) => !isMissingState(state) && !options.includes(state) && (forColours || !state.includes('*')))
+      .sort((a, b) => Number(b.includes('*')) - Number(a.includes('*')) || label(a).localeCompare(label(b)));
     // A sensor with free text could have hundreds; the first 40 are plenty to pick colours for.
     return [...options.filter((state) => !isMissingState(state)), ...others].slice(0, 40).concat(['unavailable', 'unknown']);
   }
@@ -2255,7 +2264,8 @@ class ChartExplorerCardEditor extends LitElement {
     const label = (schema: { name: string }) => {
       if (schema.name.startsWith('name:')) return t('state_shown_as', { state: this._stateName(id, schema.name.slice('name:'.length)) });
       const state = schema.name.slice('state:'.length);
-      const name = this._stateName(id, state);
+      // A key with * is shown as written; Home Assistant would format it as a state.
+      const name = state === '*' ? t('state_any') : state.includes('*') ? state : this._stateName(id, state);
       return isMissingState(state) && !overrides[state] ? t('state_striped', { state: name }) : name;
     };
     const content = html`
@@ -2289,13 +2299,14 @@ class ChartExplorerCardEditor extends LitElement {
     const entities = [...this._entities];
     const item = entities[index];
     const e: EntityConfigInput = typeof item === 'string' ? { entity: item } : { ...item };
-    const automatic = this._colorContext(item, index, {});
     const colors: Record<string, string> = {};
     for (const [state, color] of Object.entries(e.state_colors ?? {})) if (!states.includes(state)) colors[state] = color;
     for (const state of states) {
       const rgb = event.detail.value[`state:${state}`];
       if (!Array.isArray(rgb)) continue;
-      const color = pickedColor(rgb as number[], e.state_colors?.[state], shownColor(state, automatic));
+      // Compared with the colour the state has without its own entry, so one that takes its colour from a key such as Heat* gets no entry.
+      const { [state]: _own, ...others } = e.state_colors ?? {};
+      const color = pickedColor(rgb as number[], e.state_colors?.[state], shownColor(state, this._colorContext(item, index, others)));
       if (color) colors[state] = color;
     }
     if (Object.keys(colors).length) e.state_colors = colors;
